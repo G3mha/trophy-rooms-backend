@@ -17,6 +17,7 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { AchievementTier, PrismaClient } from "@prisma/client";
+import { settleFamilyTrophies } from "../src/lib/trophies.js";
 
 try {
   process.loadEnvFile?.();
@@ -67,7 +68,10 @@ async function main() {
     }
   }
 
-  if (!deleteHouseList) return;
+  if (!deleteHouseList) {
+    if (apply && kept.gameFamilyId) await settleFamilyTrophies(prisma, kept.gameFamilyId);
+    return;
+  }
 
   const remaining = house.achievements.filter((achievement) => achievement.id !== platinum?.id);
   const ticks = remaining.reduce((sum, achievement) => sum + achievement.users.length, 0);
@@ -92,6 +96,7 @@ async function main() {
     );
     console.log(`      backup written to ${backup}`);
     await prisma.achievementSet.delete({ where: { id: house.id } });
+    if (kept.gameFamilyId) await settleFamilyTrophies(prisma, kept.gameFamilyId);
   }
 }
 

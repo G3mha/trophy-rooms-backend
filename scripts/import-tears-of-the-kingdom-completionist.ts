@@ -4,6 +4,7 @@ import {
   AchievementTier,
   PrismaClient,
 } from "@prisma/client";
+import { settleFamilyTrophies } from "../src/lib/trophies.js";
 
 try {
   process.loadEnvFile?.();
@@ -131,6 +132,7 @@ async function main() {
   }
 
   console.log(`${ACHIEVEMENTS.length} achievements (${created} created, ${ACHIEVEMENTS.length - created} updated)`);
+  await settleFamilyTrophies(prisma, family.id);
 }
 
 main()

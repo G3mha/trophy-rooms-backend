@@ -18,6 +18,7 @@
  */
 
 import { PrismaClient } from "@prisma/client";
+import { settleFamilyTrophies } from "../src/lib/trophies.js";
 
 try {
   process.loadEnvFile?.();
@@ -73,6 +74,7 @@ async function main() {
     });
     if (left > 0) throw new Error(`${left} achievements would be lost. Nothing removed.`);
     await prisma.achievementSet.delete({ where: { id: merged.id } });
+    if (main.gameFamilyId) await settleFamilyTrophies(prisma, main.gameFamilyId);
   }
 }
 

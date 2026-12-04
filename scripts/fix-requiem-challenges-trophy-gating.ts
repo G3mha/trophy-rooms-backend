@@ -18,6 +18,7 @@
  */
 
 import { PrismaClient } from "@prisma/client";
+import { settleFamilyTrophies } from "../src/lib/trophies.js";
 
 try {
   process.loadEnvFile?.();
@@ -97,6 +98,7 @@ async function main() {
   console.log(
     `${family.title} trophy now needs ${gating._count.id} achievements`
   );
+  await settleFamilyTrophies(prisma, family.id);
 }
 
 main()

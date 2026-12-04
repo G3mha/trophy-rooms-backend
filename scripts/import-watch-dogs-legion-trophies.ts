@@ -21,6 +21,7 @@ import {
   AchievementTier,
   PrismaClient,
 } from "@prisma/client";
+import { settleFamilyTrophies } from "../src/lib/trophies.js";
 
 try {
   process.loadEnvFile?.();
@@ -232,6 +233,7 @@ async function main() {
     console.log(`${seed.achievements.length} trophies (${created} created, ${seed.achievements.length - created} updated)`);
   }
 
+  if (apply) await settleFamilyTrophies(prisma, family.id);
   if (!apply) console.log("Dry run. Pass --apply to write.");
 }
 
