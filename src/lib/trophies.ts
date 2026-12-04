@@ -6,6 +6,10 @@ import {
   type PrismaClient,
 } from "@prisma/client";
 
+// Every settle step takes a transaction client too, so a script can dry-run
+// it inside a transaction and roll back (scripts/settle-trophies.ts)
+type Db = Prisma.TransactionClient;
+
 /**
  * Achievement sets that count towards a game's trophy: official and
  * completionist sets, plus custom sets their creator has made public, less
@@ -99,7 +103,7 @@ export function pickTrophyGames<T extends TrophyGameCandidate>(
  * again: existing trophies are skipped.
  */
 export async function awardTrophyIfComplete(
-  prisma: PrismaClient,
+  prisma: Db,
   userId: string,
   gameFamilyId: string
 ): Promise<void> {
@@ -149,7 +153,7 @@ export async function awardTrophyIfComplete(
  * stopped counting or was deleted, or achievements were removed from one.
  */
 export async function settleTrophiesAfterRemoval(
-  prisma: PrismaClient,
+  prisma: Db,
   gameFamilyId: string
 ): Promise<void> {
   const eligibleSet = { gameFamilyId, ...trophyEligibleSetWhere };
@@ -180,6 +184,32 @@ export async function settleTrophiesAfterRemoval(
   for (const { userId } of finished) {
     await awardTrophyIfComplete(prisma, userId, gameFamilyId);
   }
+}
+
+/**
+ * Settle a family's trophies after a script changed its lists. Scripts write
+ * through Prisma, not the GraphQL mutations, so they skip the settle step the
+ * mutations run. Call this once per touched family after any script adds,
+ * deletes or edits a list or its achievements, or flips countsTowardTrophy.
+ *
+ * It does what the mutations do on a removal, for the whole family at once:
+ * Platinums ticked in lists that no longer count are dropped, then
+ * settleTrophiesAfterRemoval awards players a shorter bar finished and
+ * removes trophies from a family left with nothing to finish. Like the
+ * mutations, a longer bar never revokes a trophy someone holds. Safe to run
+ * again: a settled family is left unchanged.
+ */
+export async function settleFamilyTrophies(prisma: Db, gameFamilyId: string): Promise<void> {
+  // Ticks only reach Platinums in lists that count, so these would be stuck
+  await prisma.userAchievement.deleteMany({
+    where: {
+      achievement: {
+        tier: AchievementTier.PLATINUM,
+        achievementSet: { gameFamilyId, NOT: trophyEligibleSetWhere },
+      },
+    },
+  });
+  await settleTrophiesAfterRemoval(prisma, gameFamilyId);
 }
 
 // Earliest release first, undated games last; createdAt and id keep the pick
