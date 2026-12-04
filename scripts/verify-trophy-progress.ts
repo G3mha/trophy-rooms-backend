@@ -3,7 +3,7 @@
  * trophy and stuck Platinum cleanups end to end, through the real GraphQL
  * schema.
  *
- * It writes fixtures and runs fix-stuck-platinums.ts and
+ * It writes fixtures and runs fix-stuck-platinums.ts, settle-trophies.ts and
  * fix-duplicate-trophies.ts with --apply, so it only runs against an empty database on localhost. Set up a disposable one:
  *
  *   initdb -D /tmp/trophy-verify -U postgres --auth=trust
@@ -1011,6 +1011,52 @@ async function verify() {
     [[], [], false, false]
   );
   check("fix-stuck-platinums finds nothing after the admin paths", runStuckCleanup().includes("Rows to delete: 0"), true);
+
+  console.log("settle-trophies.ts: a script changes lists straight through Prisma");
+
+  const runSettle = (...args: string[]) => runScript("settle-trophies", soloFamily.slug, ...args);
+  const [scriptA, scriptB] = await twoLists("Script");
+  // What fix-requiem-challenges-trophy-gating.ts did before it settled
+  await prisma.achievementSet.update({ where: { id: scriptB.id }, data: { countsTowardTrophy: false } });
+  check(
+    "the raw write leaves owen unawarded and nina's Platinum stuck",
+    [await trophyGameIds(owen), await holds(nina, scriptB.platinum.id)],
+    [[], true]
+  );
+  const settleDryRun = runSettle();
+  check(
+    "a dry run reports owen's trophy and nina's stuck Platinum",
+    [
+      settleDryRun.includes(`+ user ${owen.id}: trophy`),
+      settleDryRun.includes(`- user ${nina.id}: Platinum "${scriptB.platinum.title}"`),
+    ],
+    [true, true]
+  );
+  check(
+    "the dry run writes nothing",
+    [await trophyGameIds(owen), await holds(nina, scriptB.platinum.id)],
+    [[], true]
+  );
+  runSettle("--apply");
+  check(
+    "settling gives owen the trophy and Platinum, nina keeps her trophy and drops the stuck Platinum",
+    [
+      await trophyGameIds(owen),
+      await holds(owen, scriptA.platinum.id),
+      await trophyGameIds(nina),
+      await holds(nina, scriptB.platinum.id),
+    ],
+    [[soloGame.id], true, [soloGame.id], false]
+  );
+  check("a second run finds nothing to settle", runSettle().includes("Changes: 0"), true);
+  // What fix-requiem-merge-lists.ts did: delete the last list that counts
+  await prisma.achievementSet.delete({ where: { id: scriptA.id } });
+  runSettle("--apply");
+  check(
+    "nothing is left to finish, so both trophies go",
+    [await trophyGameIds(nina), await trophyGameIds(owen)],
+    [[], []]
+  );
   await prisma.user.delete({ where: { id: admin.id } });
 
   await prisma.user.deleteMany({ where: { id: { in: [nina.id, owen.id] } } });
