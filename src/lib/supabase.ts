@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { logger } from "./logger.js";
+import { CachePrefix, getCachedOrCompute } from "./cache.js";
 
 // A missing value silently breaks sign-in, so resolve both at boot: a
 // misconfigured deploy fails its healthcheck instead.
@@ -117,12 +118,23 @@ export async function deleteSupabaseUser(supabaseId: string): Promise<boolean> {
 // through signed URLs the API hands out.
 export const AVATAR_BUCKET = "avatars";
 const AVATAR_URL_TTL_SECONDS = 60 * 60;
+// Shorter than the signature, so a cached URL still has 10+ minutes left when
+// a client loads it. Each upload gets a new path, so keying on it never serves
+// an old picture.
+const AVATAR_URL_CACHE_SECONDS = 50 * 60;
 
 /// A signed URL for an avatar, or null when the object is missing or
-/// Supabase can't be reached.
-// shortcut: signs on every read, so browsers refetch the image each page
-// load; cache the URL (e.g. in Redis) if profile lists start showing avatars.
-export async function signAvatarUrl(path: string): Promise<string | null> {
+/// Supabase can't be reached. The same path gets the same URL for a while, so
+/// browsers and Kingfisher can cache the image.
+export function signAvatarUrl(path: string): Promise<string | null> {
+  return getCachedOrCompute(
+    `${CachePrefix.AVATAR_URL}${path}`,
+    AVATAR_URL_CACHE_SECONDS,
+    () => createSignedAvatarUrl(path)
+  );
+}
+
+async function createSignedAvatarUrl(path: string): Promise<string | null> {
   try {
     const response = await fetch(
       `${SUPABASE_URL}/storage/v1/object/sign/${AVATAR_BUCKET}/${path}`,

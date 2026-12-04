@@ -14,6 +14,7 @@ export const CachePrefix = {
   GLOBAL_SEARCH: "search:global:",
   AUTOCOMPLETE_GAMES: "autocomplete:games:",
   AUTOCOMPLETE_ACHIEVEMENTS: "autocomplete:achievements:",
+  AVATAR_URL: "avatar-url:",
 } as const;
 
 /**
