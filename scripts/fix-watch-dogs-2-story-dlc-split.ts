@@ -22,6 +22,7 @@
  */
 
 import { PrismaClient, DLCType, AchievementSetType } from "@prisma/client";
+import { settleFamilyTrophies } from "../src/lib/trophies.js";
 
 const prisma = new PrismaClient();
 
@@ -137,7 +138,8 @@ async function main() {
     }
   }
 
-  if (!apply) console.log("\nDry run. Pass --apply to write.");
+  if (apply) await settleFamilyTrophies(prisma, family.id);
+  else console.log("\nDry run. Pass --apply to write.");
 }
 
 main()
