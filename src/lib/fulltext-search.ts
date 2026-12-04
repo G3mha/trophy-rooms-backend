@@ -1,4 +1,4 @@
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 import {
   CachePrefix,
   CacheTTL,
@@ -79,122 +79,153 @@ export function toTsQuery(search: string): string {
   return words.map((word) => `${word}:*`).join(" & ");
 }
 
+type TitleSearchTarget = "games" | "families";
+type TitleMatchMode = "trigram" | "like" | "fuzzy";
+
+const titleSearchFrom: Record<TitleSearchTarget, Prisma.Sql> = {
+  games: Prisma.sql`"Game" g JOIN "GameFamily" gf ON g."gameFamilyId" = gf.id`,
+  families: Prisma.sql`"GameFamily" gf`,
+};
+
+const titleSearchId: Record<TitleSearchTarget, Prisma.Sql> = {
+  games: Prisma.sql`g.id`,
+  families: Prisma.sql`gf.id`,
+};
+
+const titleSearchPrefix: Record<TitleSearchTarget, string> = {
+  games: CachePrefix.GAME_SEARCH,
+  families: CachePrefix.GAME_FAMILY_SEARCH,
+};
+
 /**
- * Search games using case-insensitive title matching via GameFamily (uncached).
- * Returns game IDs ordered by relevance.
- *
- * Since Game doesn't have a title column directly (it's on GameFamily),
- * we join with GameFamily to search by title.
- * Also searches the normalized searchTitle for fuzzy matching (handles "Leaf Green" → "LeafGreen").
+ * WHERE and ORDER BY for matching a GameFamily title (aliased gf).
+ * trigram: similarity, LIKE, or the normalized searchTitle ("Leaf Green" → "LeafGreen").
+ * like: the same without pg_trgm. fuzzy: the typo fallback when nothing else matched.
  */
-async function searchGamesFullTextUncached(
+function titleMatch(search: string, mode: TitleMatchMode, minSimilarity: number) {
+  const normalizedMatch = Prisma.sql`gf."searchTitle" LIKE ${"%" + normalizeForSearch(search) + "%"}`;
+  const titleLike = Prisma.sql`LOWER(gf.title) LIKE ${likePattern(search)}`;
+  const similarity = Prisma.sql`similarity(gf.title, ${search})`;
+
+  switch (mode) {
+    case "fuzzy":
+      return {
+        where: Prisma.sql`${similarity} > 0.1`,
+        orderBy: Prisma.sql`${similarity} DESC, gf.title ASC`,
+      };
+    case "like":
+      return {
+        where: Prisma.sql`${titleLike} OR ${normalizedMatch}`,
+        orderBy: Prisma.sql`CASE WHEN ${normalizedMatch} THEN 0 ELSE 1 END, gf.title ASC`,
+      };
+    case "trigram":
+      return {
+        where: Prisma.sql`${similarity} > ${minSimilarity} OR ${titleLike} OR ${normalizedMatch}`,
+        orderBy: Prisma.sql`CASE WHEN ${normalizedMatch} THEN 0 ELSE 1 END, ${similarity} DESC, gf.title ASC`,
+      };
+  }
+}
+
+/**
+ * Count every title match and pick the match mode the ranked pages use, so
+ * the fuzzy fallback is chosen once per search rather than once per page.
+ */
+async function countTitleMatches(
   prisma: PrismaClient,
+  target: TitleSearchTarget,
+  search: string,
+  minSimilarity: number
+): Promise<{ mode: TitleMatchMode; count: number }> {
+  const key = cacheKey(titleSearchPrefix[target], {
+    count: true,
+    search: search.toLowerCase(),
+    minSimilarity,
+  });
+
+  return getCachedOrCompute(key, CacheTTL.SEARCH_RESULTS, async () => {
+    const count = async (mode: TitleMatchMode) => {
+      const rows = await prisma.$queryRaw<{ count: number }[]>`
+        SELECT count(*)::int AS count
+        FROM ${titleSearchFrom[target]}
+        WHERE ${titleMatch(search, mode, minSimilarity).where}
+      `;
+      return rows[0]?.count ?? 0;
+    };
+
+    try {
+      const matches = await count("trigram");
+      // At 0.1 the fuzzy pass matches a subset of trigram, so it can't add anything
+      if (matches > 0 || minSimilarity <= 0.1) {
+        return { mode: "trigram" as const, count: matches };
+      }
+      return { mode: "fuzzy" as const, count: await count("fuzzy") };
+    } catch (error) {
+      if (!isMissingTrigramExtensionError(error)) {
+        throw error;
+      }
+      return { mode: "like" as const, count: await count("like") };
+    }
+  });
+}
+
+/** One page of title matches in rank order. Cached per page. */
+async function searchTitleMatches(
+  prisma: PrismaClient,
+  target: TitleSearchTarget,
   search: string,
   limit: number,
+  offset: number,
   minSimilarity: number
 ): Promise<string[]> {
-  const normalizedSearch = normalizeForSearch(search);
+  const key = cacheKey(titleSearchPrefix[target], {
+    search: search.toLowerCase(),
+    limit,
+    offset,
+    minSimilarity,
+  });
 
-  // Use trigram similarity on GameFamily.title and also match against normalized searchTitle
-  const results = await prisma.$queryRaw<{ id: string }[]>`
-    SELECT g.id
-    FROM "Game" g
-    JOIN "GameFamily" gf ON g."gameFamilyId" = gf.id
-    WHERE similarity(gf.title, ${search}) > ${minSimilarity}
-       OR LOWER(gf.title) LIKE ${"%" + search.toLowerCase() + "%"}
-       OR gf."searchTitle" LIKE ${"%" + normalizedSearch + "%"}
-    ORDER BY
-      CASE WHEN gf."searchTitle" LIKE ${"%" + normalizedSearch + "%"} THEN 0 ELSE 1 END,
-      similarity(gf.title, ${search}) DESC,
-      gf.title ASC
-    LIMIT ${limit}
-  `;
+  return getCachedOrCompute(key, CacheTTL.SEARCH_RESULTS, async () => {
+    const { mode, count } = await countTitleMatches(prisma, target, search, minSimilarity);
+    if (offset >= count) return [];
 
-  return results.map((r) => r.id);
-}
+    const match = titleMatch(search, mode, minSimilarity);
+    const id = titleSearchId[target];
+    // The id tiebreaker keeps OFFSET pages from repeating or skipping equal-rank rows
+    const results = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT ${id} AS id
+      FROM ${titleSearchFrom[target]}
+      WHERE ${match.where}
+      ORDER BY ${match.orderBy}, ${id}
+      LIMIT ${limit}
+      OFFSET ${offset}
+    `;
 
-async function searchGamesLikeUncached(
-  prisma: PrismaClient,
-  search: string,
-  limit: number
-): Promise<string[]> {
-  const normalizedSearch = normalizeForSearch(search);
-
-  const results = await prisma.$queryRaw<{ id: string }[]>`
-    SELECT g.id
-    FROM "Game" g
-    JOIN "GameFamily" gf ON g."gameFamilyId" = gf.id
-    WHERE LOWER(gf.title) LIKE ${likePattern(search)}
-       OR gf."searchTitle" LIKE ${"%" + normalizedSearch + "%"}
-    ORDER BY
-      CASE WHEN gf."searchTitle" LIKE ${"%" + normalizedSearch + "%"} THEN 0 ELSE 1 END,
-      gf.title ASC
-    LIMIT ${limit}
-  `;
-
-  return results.map((r) => r.id);
+    return results.map((r) => r.id);
+  });
 }
 
 /**
- * Search games with trigram similarity for fuzzy matching (uncached).
- * Searches via GameFamily since Game doesn't have a title column directly.
+ * Search games by their family's title, ranked by relevance.
+ * Returns at most `limit` ids starting at `offset`; countGames has the full total.
  */
-async function searchGamesFuzzyUncached(
-  prisma: PrismaClient,
-  search: string,
-  limit: number
-): Promise<string[]> {
-  const results = await prisma.$queryRaw<{ id: string }[]>`
-    SELECT g.id
-    FROM "Game" g
-    JOIN "GameFamily" gf ON g."gameFamilyId" = gf.id
-    WHERE similarity(gf.title, ${search}) > 0.1
-    ORDER BY similarity(gf.title, ${search}) DESC
-    LIMIT ${limit}
-  `;
-
-  return results.map((r) => r.id);
-}
-
-/**
- * Combined search: tries full-text first, falls back to fuzzy if no results.
- * Results are cached for performance.
- */
-export async function searchGames(
+export function searchGames(
   prisma: PrismaClient,
   search: string,
   limit: number = 1000,
   // 0.1 forgives typos but matches over a thousand games on a two-word title
-  minSimilarity: number = 0.1
+  minSimilarity: number = 0.1,
+  offset: number = 0
 ): Promise<string[]> {
-  const key = cacheKey(CachePrefix.GAME_SEARCH, { search: search.toLowerCase(), limit, minSimilarity });
+  return searchTitleMatches(prisma, "games", search, limit, offset, minSimilarity);
+}
 
-  return getCachedOrCompute(key, CacheTTL.SEARCH_RESULTS, async () => {
-    let fullTextResults: string[] = [];
-    try {
-      fullTextResults = await searchGamesFullTextUncached(prisma, search, limit, minSimilarity);
-    } catch (error) {
-      if (!isMissingTrigramExtensionError(error)) {
-        throw error;
-      }
-
-      return searchGamesLikeUncached(prisma, search, limit);
-    }
-
-    if (fullTextResults.length > 0) {
-      return fullTextResults;
-    }
-
-    try {
-      return await searchGamesFuzzyUncached(prisma, search, limit);
-    } catch (error) {
-      if (!isMissingTrigramExtensionError(error)) {
-        throw error;
-      }
-
-      return searchGamesLikeUncached(prisma, search, limit);
-    }
-  });
+/** Number of games searchGames matches, past its limit. */
+export async function countGames(
+  prisma: PrismaClient,
+  search: string,
+  minSimilarity: number = 0.1
+): Promise<number> {
+  return (await countTitleMatches(prisma, "games", search, minSimilarity)).count;
 }
 
 /**
@@ -335,56 +366,21 @@ export async function searchDLCsFullText(
 }
 
 /**
- * Search game families using case-insensitive title matching with trigram similarity.
- * Uses fuzzy matching for typo tolerance.
- * Also searches normalized searchTitle for flexible matching (e.g., "Leaf Green" → "LeafGreen").
- * Results are cached for performance.
+ * Search game families by title, ranked by relevance.
+ * Returns at most `limit` ids starting at `offset`; countGameFamilies has the full total.
  */
-export async function searchGameFamilies(
+export function searchGameFamilies(
   prisma: PrismaClient,
   search: string,
-  limit: number = 1000
+  limit: number = 1000,
+  offset: number = 0
 ): Promise<string[]> {
-  const key = cacheKey(CachePrefix.GAME_FAMILY_SEARCH, { search: search.toLowerCase(), limit });
+  return searchTitleMatches(prisma, "families", search, limit, offset, 0.1);
+}
 
-  return getCachedOrCompute(key, CacheTTL.SEARCH_RESULTS, async () => {
-    const normalizedSearch = normalizeForSearch(search);
-
-    try {
-      // Use trigram similarity for fuzzy matching on title and also match against normalized searchTitle
-      const results = await prisma.$queryRaw<{ id: string }[]>`
-        SELECT id
-        FROM "GameFamily"
-        WHERE similarity(title, ${search}) > 0.1
-           OR LOWER(title) LIKE ${likePattern(search)}
-           OR "searchTitle" LIKE ${"%" + normalizedSearch + "%"}
-        ORDER BY
-          CASE WHEN "searchTitle" LIKE ${"%" + normalizedSearch + "%"} THEN 0 ELSE 1 END,
-          similarity(title, ${search}) DESC,
-          title ASC
-        LIMIT ${limit}
-      `;
-
-      return results.map((r) => r.id);
-    } catch (error) {
-      if (!isMissingTrigramExtensionError(error)) {
-        throw error;
-      }
-
-      const fallbackResults = await prisma.$queryRaw<{ id: string }[]>`
-        SELECT id
-        FROM "GameFamily"
-        WHERE LOWER(title) LIKE ${likePattern(search)}
-           OR "searchTitle" LIKE ${"%" + normalizedSearch + "%"}
-        ORDER BY
-          CASE WHEN "searchTitle" LIKE ${"%" + normalizedSearch + "%"} THEN 0 ELSE 1 END,
-          title ASC
-        LIMIT ${limit}
-      `;
-
-      return fallbackResults.map((r) => r.id);
-    }
-  });
+/** Number of game families searchGameFamilies matches, past its limit. */
+export async function countGameFamilies(prisma: PrismaClient, search: string): Promise<number> {
+  return (await countTitleMatches(prisma, "families", search, 0.1)).count;
 }
 
 /**
