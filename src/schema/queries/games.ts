@@ -145,6 +145,8 @@ const AdminGameItem = builder.objectRef<{
   title: string;
   description: string | null;
   coverUrl: string | null;
+  platformCoverUrl: string | null;
+  platformDescription: string | null;
   type: GameType;
   baseGameFamilyIds: string[];
   platformId: string | null;
@@ -160,6 +162,8 @@ AdminGameItem.implement({
     title: t.exposeString("title"),
     description: t.exposeString("description", { nullable: true }),
     coverUrl: t.exposeString("coverUrl", { nullable: true }),
+    platformCoverUrl: t.exposeString("platformCoverUrl", { nullable: true }),
+    platformDescription: t.exposeString("platformDescription", { nullable: true }),
     type: t.field({
       type: GameTypeEnum,
       resolve: (game) => game.type,
@@ -179,6 +183,8 @@ const AdminGamesPage = builder.objectRef<{
     title: string;
     description: string | null;
     coverUrl: string | null;
+    platformCoverUrl: string | null;
+    platformDescription: string | null;
     type: GameType;
     baseGameFamilyIds: string[];
     platformId: string | null;
@@ -276,6 +282,8 @@ builder.queryField("adminGames", (t) =>
           title: game.gameFamily?.title ?? "Unknown",
           description: game.gameFamily?.description ?? null,
           coverUrl: game.coverUrl ?? game.gameFamily?.coverUrl ?? null,
+          platformCoverUrl: game.coverUrl,
+          platformDescription: game.description,
           type: game.gameFamily?.type ?? GameType.BASE_GAME,
           baseGameFamilyIds: game.gameFamily?.baseGameFamilies.map(bf => bf.id) ?? [],
           platformId: game.platform?.id ?? null,
