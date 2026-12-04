@@ -2,9 +2,52 @@ import { Prisma, GameType } from "@prisma/client";
 import { builder } from "../builder.js";
 import { GamesFilterInput, GameOrderBy, GameTypeEnum } from "../types/game.js";
 import { GameFamiliesFilterInput, GameFamilyOrderBy } from "../types/game-family.js";
-import { searchGames, searchGameFamilies } from "../../lib/fulltext-search.js";
+import {
+  countGameFamilies,
+  countGames,
+  searchGames,
+  searchGameFamilies,
+} from "../../lib/fulltext-search.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
 import { countTrophyHolders, notPlatinum, trophyEligibleSetWhere } from "../../lib/trophies.js";
+
+// Puts rows in the order of rankedIds, which "id IN" loses
+function byRank<T extends { id: string }>(rows: T[], rankedIds: string[]): T[] {
+  const rank = new Map(rankedIds.map((id, index) => [id, index]));
+  return rows.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+}
+
+/**
+ * Page ids and total for a search. Search alone counts every match and, with
+ * no sort chosen, pages the ranked ids, so both hold past the first 1,000.
+ * shortcut: with other filters only the 1,000 best matches (candidateIds) are
+ * ranked and counted; move those filters into the search SQL if that's too few.
+ */
+async function searchPage(options: {
+  onlySearch: boolean;
+  sorted: boolean;
+  candidateIds: string[];
+  skip: number;
+  pageSize: number;
+  count: () => Promise<number>;
+  page: () => Promise<string[]>;
+  filtered: () => Promise<{ id: string }[]>;
+}): Promise<{ pageIds?: string[]; totalCount?: number }> {
+  if (options.onlySearch) {
+    const [totalCount, pageIds] = await Promise.all([
+      options.count(),
+      options.sorted ? undefined : options.page(),
+    ]);
+    return { totalCount, pageIds };
+  }
+  if (options.sorted) return {};
+
+  const ranked = byRank(await options.filtered(), options.candidateIds).map((row) => row.id);
+  return {
+    totalCount: ranked.length,
+    pageIds: ranked.slice(options.skip, options.skip + options.pageSize),
+  };
+}
 
 // Games connection with cursor-based pagination
 builder.queryField("games", (t) =>
@@ -52,6 +95,11 @@ builder.queryField("games", (t) =>
 
       if (Object.keys(gameFamilyWhere).length > 0) {
         where.gameFamily = gameFamilyWhere;
+      }
+
+      // Items stay within the 1,000 best matches, but the total counts them all
+      if (filter?.search && Object.keys(where).every((key) => key === "id")) {
+        return countGames(ctx.prisma, filter.search);
       }
 
       return ctx.prisma.game.count({ where });
@@ -224,30 +272,20 @@ builder.queryField("adminGames", (t) =>
       const pageSize = Math.min(100, Math.max(1, args.pageSize ?? 50));
       const skip = (page - 1) * pageSize;
 
-      const where: Prisma.GameWhereInput = {};
       let pageIds: string[] | undefined;
+      let searchTotal: number | undefined;
 
-      // Use full-text search for better performance and relevance
       if (args.search) {
         // Stricter than public search, so the total isn't a page of near misses
-        const matchingIds = await searchGames(ctx.prisma, args.search, 1000, 0.3);
-        if (matchingIds.length === 0) {
-          return {
-            items: [],
-            totalCount: 0,
-            page,
-            pageSize,
-            totalPages: 0,
-          };
-        }
-        where.id = { in: matchingIds };
-        // matchingIds is ranked by relevance, and "id IN" loses that order
-        pageIds = matchingIds.slice(skip, skip + pageSize);
+        [searchTotal, pageIds] = await Promise.all([
+          countGames(ctx.prisma, args.search, 0.3),
+          searchGames(ctx.prisma, args.search, pageSize, 0.3, skip),
+        ]);
       }
 
       const [games, totalCount] = await Promise.all([
         ctx.prisma.game.findMany({
-          where: pageIds ? { id: { in: pageIds } } : where,
+          where: pageIds ? { id: { in: pageIds } } : {},
           skip: pageIds ? undefined : skip,
           take: pageIds ? undefined : pageSize,
           orderBy: pageIds ? undefined : { gameFamily: { title: "asc" } },
@@ -265,12 +303,11 @@ builder.queryField("adminGames", (t) =>
             },
           },
         }),
-        ctx.prisma.game.count({ where }),
+        searchTotal ?? ctx.prisma.game.count(),
       ]);
 
       if (pageIds) {
-        const rank = new Map(pageIds.map((id, index) => [id, index]));
-        games.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+        byRank(games, pageIds);
       }
 
       const totalPages = Math.ceil(totalCount / pageSize);
@@ -457,6 +494,21 @@ builder.queryField("gamesPage", (t) =>
         where.gameFamily = gameFamilyWhere;
       }
 
+      const search = filter?.search;
+      const { pageIds, totalCount: searchTotal } =
+        search && searchMatchingIds
+          ? await searchPage({
+              onlySearch: Object.keys(where).every((key) => key === "id"),
+              sorted: Boolean(orderBy),
+              candidateIds: searchMatchingIds,
+              skip,
+              pageSize,
+              count: () => countGames(ctx.prisma, search),
+              page: () => searchGames(ctx.prisma, search, pageSize, undefined, skip),
+              filtered: () => ctx.prisma.game.findMany({ where, select: { id: true } }),
+            })
+          : {};
+
       // Build order by clause
       let orderByClause:
         | Prisma.GameOrderByWithRelationInput
@@ -493,9 +545,9 @@ builder.queryField("gamesPage", (t) =>
 
       const [games, totalCount] = await Promise.all([
         ctx.prisma.game.findMany({
-          where,
-          skip,
-          take: pageSize,
+          where: pageIds ? { id: { in: pageIds } } : where,
+          skip: pageIds ? undefined : skip,
+          take: pageIds ? undefined : pageSize,
           orderBy: orderByClause,
           include: {
             platform: true,
@@ -524,8 +576,12 @@ builder.queryField("gamesPage", (t) =>
             },
           },
         }),
-        ctx.prisma.game.count({ where }),
+        searchTotal ?? ctx.prisma.game.count({ where }),
       ]);
+
+      if (pageIds) {
+        byRank(games, pageIds);
+      }
 
       const totalPages = Math.ceil(totalCount / pageSize);
 
@@ -825,6 +881,21 @@ builder.queryField("gameFamiliesPage", (t) =>
             : { none: visibilityFilter };
       }
 
+      const search = filter?.search;
+      const { pageIds, totalCount: searchTotal } =
+        search && searchMatchingIds
+          ? await searchPage({
+              onlySearch: Object.keys(where).every((key) => key === "id"),
+              sorted: Boolean(orderBy),
+              candidateIds: searchMatchingIds,
+              skip,
+              pageSize,
+              count: () => countGameFamilies(ctx.prisma, search),
+              page: () => searchGameFamilies(ctx.prisma, search, pageSize, skip),
+              filtered: () => ctx.prisma.gameFamily.findMany({ where, select: { id: true } }),
+            })
+          : {};
+
       // Build order by clause
       let orderByClause: Prisma.GameFamilyOrderByWithRelationInput | undefined;
 
@@ -855,9 +926,9 @@ builder.queryField("gameFamiliesPage", (t) =>
 
       const [families, totalCount] = await Promise.all([
         ctx.prisma.gameFamily.findMany({
-          where,
-          skip,
-          take: pageSize,
+          where: pageIds ? { id: { in: pageIds } } : where,
+          skip: pageIds ? undefined : skip,
+          take: pageIds ? undefined : pageSize,
           orderBy: orderByClause,
           include: {
             games: {
@@ -884,8 +955,12 @@ builder.queryField("gameFamiliesPage", (t) =>
             },
           },
         }),
-        ctx.prisma.gameFamily.count({ where }),
+        searchTotal ?? ctx.prisma.gameFamily.count({ where }),
       ]);
+
+      if (pageIds) {
+        byRank(families, pageIds);
+      }
 
       const totalPages = Math.ceil(totalCount / pageSize);
 
