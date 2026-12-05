@@ -7,13 +7,17 @@
  *   https://www.gematsu.com/2026/09/resident-evil-2-resident-evil-3-and-resident-evil-4-remakes-coming-to-switch-2-on-october-16
  *   https://www.nintendo.com/au/games/nintendo-switch-2/resident-evil-2-deluxe-edition/
  *
- * Idempotent: skips a family that already has a Switch 2 entry, and reuses an
- * existing version by slug.
+ * Covers are the IGDB art of the edition sold on Switch 2, which is the same
+ * artwork Nintendo's eShop uses for these releases.
+ *
+ * Idempotent: an existing Switch 2 entry only gets its cover set, and an
+ * existing version is reused by slug.
  *
  * Usage: npx tsx scripts/import-re-remakes-switch2.ts
  */
 
 import { PrismaClient } from "@prisma/client";
+import { getCoverUrl } from "../src/lib/igdb.js";
 
 const prisma = new PrismaClient();
 
@@ -23,16 +27,19 @@ const REMAKES = [
   {
     family: "Resident Evil 2 (2019)",
     igdbId: 19686, // same IGDB game as the family's other platforms
+    cover: "cocvic", // IGDB "Resident Evil 2: Deluxe Edition"
     version: { name: "Deluxe Edition", slug: "deluxe-edition-resident-evil-2-2019" },
   },
   {
     family: "Resident Evil 3 (2020)",
     igdbId: 115115,
+    cover: "cocw1u", // IGDB "Resident Evil 3"
     version: { name: "Standard", slug: "standard" },
   },
   {
     family: "Resident Evil 4 (2023)",
     igdbId: 132181,
+    cover: "cocveq", // IGDB "Resident Evil 4: Gold Edition"
     version: { name: "Gold Edition", slug: "gold-edition-resident-evil-4-2023" },
   },
 ];
@@ -46,8 +53,14 @@ async function main() {
     const existing = await prisma.game.findFirst({
       where: { gameFamilyId: family.id, platformId: platform.id },
     });
+    const coverUrl = getCoverUrl(remake.cover);
     if (existing) {
-      console.log(`skip: ${remake.family} already on ${platform.name} (${existing.id})`);
+      if (existing.coverUrl === coverUrl) {
+        console.log(`skip: ${remake.family} already on ${platform.name} (${existing.id})`);
+      } else {
+        await prisma.game.update({ where: { id: existing.id }, data: { coverUrl } });
+        console.log(`cover set: ${remake.family} on ${platform.name} (${existing.id})`);
+      }
       continue;
     }
 
@@ -63,6 +76,7 @@ async function main() {
         platformId: platform.id,
         releaseDate: RELEASE,
         igdbId: remake.igdbId,
+        coverUrl,
         versions: { connect: { id: version.id } },
       },
     });
