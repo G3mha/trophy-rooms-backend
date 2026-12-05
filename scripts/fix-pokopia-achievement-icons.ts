@@ -2,16 +2,13 @@
  * Set icons on Pokémon Pokopia's two hand-authored lists: the Completionist
  * list and the Expansion Pass.
  *
- * Pokopia has no platform achievements, so these are square crops of official
- * art: the Pokopia site (pokopia.pokemon.com), Nintendo's store page, and IGDB
- * for Bubbly Basin. The official art doesn't show Articuno, Zapdos, Moltres,
- * Lugia, Ho-Oh, Volcanion, Mewtwo, Mew or Phione in Pokopia, so those icons
- * use the official Pokédex art from pokemon.com over blurred Pokopia
- * backgrounds. Nine entries with no matching art (badges, the rocket launch,
- * the diploma, fossils, Human Records and a few regions) get their own
- * stand-in scene. Everything is 256px and hosted on the Cloudflare R2 bucket
- * behind assets.trophyrooms.org. File names carry a content hash, so a
- * replaced icon gets a new URL instead of a stale cache.
+ * Pokopia has no platform achievements. These icons were made with Gemini in
+ * the game's block-built style, using official Pokopia screenshots and the
+ * official Pokédex art as references, so each one shows what its achievement
+ * is about. They replaced the earlier crops of official art on 2026-12-04.
+ * Everything is 256px and hosted on the Cloudflare R2 bucket behind
+ * assets.trophyrooms.org. File names carry a content hash, so a replaced icon
+ * gets a new URL instead of a stale cache.
  *
  * Dry run by default. Pass --apply to write. Every URL is checked before
  * anything is written, so a missing upload can't leave a broken icon.
@@ -33,44 +30,44 @@ const ICON_BASE = "https://assets.trophyrooms.org/achievements/pokemon-pokopia/"
 
 const ICONS: Record<string, string> = {
   // Completionist list
-  "Rainmaker": "rainmaker-d7271cab.webp",
-  "Power Up": "power-up-906d3e84.webp",
-  "Party Starter": "party-starter-8d3f134d.webp",
-  "Skyscraper": "skyscraper-dea3d9f4.webp",
-  "Open for Business": "open-for-business-6b0fd584.webp",
-  "Badge Case": "badge-case-84168ab0.webp",
-  "Blast Off": "blast-off-c4916a67.webp",
-  "Magnetic Personality": "magnetic-personality-87a7e31c.webp",
-  "Wasteland Bloom": "wasteland-bloom-469cf6d8.webp",
-  "Bright Beach": "bright-beach-7b3a8ac2.webp",
-  "Ridge Revival": "ridge-revival-c050ef64.webp",
-  "Sky High": "sky-high-3be23dc3.webp",
-  "Town Pride": "town-pride-570e6a4b.webp",
-  "Making Friends": "making-friends-1590c51d.webp",
-  "Halfway Home": "halfway-home-232102c0.webp",
-  "Full Pokédex": "full-pokedex-44961c10.webp",
-  "Diploma": "diploma-13446df1.webp",
-  "Habitat Expert": "habitat-expert-73d793dd.webp",
-  "Bird Watching": "bird-watching-71d22275.webp",
-  "Legendary Beasts": "legendary-beasts-72d73590.webp",
-  "Tidal Bell": "tidal-bell-6cd31cbf.webp",
-  "Clear Bell": "clear-bell-d9714cac.webp",
-  "Encore": "encore-fa49f8d4.webp",
-  "Dream Guest": "dream-guest-d7f28513.webp",
-  "Picture Perfect": "picture-perfect-21bec717.webp",
-  "Sweet Dreams": "sweet-dreams-d712bbac.webp",
-  "Fossil Record": "fossil-record-20bdaa2a.webp",
-  "Greatest Hits": "greatest-hits-8d15d1fe.webp",
-  "Paper Trail": "paper-trail-63b543c2.webp",
-  "Pokémon Paradise": "pokemon-paradise-ac16990a.webp",
+  "Rainmaker": "rainmaker-6646d3cd.webp",
+  "Power Up": "power-up-624fcab1.webp",
+  "Party Starter": "party-starter-af3bb8fe.webp",
+  "Skyscraper": "skyscraper-ac82423a.webp",
+  "Open for Business": "open-for-business-265b54c4.webp",
+  "Badge Case": "badge-case-cb05db96.webp",
+  "Blast Off": "blast-off-ea2791bc.webp",
+  "Magnetic Personality": "magnetic-personality-7c2dc76f.webp",
+  "Wasteland Bloom": "wasteland-bloom-e37cdc83.webp",
+  "Bright Beach": "bright-beach-3bed35c4.webp",
+  "Ridge Revival": "ridge-revival-02031370.webp",
+  "Sky High": "sky-high-7805e550.webp",
+  "Town Pride": "town-pride-4ea02a55.webp",
+  "Making Friends": "making-friends-1bc93524.webp",
+  "Halfway Home": "halfway-home-62748ff1.webp",
+  "Full Pokédex": "full-pokedex-0b84c0ac.webp",
+  "Diploma": "diploma-ce591e3a.webp",
+  "Habitat Expert": "habitat-expert-99f96e5c.webp",
+  "Bird Watching": "bird-watching-cec6a781.webp",
+  "Legendary Beasts": "legendary-beasts-4a1a91aa.webp",
+  "Tidal Bell": "tidal-bell-afe6f21a.webp",
+  "Clear Bell": "clear-bell-5c166b61.webp",
+  "Encore": "encore-4ac3a5da.webp",
+  "Dream Guest": "dream-guest-dd03be0a.webp",
+  "Picture Perfect": "picture-perfect-6a5ce3a7.webp",
+  "Sweet Dreams": "sweet-dreams-285c7c53.webp",
+  "Fossil Record": "fossil-record-c11825d6.webp",
+  "Greatest Hits": "greatest-hits-1e8aa69a.webp",
+  "Paper Trail": "paper-trail-fedfeb11.webp",
+  "Pokémon Paradise": "pokemon-paradise-47215243.webp",
 
   // Expansion Pass
-  "Ocean Temple": "ocean-temple-619b115f.webp",
-  "Basin Pokédex": "basin-pokedex-fb66580a.webp",
-  "Reef Builder": "reef-builder-837d1eeb.webp",
-  "X Marks the Spot": "x-marks-the-spot-5c7625a8.webp",
-  "Sea Dreamer": "sea-dreamer-758203f1.webp",
-  "Basin in Bloom": "basin-in-bloom-71a3756f.webp",
+  "Ocean Temple": "ocean-temple-45a182af.webp",
+  "Basin Pokédex": "basin-pokedex-1db0c561.webp",
+  "Reef Builder": "reef-builder-3f571f8d.webp",
+  "X Marks the Spot": "x-marks-the-spot-40d75ab3.webp",
+  "Sea Dreamer": "sea-dreamer-6d2b303c.webp",
+  "Basin in Bloom": "basin-in-bloom-f4864148.webp",
 };
 
 async function main() {
