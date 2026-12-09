@@ -282,8 +282,10 @@ export const merges: CuratedMerge[] = [
   { game: "from-shadows", title: "From Shadows", target: 29680, sources: [147675], note: "from-shadows #29680: PlayStation 4 2021-05-26, Nintendo Switch 2021-03-24 | from-shadows--1 #147675: Xbox One 2021-03-24" },
   { game: "gi-joe-the-rise-of-cobra", title: "G.I. Joe: The Rise of Cobra", target: 4877, sources: [200914], note: "gi-joe-the-rise-of-cobra #200914: Nintendo DS 2009-08-04 | g-i-joe-the-rise-of-cobra #4877: PlayStation Portable 2009-08-04, PlayStation 2 2009-08-04, Xbox 360 2009-08-04, Wii 2009-08-04, PlayStation 3 2009-08-04" },
   { game: "gadget-racers-4", title: "Gadget Racers", target: 250446, sources: [4088], note: "gadget-racers--4 #250446: Game Boy Advance 2001-10-27 | gadget-racers #4088: PlayStation 2 2001-12-31" },
-  // gem-smashers: dropped (11b), different products: both released on Switch (IGDB lists the 2018-03-15 Switch release under
-  // #6419 and #92200), and IGDB doesn't make #92200 (Funbox, 2017) a remaster or port of #6419 (fetched 2026-12-09)
+  // gem-smashers (fix round 1): one game. IGDB, fetched 2026-12-09: #92200 (Funbox Media, PS4 2017-03-06, Switch 2018-03-15,
+  // Xbox One 2018-11-02) has #6419's story and lists its PS4 and Switch releases again (Switch on the same 2018-03-15), so
+  // those copies go and its Xbox One release folds in under Standard
+  { game: "gem-smashers", title: "Gem Smashers", target: 6419, sources: [92200], sameReleases: ["ps4", "switch"], note: "gem-smashers #6419: Game Boy Advance 2003-07-01, PlayStation Vita 2017-02-24, Nintendo 3DS 2011-10-18, PlayStation 4 2017-02-24, Nintendo Switch 2018-03-15, Wii 2011-10-18 | gem-smashers--1 #92200: Xbox One 2017-03-06" },
   { game: "germanys-next-top-model-1", title: "Germany's Next Top Model", target: 82065, sources: [43377], note: "germanys-next-top-model--1 #82065: Nintendo DS 2009-04-07, PlayStation 2 2009-04-07, Wii 2009-04-07 | germanys-next-top-model #43377: PlayStation 3 2011-04-18" },
   { game: "glo", title: "Glo", target: 61638, sources: [165591], note: "glo #61638: PlayStation 4 2021-09-08, Nintendo Switch 2021-09-09 | glo--1 #165591: PlayStation 5 2021-09-08" },
   { game: "green-lantern-rise-of-the-manhunters", title: "Green Lantern: Rise of the Manhunters", target: 4896, sources: [196504], note: "green-lantern-rise-of-the-manhunters--1 #196504: Nintendo DS 2011-06-07, Nintendo 3DS 2011-06-07 | green-lantern-rise-of-the-manhunters #4896: PlayStation 3 2011-06-07" },
