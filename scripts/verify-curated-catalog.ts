@@ -746,6 +746,24 @@ check(
   [{ "game classic-metro": "unchanged" }, 0, folded]
 );
 
+// The only PS3 Release is the Game of the Year Edition's: the games entry's date is the Standard one's, not that Edition's
+const city = await game("city", "City", 9860);
+await release(city.editions[0]!.id, "pc", 9860);
+const cityGoty = await prisma.edition.create({ data: { gameId: city.id, name: "Game of the Year Edition", slug: "game-of-the-year-edition" } });
+await release(cityGoty.id, "ps3", null);
+const cityCatalog: Catalog = {
+  ...empty,
+  games: [{ game: "city", releases: [{ platform: "ps3", date: "2011-10-18" }] }],
+  editions: [{ game: "city", name: "Game of the Year Edition", releases: [{ platform: "ps3", date: "2012-05-29" }] }],
+};
+await applyCuratedCatalog(prisma, cityCatalog, { apply: true });
+const cityAgain = await applyCuratedCatalog(prisma, cityCatalog, { apply: true });
+check(
+  "a games entry never dates another Edition's Release, so its entry and that Edition's agree on a rerun",
+  [cityAgain.counts.updated, await releasesOf("city")],
+  [0, ["Game of the Year Edition | ps3 |  | WORLDWIDE 2012-05-29", "Standard (default) | pc |  | "]]
+);
+
 console.log("real data against an empty catalog");
 await resetDatabase();
 await seedPlatforms(prisma, true);

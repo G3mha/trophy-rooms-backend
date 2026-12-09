@@ -387,7 +387,13 @@ async function applyEdition(ctx: Context, game: Game, spec: EditionSpec, out: Ou
     const url = curated.cover ? coverUrl(ctx, curated.cover, out) : editionCover;
     const moveFrom =
       curated.moveFrom === undefined ? undefined : slugify(curated.moveFrom) === STANDARD ? defaultEdition() : editions.find((row) => row.slug === slugify(curated.moveFrom!));
-    let release = target.releases.find((row) => row.platformId === id) ?? (spec.anyEdition ? editions.flatMap((row) => row.releases).find((row) => row.platformId === id) : undefined);
+    let release = target.releases.find((row) => row.platformId === id);
+    // A games entry takes another Edition's Release on the platform as the Game's, but that Edition's entry dates it
+    const other = !release && spec.anyEdition ? editions.find((row) => row.releases.some((r) => r.platformId === id)) : undefined;
+    if (other) {
+      if (curated.date || curated.dates || curated.cover) out.notes.push(`${what} is under ${other.name}, which dates it`);
+      continue;
+    }
     const duplicate = release && moveFrom && moveFrom !== target ? moveFrom.releases.find((row) => row.platformId === id) : undefined;
     if (duplicate) {
       // The import made this Edition's Release and kept the one it was moved from: the same release twice
