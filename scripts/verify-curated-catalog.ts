@@ -547,14 +547,14 @@ check(
 );
 const noPlan = await applyCuratedCatalog(prisma, { compilations: [], games: [], relations: [], dlcs: [], editions: [], releaseFixes: [], merges: [], switch2Editions: fixtureCatalog.switch2Editions }, {});
 check(
-  "without --switch2-plan every added row is unmatched and skip rows aren't reported",
+  "without --switch2-plan an added row with no Switch 2 Release is unmatched, one named earlier is unchanged (R42), and skip rows aren't reported",
   [noPlan.failed, noPlan.entries.map((entry) => `${entry.label} ${entry.status}${entry.detail ? ` ${entry.detail}` : ""}`)],
   [
     true,
     [
       // Its Switch 2 Release (IGDB #9101) exists since the first apply
       "switch-2 sky-saga-old unchanged",
-      "switch-2 star-dust unmatched no --switch2-plan given",
+      "switch-2 star-dust unchanged",
       "switch-2 moon-fall unmatched no --switch2-plan given",
       "switch-2 kart unchanged",
     ],
@@ -950,6 +950,30 @@ check(
   "a compilation member's DLC are included in its Product, made when missing, once",
   [doubleRuns.map(statuses), doubleProduct?.releases.length, doubleProduct?.includedDlcs.map((dlc) => dlc.name), await prisma.dLC.count({ where: { gameId: arcade.id } })],
   [[{ "compilation Double Feature": "created" }, { "compilation Double Feature": "unchanged" }], 1, ["Day", "Night"], 2]
+);
+
+console.log("pre-review fixes (11c)");
+// R42: on a second build the platform import's plan no longer lists a Switch 2 game that has its Switch 2 Release, so the
+// reviewed row finds that Release itself, whether it carries the row's IGDB id or a version child's
+await resetDatabase();
+await seedPlatforms(prisma, true);
+const resist = await game("resist", "Resist", 9970);
+await release(resist.editions[0]!.id, "switch", 9970);
+const resistS2 = await prisma.edition.create({ data: { gameId: resist.id, name: "Nintendo Switch 2 Edition", slug: "nintendo-switch-2-edition" } });
+await release(resistS2.id, "switch-2", 9971);
+const akiba = await game("akiba", "Akiba", 9972);
+await release(akiba.editions[0]!.id, "switch-2", 9973);
+await game("bare", "Bare", 9974);
+const emptyPlan = join(mkdtempSync(join(tmpdir(), "curated-")), "plan.csv");
+writeFileSync(emptyPlan, "platform,action,reason,decision,game,family_slug,family_date,switch_2_release,igdb_game,edition_name,switch_2_cover,notes\n");
+const rows = ([["resist", "Nintendo Switch 2 Edition", 9970], ["akiba", "Standard", 9972], ["bare", "Standard", 9974]] as const).map(
+  ([slug, name, igdbId]) => ({ game: slug, igdbId, title: slug, decision: "added" as const, name, date: "2026-01-01", note: "" })
+);
+const secondBuild = await applyCuratedCatalog(prisma, { ...empty, switch2Editions: rows }, { switch2Plan: emptyPlan, apply: true });
+check(
+  "a reviewed Switch 2 row the plan no longer lists finds its Release under its Edition, whatever IGDB id it carries; a missing one stays unmatched",
+  statuses(secondBuild),
+  { "switch-2 resist": "unchanged", "switch-2 akiba": "unchanged", "switch-2 bare": "unmatched" }
 );
 
 console.log("real data against an empty catalog");

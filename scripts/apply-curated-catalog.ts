@@ -941,8 +941,12 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
     for (const row of catalog.switch2Editions) {
       if (row.decision !== "added" || named.has(row)) continue;
       await record(`switch-2 ${row.game}`, async (out) => {
-        // Named on an earlier run, or made by the import: the plan only lists Switch 2 games without a Release
+        // Named on an earlier run, or made by the import: the plan only lists Switch 2 games without a Release. That Release
+        // carries the row's IGDB id, or a version child's (R42), under the row's Edition
         if (row.igdbId !== undefined && (await tx.release.count({ where: { igdbId: row.igdbId, platformId: switch2 } })) > 0) return;
+        const game = await findGame(tx, row);
+        const edition = game && (await editionsOf(tx, game.id)).find((e) => (slugify(row.name!) === STANDARD ? e.isDefault : e.slug === slugify(row.name!)));
+        if (edition?.releases.some((release) => release.platformId === switch2)) return;
         out.problem(options.switch2Plan ? "not in the Switch 2 plan" : "no --switch2-plan given");
       });
     }
