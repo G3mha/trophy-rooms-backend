@@ -95,9 +95,6 @@ export const HIGH_SHOVELWARE_PLATFORM_SLUGS = [
   "ios",
   "linux",
   "macos",
-  "steam",
-  "epic",
-  "gog",
 ];
 export const MIN_RATING_COUNT_ON_HIGH_SHOVELWARE_PLATFORMS = 25;
 
@@ -170,9 +167,6 @@ export const IGDB_PLATFORM_MAP: Record<string, number[]> = {
   "pc": [6],
   "macos": [14],
   "linux": [3],
-  "steam": [6],     // Steam games are PC games
-  "epic": [6],      // Epic games are PC games
-  "gog": [6],       // GOG games are PC games
 
   // Mobile & Other
   "ios": [39],
@@ -243,59 +237,6 @@ export enum IGDBGameCategory {
   Update = 14,
 }
 
-export interface QualityFilter {
-  minRating?: number;          // Minimum rating (0-100)
-  minRatingCount?: number;     // Minimum number of ratings
-  categoryInclude?: number[];  // Game categories to include
-}
-
-// Quality filter presets
-export const QUALITY_FILTERS = {
-  // Strict: Only well-rated games with sufficient reviews
-  strict: {
-    minRating: 65,
-    minRatingCount: 5,
-    categoryInclude: [
-      IGDBGameCategory.MainGame,
-      IGDBGameCategory.Remake,
-      IGDBGameCategory.Remaster,
-      IGDBGameCategory.StandaloneExpansion,
-    ],
-  } as QualityFilter,
-  // Moderate: Good games with some reviews
-  moderate: {
-    minRating: 50,
-    minRatingCount: 3,
-    categoryInclude: [
-      IGDBGameCategory.MainGame,
-      IGDBGameCategory.Remake,
-      IGDBGameCategory.Remaster,
-      IGDBGameCategory.StandaloneExpansion,
-      IGDBGameCategory.ExpandedGame,
-    ],
-  } as QualityFilter,
-  // Permissive: Any main game with at least one rating
-  permissive: {
-    minRatingCount: 1,
-    categoryInclude: [
-      IGDBGameCategory.MainGame,
-      IGDBGameCategory.Remake,
-      IGDBGameCategory.Remaster,
-      IGDBGameCategory.StandaloneExpansion,
-      IGDBGameCategory.ExpandedGame,
-      IGDBGameCategory.Port,
-    ],
-  } as QualityFilter,
-  // No filter: Just main games, no rating requirement
-  noFilter: {
-    categoryInclude: [
-      IGDBGameCategory.MainGame,
-      IGDBGameCategory.Remake,
-      IGDBGameCategory.Remaster,
-    ],
-  } as QualityFilter,
-};
-
 function getTwitchClientId(): string {
   const clientId = process.env.TWITCH_CLIENT_ID;
   if (!clientId) {
@@ -364,124 +305,6 @@ export async function igdbRequest<T>(
   }
 
   return response.json();
-}
-
-/**
- * Fetch games for specific platform IDs with quality filtering
- */
-export async function fetchGamesForPlatform(
-  igdbPlatformIds: number[],
-  _filter: QualityFilter,
-  offset: number = 0,
-  limit: number = 500
-): Promise<IGDBGame[]> {
-  const platformFilter = igdbPlatformIds.join(", ");
-
-  // Build where conditions
-  const conditions: string[] = [
-    `platforms = (${platformFilter})`,
-  ];
-
-  // NOTE: Category filter disabled - most IGDB games don't have category set
-  // The field is null for most games, so category = 0 returns empty results
-  // if (filter.categoryInclude && filter.categoryInclude.length > 0) {
-  //   conditions.push(`category = (${filter.categoryInclude.join(", ")})`);
-  // }
-
-  // NOTE: Rating filters also disabled - most games don't have ratings
-  // This causes 0 results for most platforms
-  // if (filter.minRating !== undefined) {
-  //   conditions.push(`rating >= ${filter.minRating}`);
-  // }
-  // if (filter.minRatingCount !== undefined) {
-  //   conditions.push(`rating_count >= ${filter.minRatingCount}`);
-  // }
-
-  const query = `
-    fields id, name, slug, summary, cover.image_id, first_release_date, genres.name,
-           rating, rating_count, total_rating, total_rating_count, category, platforms.id, platforms.name;
-    where ${conditions.join(" & ")};
-    sort total_rating desc;
-    offset ${offset};
-    limit ${limit};
-  `;
-
-  return igdbRequest<IGDBGame[]>("games", query);
-}
-
-/**
- * Fetch all games for a platform with quality filtering
- */
-export async function fetchAllGamesForPlatform(
-  igdbPlatformIds: number[],
-  filter: QualityFilter,
-  onProgress?: (fetched: number) => void
-): Promise<IGDBGame[]> {
-  const allGames: IGDBGame[] = [];
-  let offset = 0;
-  const limit = 500;
-  let hasMore = true;
-
-  while (hasMore) {
-    const games = await fetchGamesForPlatform(igdbPlatformIds, filter, offset, limit);
-    allGames.push(...games);
-
-    if (onProgress) {
-      onProgress(allGames.length);
-    }
-
-    if (games.length < limit) {
-      hasMore = false;
-    } else {
-      offset += limit;
-      // Rate limiting: wait 250ms between requests (4 req/sec limit)
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-  }
-
-  return allGames;
-}
-
-/**
- * Count games for a platform with quality filtering
- */
-export async function countGamesForPlatform(
-  igdbPlatformIds: number[],
-  _filter: QualityFilter
-): Promise<number> {
-  const platformFilter = igdbPlatformIds.join(", ");
-
-  const conditions: string[] = [
-    `platforms = (${platformFilter})`,
-  ];
-
-  // NOTE: Filters disabled - see fetchGamesForPlatform for explanation
-
-  const query = `
-    fields id;
-    where ${conditions.join(" & ")};
-    limit 500;
-  `;
-
-  // IGDB doesn't have a true count endpoint, so we estimate
-  const games = await igdbRequest<{ id: number }[]>("games/count", query);
-  return (games as unknown as { count: number }).count || 0;
-}
-
-// Legacy functions for backwards compatibility
-export async function fetchNintendoSwitchGames(
-  offset: number = 0,
-  limit: number = 500
-): Promise<IGDBGame[]> {
-  return fetchGamesForPlatform([130, 508], {}, offset, limit);
-}
-
-export async function fetchAllNintendoSwitchGames(): Promise<IGDBGame[]> {
-  return fetchAllGamesForPlatform([130, 508], {});
-}
-
-export async function countNintendoSwitchGames(): Promise<number> {
-  return countGamesForPlatform([130, 508], {});
 }
 
 export function getCoverUrl(

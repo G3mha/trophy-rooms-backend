@@ -1,3 +1,4 @@
+// Targets the old catalog model (GameFamily/UserGame); must be ported before use.
 /**
  * Seeds the App Review demo account (appreview@trophyrooms.org) with a
  * realistic slice of data - collection, library, play journal, buylist,
