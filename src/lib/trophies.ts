@@ -5,6 +5,8 @@ import {
   type Prisma,
 } from "@prisma/client";
 
+type Db = Prisma.TransactionClient;
+
 /**
  * Achievement sets that count towards a game's trophy: official and
  * completionist sets, plus custom sets their creator has made public, less
@@ -64,3 +66,102 @@ export const trophySetsFirstOrderBy = [
   { countsTowardTrophy: "desc" },
   { title: "asc" },
 ] satisfies Prisma.AchievementSetOrderByWithRelationInput[];
+
+/**
+ * The lists a release's trophy asks for: eligible lists linked to the release,
+ * and for a DLC's list only when the release's Edition includes that DLC (so a
+ * GOTY edition's trophy needs the expansion, the standard one's doesn't).
+ *
+ * trophyEligibleSetWhere carries its own OR, so it goes in an AND rather than
+ * being spread next to the DLC condition.
+ */
+export function gatingSetsWhere(releaseId: string): Prisma.AchievementSetWhereInput {
+  return {
+    AND: [
+      trophyEligibleSetWhere,
+      { releases: { some: { id: releaseId } } },
+      {
+        OR: [
+          { dlcId: null },
+          { dlc: { editions: { some: { releases: { some: { id: releaseId } } } } } },
+        ],
+      },
+    ],
+  };
+}
+
+/** How many of a run's achievements are ticked, out of all the release's gating ones. */
+export async function runProgress(db: Db, runId: string): Promise<{ ticked: number; total: number }> {
+  const run = await db.run.findUniqueOrThrow({ where: { id: runId }, select: { releaseId: true } });
+  const achievement = { achievementSet: gatingSetsWhere(run.releaseId), ...notPlatinum };
+  const [ticked, total] = await Promise.all([
+    db.runAchievement.count({ where: { runId, achievement } }),
+    db.achievement.count({ where: achievement }),
+  ]);
+  return { ticked, total };
+}
+
+/**
+ * Keeps one user's Trophy for a release on their earliest complete run (oldest
+ * completedAt, then createdAt, then id), with earnedAt equal to that run's
+ * completedAt, or gone when no run is complete. The upsert on (userId,
+ * releaseId) is what stops two concurrent completions making two rows.
+ */
+async function settleTrophy(db: Db, userId: string, releaseId: string): Promise<void> {
+  const earliest = await db.run.findFirst({
+    where: { userId, releaseId, completedAt: { not: null } },
+    orderBy: [{ completedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, completedAt: true },
+  });
+  if (!earliest?.completedAt) {
+    await db.trophy.deleteMany({ where: { userId, releaseId } });
+    return;
+  }
+  const data = { runId: earliest.id, earnedAt: earliest.completedAt };
+  await db.trophy.upsert({
+    where: { userId_releaseId: { userId, releaseId } },
+    create: { userId, releaseId, ...data },
+    update: data,
+  });
+}
+
+/**
+ * Sets or clears a run's completedAt from its progress, then settles its
+ * Trophy. Safe to call after every tick or untick, and again with nothing
+ * changed. A release with no gating lists never completes. The run's status is
+ * not looked at: COMPLETED means the game was finished, not that every list is.
+ */
+export async function settleRun(db: Db, runId: string): Promise<void> {
+  const run = await db.run.findUnique({
+    where: { id: runId },
+    select: { userId: true, releaseId: true, completedAt: true },
+  });
+  if (!run) return;
+  const { ticked, total } = await runProgress(db, runId);
+  const complete = total > 0 && ticked === total;
+  if (complete && !run.completedAt) {
+    await db.run.update({ where: { id: runId }, data: { completedAt: new Date() } });
+  } else if (!complete && run.completedAt) {
+    await db.run.update({ where: { id: runId }, data: { completedAt: null } });
+  }
+  await settleTrophy(db, run.userId, run.releaseId);
+}
+
+/**
+ * Settles every run of a release. Callers run it after a list or achievement
+ * is removed or edited, after countsTowardTrophy changes, or after an
+ * Edition's included DLCs change. Adding a list doesn't call it, so existing
+ * trophies stay.
+ */
+export async function settleReleaseTrophies(db: Db, releaseId: string): Promise<void> {
+  const runs = await db.run.findMany({ where: { releaseId }, select: { id: true } });
+  for (const { id } of runs) await settleRun(db, id);
+}
+
+/**
+ * After a run row is deleted: Trophy.run cascades, so the trophy went with the
+ * run. Puts it back on the earliest remaining complete run, or leaves none.
+ */
+export async function settleAfterRunDeleted(db: Db, userId: string, releaseId: string): Promise<void> {
+  await settleTrophy(db, userId, releaseId);
+}
