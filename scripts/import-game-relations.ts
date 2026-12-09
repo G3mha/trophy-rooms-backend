@@ -177,11 +177,11 @@ const editionOf = (model: Model, gameId: string, name: string) =>
   (model.editionsByGame.get(gameId) ?? []).find((edition) => (name ? edition.slug === slugify(name) : edition.isDefault));
 
 // Oldest first, so a rerun folds and creates in the order the first run did
-const byAge = (a: ModelGame, b: ModelGame) =>
+const byAge = (a: Pick<ModelGame, "first" | "igdbId">, b: Pick<ModelGame, "first" | "igdbId">) =>
   (a.first?.getTime() ?? Infinity) - (b.first?.getTime() ?? Infinity) || (a.igdbId ?? 0) - (b.igdbId ?? 0);
 
 // Anything a fold would lose: user data, lists, DLC, relations
-async function gamesWithData(db: PrismaClient, gameIds: string[]): Promise<Set<string>> {
+export async function gamesWithData(db: PrismaClient | Prisma.TransactionClient, gameIds: string[]): Promise<Set<string>> {
   const [games, releases] = await Promise.all([
     db.game.findMany({
       where: { id: { in: gameIds } },
@@ -200,6 +200,54 @@ async function gamesWithData(db: PrismaClient, gameIds: string[]): Promise<Set<s
     ...games.filter((game) => used(game._count)).map((game) => game.id),
     ...releases.filter((release) => used(release._count)).map((release) => release.edition.gameId),
   ]);
+}
+
+// ---------------------------------------------------------------------------
+// Folding a Game into another (here for remasters and ports, and in
+// apply-curated-catalog.ts for the curated merges)
+// ---------------------------------------------------------------------------
+
+type FoldGame = Pick<ModelGame, "id" | "coverUrl" | "first" | "igdbId">;
+type FoldRelease = { id: string; platformId: string; coverUrl: string | null };
+
+export interface Fold {
+  source: FoldGame;
+  original: FoldGame;
+  // The original's Edition the source's Releases go under: "" is its default Edition
+  name: string;
+  // That Edition, when the original has it, with its Releases
+  target: { id: string; releases: Array<Pick<FoldRelease, "platformId">> } | undefined;
+  moving: FoldRelease[];
+  // gamesWithData has the source
+  hasData: boolean;
+}
+
+/** Why the fold can't happen, or null. */
+export function foldBlocker({ source, original, name, target, moving, hasData }: Fold): string | null {
+  // IGDB also lists an original under its newer entry's ports; the older Game stays the Game
+  if (byAge(source, original) < 0) return "older-than-original";
+  if (hasData) return "has-user-or-catalog-data";
+  if (name && !slugify(name)) return "no-slug";
+  const taken = new Set((target?.releases ?? []).map((release) => release.platformId));
+  if (moving.some((release) => taken.has(release.platformId)) || new Set(moving.map((release) => release.platformId)).size < moving.length) {
+    return "edition-on-platform";
+  }
+  if (!name && !target) return "no-default-edition";
+  return null;
+}
+
+// The remaster's own cover, as for a Release joined from another IGDB entry
+export const foldCover = (release: Pick<FoldRelease, "coverUrl">, source: FoldGame, original: FoldGame) =>
+  release.coverUrl ?? (source.coverUrl !== original.coverUrl ? source.coverUrl : null);
+
+/** The fold's writes, once foldBlocker allows it: the Edition made if missing, the Releases moved, the source Game deleted. Returns the Edition's id. */
+export async function foldInto(tx: Prisma.TransactionClient, { source, original, name, target, moving }: Fold): Promise<string> {
+  const editionId = target?.id ?? (await tx.edition.create({ data: { gameId: original.id, name, slug: slugify(name) }, select: { id: true } })).id;
+  for (const release of moving) {
+    await tx.release.update({ where: { id: release.id }, data: { editionId, coverUrl: foldCover(release, source, original) } });
+  }
+  await tx.game.delete({ where: { id: source.id } });
+  return editionId;
 }
 
 // ---------------------------------------------------------------------------
@@ -296,44 +344,32 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
       const sourceId = model.gameIdByIgdbId.get(id);
       if (!sourceId || sourceId === original.id) continue;
       const source = model.games.get(sourceId)!;
-      const skip = (reason: string) => skipped.push({ game: original.slug, igdbId: id, name: source.title, reason });
-      // IGDB also lists an original under its newer entry's ports; the older Game stays the Game
-      if (byAge(source, original) < 0) {
-        skip("older-than-original");
-        continue;
-      }
-      if (withData.has(sourceId)) {
-        skip("has-user-or-catalog-data");
-        continue;
-      }
       const name = details.get(id)?.version_title?.trim() || (kind === "remaster" ? "Remastered" : editionName(source.title, original.title));
-      if (name && !slugify(name)) {
-        skip("no-slug");
-        continue;
-      }
       const target = editionOf(model, original.id, name);
       const moving = releasesOf(model, sourceId);
-      const taken = new Set((target ? (model.releasesByEdition.get(target.id) ?? []) : []).map((release) => release.platformId));
-      if (moving.some((release) => taken.has(release.platformId)) || new Set(moving.map((release) => release.platformId)).size < moving.length) {
-        skip("edition-on-platform");
-        continue;
-      }
-      if (!name && !target) {
-        skip("no-default-edition");
+      const plan: Fold = {
+        source,
+        original,
+        name,
+        target: target && { id: target.id, releases: model.releasesByEdition.get(target.id) ?? [] },
+        moving,
+        hasData: withData.has(sourceId),
+      };
+      const blocker = foldBlocker(plan);
+      if (blocker) {
+        skipped.push({ game: original.slug, igdbId: id, name: source.title, reason: blocker });
         continue;
       }
 
       const fold = async (tx: Prisma.TransactionClient | null) => {
         const edition = target ?? { id: plannedId("edition"), gameId: original.id, slug: slugify(name), isDefault: false };
+        if (tx) edition.id = await foldInto(tx, plan);
         if (!target) {
-          if (tx) edition.id = (await tx.edition.create({ data: { gameId: original.id, name, slug: edition.slug }, select: { id: true } })).id;
           getOrSet(model.editionsByGame, original.id, () => []).push(edition);
           count("edition");
         }
         for (const release of moving) {
-          // The remaster's own cover, as for a Release joined from another IGDB entry
-          const coverUrl = release.coverUrl ?? (source.coverUrl !== original.coverUrl ? source.coverUrl : null);
-          if (tx) await tx.release.update({ where: { id: release.id }, data: { editionId: edition.id, coverUrl } });
+          const coverUrl = foldCover(release, source, original);
           const from = model.releasesByEdition.get(release.editionId)!;
           from.splice(from.indexOf(release), 1);
           Object.assign(release, { editionId: edition.id, coverUrl });
@@ -343,7 +379,6 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
             model.releaseGames.get(release.igdbId)!.add(original.id);
           }
         }
-        if (tx) await tx.game.delete({ where: { id: sourceId } });
         model.games.delete(sourceId);
         model.editionsByGame.delete(sourceId);
         if (source.igdbId !== null) model.gameIdByIgdbId.delete(source.igdbId);
