@@ -1,7 +1,9 @@
-import { AchievementSetType, AchievementSetVisibility } from "@prisma/client";
+import { AchievementSetType } from "@prisma/client";
 import { builder, MutationErrorRef } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
-import { deleteSupabaseUser, pruneAvatars } from "../../lib/supabase.js";
+import { PRODUCT_IMAGE_BUCKET, deleteSupabaseUser, pruneAvatars, storage } from "../../lib/supabase.js";
+import { settleReleaseTrophies } from "../../lib/trophies.js";
+import { logger } from "../../lib/logger.js";
 
 const DeleteMyAccountResult = builder.objectRef<{
   success: boolean;
@@ -41,21 +43,35 @@ builder.mutationField("deleteMyAccount", (t) =>
 
       // Keyed by supabaseId, not id, so the second pass also catches a row
       // recreated under a new id. Everything personal cascades with the user.
-      // Products and sets they created keep existing with no creator (the FK
-      // is SET NULL), and so do their published custom lists, which other
-      // users may have ticked. Private custom lists were only theirs, so
-      // they're removed here.
+      // Products and catalog sets they created stay with no creator (the FK
+      // is SET NULL), but their box art is an upload and goes with them.
+      // Every custom list is theirs, public ones included. Returns what the
+      // caller settles and purges once this commits.
       const deleteAppData = () =>
-        ctx.prisma.$transaction([
-          ctx.prisma.achievementSet.deleteMany({
+        ctx.prisma.$transaction(async (tx) => {
+          const customSets = { type: AchievementSetType.CUSTOM, createdBy: { supabaseId } };
+          const releases = await tx.release.findMany({
+            where: { achievementSets: { some: customSets } },
+            select: { id: true },
+          });
+          const products = await tx.product.findMany({
             where: {
-              type: AchievementSetType.CUSTOM,
-              visibility: AchievementSetVisibility.PRIVATE,
               createdBy: { supabaseId },
+              OR: [{ frontImagePath: { not: null } }, { backImagePath: { not: null } }],
             },
-          }),
-          ctx.prisma.user.deleteMany({ where: { supabaseId } }),
-        ]);
+            select: { id: true, frontImagePath: true, backImagePath: true },
+          });
+          await tx.achievementSet.deleteMany({ where: customSets });
+          await tx.product.updateMany({
+            where: { id: { in: products.map((product) => product.id) } },
+            data: { frontImagePath: null, backImagePath: null },
+          });
+          await tx.user.deleteMany({ where: { supabaseId } });
+          return {
+            releaseIds: releases.map((release) => release.id),
+            imagePaths: products.flatMap((product) => [product.frontImagePath, product.backImagePath]).filter((path) => path != null),
+          };
+        });
 
       // Uploaded pictures first: nothing else is gone yet if this fails, so
       // the user can simply try again.
@@ -73,7 +89,13 @@ builder.mutationField("deleteMyAccount", (t) =>
       // App data first (cascades wipe collection, library, journal, etc.);
       // if the identity deletion then fails, the next authenticated request
       // recreates an empty user row and the deletion can be retried.
-      await deleteAppData();
+      const { releaseIds, imagePaths } = await deleteAppData();
+
+      // A deleted gating list lowers the bar for everyone else on its releases
+      for (const releaseId of releaseIds) await settleReleaseTrophies(ctx.prisma, releaseId);
+      if (!(await storage.deleteObjects(PRODUCT_IMAGE_BUCKET, imagePaths))) {
+        logger.error({ count: imagePaths.length }, "Could not delete box art of a deleted account");
+      }
 
       const identityDeleted = await deleteSupabaseUser(supabaseId);
       if (!identityDeleted) {

@@ -70,7 +70,11 @@ const { storage } = await import("../src/lib/supabase.js");
 
 // The avatars bucket is empty, so pruning it has nothing to delete
 storage.listFolder = async () => [];
-storage.deleteObjects = async () => true;
+const deletedObjects: { bucket: string; paths: string[] }[] = [];
+storage.deleteObjects = async (bucket, paths) => {
+  deletedObjects.push({ bucket, paths });
+  return true;
+};
 
 const token = await new SignJWT({ email: EMAIL })
   .setProtectedHeader({ alg: "ES256", kid: "test" })
@@ -86,9 +90,10 @@ const authenticatedRequest = () =>
 const userRows = () => prisma.user.count({ where: { supabaseId: SUPABASE_ID } });
 
 const SLUG = "verify-account-deletion";
+const OTHER_SUPABASE_ID = "00000000-0000-4000-8000-00000000d1e8";
 
 async function cleanUp() {
-  await prisma.user.deleteMany({ where: { supabaseId: SUPABASE_ID } });
+  await prisma.user.deleteMany({ where: { supabaseId: { in: [SUPABASE_ID, OTHER_SUPABASE_ID] } } });
   await prisma.product.deleteMany({ where: { name: { startsWith: SLUG } } });
   await prisma.achievementSet.deleteMany({ where: { title: { startsWith: SLUG } } });
   await prisma.game.deleteMany({ where: { slug: SLUG } });
@@ -121,6 +126,8 @@ try {
       format: ProductFormat.DISC,
       region: Region.NORTH_AMERICA,
       createdByUserId: userId,
+      frontImagePath: "product/front.jpg",
+      backImagePath: "product/back.jpg",
       releases: { connect: { id: release.id } },
     },
   });
@@ -140,6 +147,18 @@ try {
   const customSet = await makeSet("private custom", AchievementSetType.CUSTOM, AchievementSetVisibility.PRIVATE);
   const publicSet = await makeSet("public custom", AchievementSetType.CUSTOM, AchievementSetVisibility.PUBLIC);
   const catalogSet = await makeSet("catalog", AchievementSetType.OFFICIAL, AchievementSetVisibility.PUBLIC);
+
+  // Someone else's run that lacks only the user's public list, so it can't
+  // complete until that list is gone
+  const other = await prisma.user.create({ data: { supabaseId: OTHER_SUPABASE_ID } });
+  const otherRun = await prisma.run.create({
+    data: {
+      userId: other.id,
+      releaseId: release.id,
+      status: RunStatus.PLAYING,
+      achievements: { create: { achievementId: catalogSet.achievements[0].id } },
+    },
+  });
 
   const copy = await prisma.copy.create({ data: { userId, productId: product.id } });
   const run = await prisma.run.create({
@@ -184,11 +203,6 @@ try {
   assert.equal(identities.has(SUPABASE_ID), false, "the identity is deleted");
   assert.equal(await prisma.achievementSet.count({ where: { id: customSet.id } }), 0, "the user's private custom list is deleted");
   assert.equal(
-    (await prisma.achievementSet.findUnique({ where: { id: publicSet.id } }))?.createdByUserId,
-    null,
-    "a public custom list stays, without its creator"
-  );
-  assert.equal(
     (await prisma.achievementSet.findUnique({ where: { id: catalogSet.id } }))?.createdByUserId,
     null,
     "a catalog set the user created stays, without its creator"
@@ -198,13 +212,24 @@ try {
     null,
     "a product the user created stays, without its creator"
   );
+  assert.equal(await prisma.achievementSet.count({ where: { id: publicSet.id } }), 0, "a public custom list is deleted too");
+  const settled = await prisma.run.findUnique({ where: { id: otherRun.id } });
+  assert.ok(settled?.completedAt, "another user's run that only lacked the deleted public list completes");
+  assert.equal(await prisma.trophy.count({ where: { userId: other.id, releaseId: release.id } }), 1, "and earns its trophy");
+  const keptProduct = await prisma.product.findUnique({ where: { id: product.id } });
+  assert.equal(keptProduct?.frontImagePath ?? keptProduct?.backImagePath ?? null, null, "the product's image paths are cleared");
+  assert.deepEqual(
+    deletedObjects.filter((call) => call.bucket === "product-images").flatMap((call) => call.paths).sort(),
+    ["product/back.jpg", "product/front.jpg"],
+    "the product's box art files are deleted"
+  );
   assert.ok(await prisma.release.findUnique({ where: { id: release.id } }), "the release stays");
   const personal = await Promise.all([
     prisma.copy.count({ where: { id: copy.id } }),
     prisma.run.count({ where: { id: run.id } }),
     prisma.runAchievement.count({ where: { runId: run.id } }),
     prisma.playSession.count({ where: { runId: run.id } }),
-    prisma.trophy.count({ where: { releaseId: release.id } }),
+    prisma.trophy.count({ where: { runId: run.id } }),
     prisma.buylistItem.count({ where: { releaseId: release.id } }),
     prisma.sellListItem.count({ where: { copyId: copy.id } }),
     prisma.userSocialLink.count({ where: { userId } }),
