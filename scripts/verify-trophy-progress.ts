@@ -102,13 +102,34 @@ const completedAt = async (runId: string) => (await prisma.run.findUniqueOrThrow
 // GraphQL: personal mutations answer with the changed object and a typed error
 type Failure = { code: string; field: string | null } | null;
 type CopyNode = { id: string; hasBox: boolean; condition: string | null; purchasePrice: number | null; notes: string | null; product: { id: string } };
+type RunNode = {
+  id: string;
+  status: string;
+  method: string | null;
+  subscription: string | null;
+  completedAt: string | null;
+  device: { id: string } | null;
+  copy: { id: string } | null;
+  progress: { ticked: number; total: number };
+};
+type TrophyNode = { id: string; earnedAt: string; run: { id: string }; history: Array<{ id: string }> };
 type CopyResult = { success: boolean; error: Failure; copy: CopyNode | null };
+type RunResult = { success: boolean; error: Failure; run: RunNode | null; trophy: TrophyNode | null };
 
 const COPY = "id hasBox condition purchasePrice notes product { id }";
+const RUN = "id status method subscription completedAt device { id } copy { id } progress { ticked total }";
+const TROPHY = "id earnedAt run { id } history { id }";
 const COPY_RESULT = `success error { code field } copy { ${COPY} }`;
+const RUN_RESULT = `success error { code field } run { ${RUN} } trophy { ${TROPHY} }`;
 const ADD_COPY = `mutation($input: AddCopyInput!) { addCopy(input: $input) { ${COPY_RESULT} } }`;
 const UPDATE_COPY = `mutation($id: ID!, $input: UpdateCopyInput!) { updateCopy(id: $id, input: $input) { ${COPY_RESULT} } }`;
 const REMOVE_COPY = `mutation($id: ID!) { removeCopy(id: $id) { ${COPY_RESULT} } }`;
+const CREATE_RUN = `mutation($input: CreateRunInput!) { createRun(input: $input) { ${RUN_RESULT} } }`;
+const UPDATE_RUN = `mutation($id: ID!, $input: UpdateRunInput!) { updateRun(id: $id, input: $input) { ${RUN_RESULT} } }`;
+const DELETE_RUN = `mutation($id: ID!) { deleteRun(id: $id) { ${RUN_RESULT} } }`;
+const SET_TICK = `mutation($runId: ID!, $achievementId: ID!, $earned: Boolean!) {
+  setRunAchievement(runId: $runId, achievementId: $achievementId, earned: $earned) { ${RUN_RESULT} }
+}`;
 
 const mutate = async <T extends { success: boolean; error: Failure }>(
   user: User | null,
@@ -116,6 +137,11 @@ const mutate = async <T extends { success: boolean; error: Failure }>(
   variables: Record<string, unknown>
 ) => Object.values(await gql<Record<string, T>>(user, source, variables))[0];
 const code = (result: { success: boolean; error: Failure }) => (result.success ? "OK" : result.error?.code);
+const setTick = (user: User | null, runId: string, achievementId: string, earned: boolean) =>
+  mutate<RunResult>(user, SET_TICK, { runId, achievementId, earned });
+const myTrophies = async (user: User | null) =>
+  (await gql<{ myTrophies: { edges: Array<{ node: TrophyNode }> } }>(user, `{ myTrophies { edges { node { ${TROPHY} } } } }`))
+    .myTrophies.edges.map((edge) => edge.node);
 const stranger = () => prisma.user.create({ data: { supabaseId: `verify-stranger-${n()}` } });
 const productHolding = (release: { id: string; platformId: string }) =>
   prisma.product.create({
@@ -414,6 +440,254 @@ try {
     );
     check("removeCopy on another user's copy is NOT_FOUND", code(await mutate(other, REMOVE_COPY, { id: copyId })), "NOT_FOUND");
     check("the copy is still there", (await prisma.copy.findUnique({ where: { id: copyId } }))?.id, copyId);
+  }
+
+  console.log("Runs through GraphQL");
+
+  {
+    const f = await fixture();
+    const other = await stranger();
+    const elsewhere = await fixture();
+    const holds = await productHolding(f.release);
+    const myCopy = await prisma.copy.create({ data: { userId: f.user.id, productId: holds.id } });
+    const wrongCopy = await prisma.copy.create({ data: { userId: f.user.id, productId: (await productHolding(elsewhere.release)).id } });
+    const theirCopy = await prisma.copy.create({ data: { userId: other.id, productId: holds.id } });
+    // A play-only device (Steam Deck, MiSTer): nothing rejects a run because of compatibility
+    const device = await prisma.platform.create({ data: { name: `Device ${n()}`, slug: `device-${counter}`, hasReleases: false } });
+    const input = { releaseId: f.release.id, status: "PLAYING", deviceId: device.id, method: "EMULATOR" };
+
+    check("createRun signed out is refused", code(await mutate(null, CREATE_RUN, { input })), "UNAUTHORIZED");
+    check("a playing run needs a device", code(await mutate(f.user, CREATE_RUN, { input: { ...input, deviceId: null } })), "VALIDATION_ERROR");
+    check("a playing run needs a method", code(await mutate(f.user, CREATE_RUN, { input: { ...input, method: null } })), "VALIDATION_ERROR");
+    check("an unknown release is NOT_FOUND", code(await mutate(f.user, CREATE_RUN, { input: { ...input, releaseId: "nope" } })), "NOT_FOUND");
+    check("an unknown device is NOT_FOUND", code(await mutate(f.user, CREATE_RUN, { input: { ...input, deviceId: "nope" } })), "NOT_FOUND");
+    const mismatch = await mutate<RunResult>(f.user, CREATE_RUN, { input: { ...input, copyId: wrongCopy.id } });
+    check("a copy whose product doesn't hold the release fails", [mismatch.error?.code, mismatch.error?.field], ["VALIDATION_ERROR", "copyId"]);
+    check("another user's copy is NOT_FOUND", code(await mutate(f.user, CREATE_RUN, { input: { ...input, copyId: theirCopy.id } })), "NOT_FOUND");
+    check("the refusals created no run", await prisma.run.count({ where: { userId: f.user.id } }), 0);
+
+    const planned = await mutate<RunResult>(f.user, CREATE_RUN, { input: { releaseId: f.release.id, status: "BACKLOG" } });
+    check("a BACKLOG run may omit device and method", [planned.success, planned.run?.device, planned.run?.method], [true, null, null]);
+    const played = await mutate<RunResult>(f.user, CREATE_RUN, {
+      input: { ...input, copyId: myCopy.id, subscription: "NINTENDO_SWITCH_ONLINE" },
+    });
+    check(
+      "a run on a play-only device from the user's own copy",
+      [played.success, played.run?.device?.id, played.run?.copy?.id, played.run?.subscription, played.trophy],
+      [true, device.id, myCopy.id, "NINTENDO_SWITCH_ONLINE", null]
+    );
+    const plannedId = planned.run!.id;
+    const playedId = played.run!.id;
+
+    const myRuns = (user: User | null, args = "") =>
+      gql<{ myRuns: Array<{ id: string; device: { id: string } | null; method: string | null }> }>(
+        user,
+        `{ myRuns${args} { id device { id } method } }`
+      );
+    check("myRuns(status: BACKLOG) lists planned runs with no device", (await myRuns(f.user, "(status: BACKLOG)")).myRuns, [
+      { id: plannedId, device: null, method: null },
+    ]);
+    check("myRuns without a status lists every run", (await myRuns(f.user)).myRuns.map((row) => row.id).sort(), [plannedId, playedId].sort());
+    const signedOutRuns = await gql<{ myRuns: unknown[] }>(null, "{ myRuns { id } }");
+    check("myRuns is empty for another user and signed out", [(await myRuns(other)).myRuns, signedOutRuns.myRuns], [[], []]);
+
+    check("updateRun on another user's run is NOT_FOUND", code(await mutate(other, UPDATE_RUN, { id: playedId, input: { status: "PAUSED" } })), "NOT_FOUND");
+    check(
+      "updateRun to a copy whose product doesn't hold the release fails",
+      code(await mutate(f.user, UPDATE_RUN, { id: playedId, input: { copyId: wrongCopy.id } })),
+      "VALIDATION_ERROR"
+    );
+    check(
+      "updateRun to another user's copy is NOT_FOUND",
+      code(await mutate(f.user, UPDATE_RUN, { id: playedId, input: { copyId: theirCopy.id } })),
+      "NOT_FOUND"
+    );
+    check(
+      "starting a planned run without a device fails",
+      code(await mutate(f.user, UPDATE_RUN, { id: plannedId, input: { status: "PLAYING" } })),
+      "VALIDATION_ERROR"
+    );
+    const started = await mutate<RunResult>(f.user, UPDATE_RUN, {
+      id: plannedId,
+      input: { status: "PLAYING", deviceId: f.release.platformId, method: "NATIVE", copyId: myCopy.id },
+    });
+    check(
+      "starting a planned run with a device, method and copy",
+      [started.run?.status, started.run?.device?.id, started.run?.method, started.run?.copy?.id],
+      ["PLAYING", f.release.platformId, "NATIVE", myCopy.id]
+    );
+    const cleared = await mutate<RunResult>(f.user, UPDATE_RUN, { id: playedId, input: { subscription: null, copyId: null } });
+    check("null clears the subscription and copy", [cleared.run?.subscription, cleared.run?.copy, cleared.run?.method], [null, null, "EMULATOR"]);
+
+    check("removeCopy by the owner", code(await mutate(f.user, REMOVE_COPY, { id: myCopy.id })), "OK");
+    check("the copy is gone", await prisma.copy.findUnique({ where: { id: myCopy.id } }), null);
+    check("the run that used it stays, without a copy", (await prisma.run.findUnique({ where: { id: plannedId } }))?.copyId, null);
+
+    check("deleteRun on another user's run is NOT_FOUND", code(await mutate(other, DELETE_RUN, { id: playedId })), "NOT_FOUND");
+    check("deleteRun by the owner", code(await mutate(f.user, DELETE_RUN, { id: playedId })), "OK");
+    check("the run is gone", await prisma.run.findUnique({ where: { id: playedId } }), null);
+  }
+
+  console.log("Ticking through GraphQL");
+
+  {
+    const f = await fixture();
+    const other = await stranger();
+    const base = await list(f, { platinum: true });
+    const [a0, a1, platinum] = base.achievements;
+    const unlinked = await list(f, { linked: false });
+    const theirList = await prisma.achievementSet.create({
+      data: {
+        title: `Their list ${n()}`,
+        gameId: f.game.id,
+        type: AchievementSetType.CUSTOM,
+        createdByUserId: other.id,
+        releases: { connect: { id: f.release.id } },
+        achievements: { create: { title: "Secret" } },
+      },
+      include: { achievements: true },
+    });
+    const start = async () =>
+      (
+        await mutate<RunResult>(f.user, CREATE_RUN, {
+          input: { releaseId: f.release.id, status: "PLAYING", deviceId: f.release.platformId, method: "NATIVE" },
+        })
+      ).run!.id;
+    const first = await start();
+    const second = await start();
+
+    const offList = await setTick(f.user, first, unlinked.achievements[0].id, true);
+    check("ticking an item from a list not linked to the run's release fails", [offList.error?.code, offList.error?.field], ["VALIDATION_ERROR", "achievementId"]);
+    check("ticking an item of another user's private list is NOT_FOUND", code(await setTick(f.user, first, theirList.achievements[0].id, true)), "NOT_FOUND");
+    check("ticking an unknown item is NOT_FOUND", code(await setTick(f.user, first, "nope", true)), "NOT_FOUND");
+    check("ticking in another user's run is NOT_FOUND", code(await setTick(other, first, a0.id, true)), "NOT_FOUND");
+    check("unticking in another user's run is NOT_FOUND", code(await setTick(other, first, a0.id, false)), "NOT_FOUND");
+    check("ticking signed out is refused", code(await setTick(null, first, a0.id, true)), "UNAUTHORIZED");
+    check("the Platinum is never ticked by hand", code(await setTick(f.user, first, platinum.id, true)), "VALIDATION_ERROR");
+    check("the refusals ticked nothing", await prisma.runAchievement.count({ where: { runId: { in: [first, second] } } }), 0);
+
+    await setTick(f.user, first, a0.id, true);
+    const twice = await setTick(f.user, first, a0.id, true);
+    check(
+      "ticking twice keeps one row",
+      [twice.success, twice.run?.progress, await prisma.runAchievement.count({ where: { runId: first } })],
+      [true, { ticked: 1, total: 2 }, 1]
+    );
+    const firstDone = await setTick(f.user, first, a1.id, true);
+    check(
+      "the last tick completes the run and answers with its trophy",
+      [firstDone.run?.progress, firstDone.run?.completedAt !== null, firstDone.trophy?.run.id],
+      [{ ticked: 2, total: 2 }, true, first]
+    );
+    check("trophy earnedAt is the run's completedAt", firstDone.trophy?.earnedAt, firstDone.run?.completedAt);
+
+    await pause();
+    await setTick(f.user, second, a0.id, true);
+    const secondDone = await setTick(f.user, second, a1.id, true);
+    check(
+      "a second run completing: completedAt set, trophy stays on the first run",
+      [secondDone.run?.completedAt !== null, secondDone.trophy?.run.id],
+      [true, first]
+    );
+    const held = await myTrophies(f.user);
+    check(
+      "myTrophies: one trophy, history lists both complete runs, earliest first",
+      [held.length, held[0]?.history.map((row) => row.id)],
+      [1, [first, second]]
+    );
+
+    // Load-bearing: unticking passes { unticked: true }, so the earning run gives the trophy up
+    const unticked = await setTick(f.user, first, a0.id, false);
+    check("unticking in the earning run clears its completedAt", [unticked.success, unticked.run?.completedAt], [true, null]);
+    check("and moves the trophy to the other complete run", unticked.trophy?.run.id, second);
+    check("the moved trophy's earnedAt is that run's completedAt", unticked.trophy?.earnedAt, secondDone.run?.completedAt);
+    check("history drops the unticked run", unticked.trophy?.history.map((row) => row.id), [second]);
+
+    await pause();
+    const again = await setTick(f.user, first, a0.id, true);
+    check("re-ticking completes the first run again; the trophy stays on the earlier second", again.trophy?.run.id, second);
+    const deleted = await mutate<RunResult>(f.user, DELETE_RUN, { id: second });
+    check("deleteRun on the earning run moves the trophy to the other complete run", [deleted.success, deleted.trophy?.run.id], [true, first]);
+    check("the moved trophy's earnedAt is the first run's new completedAt", deleted.trophy?.earnedAt, again.run?.completedAt);
+
+    const added = await list(f);
+    const raised = await setTick(f.user, first, added.achievements[0].id, true);
+    check(
+      "ticking an item of a list added after the trophy keeps it",
+      [raised.run?.completedAt, raised.trophy?.run.id, raised.trophy?.earnedAt, raised.run?.progress],
+      [again.run?.completedAt, first, again.run?.completedAt, { ticked: 3, total: 4 }]
+    );
+    const noop = await setTick(f.user, first, added.achievements[1].id, false);
+    check(
+      "unticking an item that isn't ticked changes nothing",
+      [noop.success, noop.run?.completedAt, noop.trophy?.run.id],
+      [true, again.run?.completedAt, first]
+    );
+    const dropped = await mutate<RunResult>(f.user, UPDATE_RUN, { id: first, input: { status: "DROPPED" } });
+    check("a status change keeps the trophy", [dropped.run?.status, dropped.trophy?.run.id], ["DROPPED", first]);
+
+    const gone = await setTick(f.user, first, a1.id, false);
+    check("unticking in the only complete run: completedAt cleared, trophy gone", [gone.run?.completedAt, gone.trophy], [null, null]);
+    check("myTrophies is empty", await myTrophies(f.user), []);
+    const finished = await mutate<RunResult>(f.user, UPDATE_RUN, { id: first, input: { status: "COMPLETED" } });
+    check("status COMPLETED on an incomplete run: no trophy", [finished.run?.status, finished.run?.completedAt, finished.trophy], ["COMPLETED", null, null]);
+
+    await mutate<RunResult>(f.user, DELETE_RUN, { id: first });
+    const solo = await start();
+    for (const achievement of [a0, ...added.achievements]) await setTick(f.user, solo, achievement.id, true);
+    check("a new run completing earns the trophy", (await setTick(f.user, solo, a1.id, true)).trophy?.run.id, solo);
+    const soloDeleted = await mutate<RunResult>(f.user, DELETE_RUN, { id: solo });
+    check("deleteRun on the only complete run: trophy gone", [soloDeleted.success, soloDeleted.trophy, await myTrophies(f.user)], [true, null, []]);
+  }
+
+  console.log("Trophies on profiles");
+
+  {
+    const f = await fixture();
+    const other = await stranger();
+    const base = await list(f);
+    const mine = await prisma.achievementSet.create({
+      data: {
+        title: `My list ${n()}`,
+        gameId: f.game.id,
+        type: AchievementSetType.CUSTOM,
+        createdByUserId: f.user.id,
+        releases: { connect: { id: f.release.id } },
+        achievements: { create: { title: "Private goal" } },
+      },
+      include: { achievements: true },
+    });
+    const copy = await prisma.copy.create({ data: { userId: f.user.id, productId: (await productHolding(f.release)).id } });
+    const runId = (
+      await mutate<RunResult>(f.user, CREATE_RUN, {
+        input: { releaseId: f.release.id, status: "PLAYING", deviceId: f.release.platformId, method: "NATIVE", copyId: copy.id },
+      })
+    ).run!.id;
+    check("the owner ticks an item of their own private list", code(await setTick(f.user, runId, mine.achievements[0].id, true)), "OK");
+    for (const achievement of base.achievements) await setTick(f.user, runId, achievement.id, true);
+
+    type Seen = {
+      history: Array<{ id: string }>;
+      run: { id: string; copy: { id: string } | null; achievements: Array<{ achievement: { id: string } }> };
+    };
+    const profile = (viewer: User | null) =>
+      gql<{ userTrophies: { edges: Array<{ node: Seen }> } }>(
+        viewer,
+        `query($id: ID!) { userTrophies(userId: $id) { edges { node { history { id } run { id copy { id } achievements { achievement { id } } } } } } }`,
+        { id: f.user.id }
+      ).then((data) => data.userTrophies.edges.map((edge) => edge.node));
+    const [publicView] = await profile(null);
+    check("userTrophies is public", [publicView?.run.id, publicView?.history.map((row) => row.id)], [runId, [runId]]);
+    check("other viewers don't see the run's copy", publicView?.run.copy, null);
+    check(
+      "other viewers don't see ticks in the owner's private list",
+      publicView?.run.achievements.map((row) => row.achievement.id).sort(),
+      base.achievements.map((row) => row.id).sort()
+    );
+    const [ownView] = await profile(f.user);
+    check("the owner sees the copy", ownView?.run.copy?.id, copy.id);
+    check("the owner sees every tick", ownView?.run.achievements.length, 3);
+    check("another signed-in user sees them too", (await profile(other)).length, 1);
   }
 } finally {
   await finish();

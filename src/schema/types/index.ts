@@ -10,3 +10,5 @@ export * from "./release.js";
 export * from "./product.js";
 export * from "./game.js";
 export * from "./copy.js";
+export * from "./run.js";
+export * from "./trophy.js";

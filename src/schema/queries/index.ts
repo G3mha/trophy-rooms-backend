@@ -6,3 +6,5 @@ import "./releases.js";
 import "./products.js";
 import "./platforms.js";
 import "./collection.js";
+import "./library.js";
+import "./trophies.js";

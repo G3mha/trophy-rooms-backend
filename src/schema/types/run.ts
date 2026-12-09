@@ -1,0 +1,56 @@
+import { RunStatus, Subscription } from "@prisma/client";
+import { builder } from "../builder.js";
+import { visibleSetWhere } from "../../lib/achievement-visibility.js";
+import { runProgress } from "../../lib/trophies.js";
+import { PlayMethodEnum } from "./platform.js";
+
+export const RunStatusEnum = builder.enumType(RunStatus, { name: "RunStatus" });
+// "Subscription" is GraphQL's root operation type name
+export const SubscriptionEnum = builder.enumType(Subscription, { name: "RunSubscription" });
+
+const RunProgress = builder.objectRef<{ ticked: number; total: number }>("RunProgress");
+
+RunProgress.implement({
+  fields: (t) => ({
+    ticked: t.exposeInt("ticked"),
+    total: t.exposeInt("total"),
+  }),
+});
+
+builder.prismaObject("RunAchievement", {
+  fields: (t) => ({
+    id: t.exposeID("id"),
+    achievement: t.relation("achievement"),
+    earnedAt: t.expose("earnedAt", { type: "DateTime" }),
+  }),
+});
+
+// Runs are public through trophies on profiles, so the copy (price, notes) is the owner's only
+export const RunObject = builder.prismaObject("Run", {
+  fields: (t) => ({
+    id: t.exposeID("id"),
+    release: t.relation("release"),
+    device: t.relation("device", { nullable: true }),
+    method: t.expose("method", { type: PlayMethodEnum, nullable: true }),
+    copy: t.prismaField({
+      type: "Copy",
+      nullable: true,
+      resolve: (query, run, _args, ctx) =>
+        run.copyId && run.userId === ctx.user?.id ? ctx.prisma.copy.findUnique({ ...query, where: { id: run.copyId } }) : null,
+    }),
+    subscription: t.expose("subscription", { type: SubscriptionEnum, nullable: true }),
+    status: t.expose("status", { type: RunStatusEnum }),
+    startedAt: t.expose("startedAt", { type: "DateTime", nullable: true }),
+    finishedAt: t.expose("finishedAt", { type: "DateTime", nullable: true }),
+    // Set when every gating list is ticked; independent of status
+    completedAt: t.expose("completedAt", { type: "DateTime", nullable: true }),
+    progress: t.field({ type: RunProgress, resolve: (run, _args, ctx) => runProgress(ctx.prisma, run.id) }),
+    // Ticks in lists the viewer can't see (someone's private list) stay hidden
+    achievements: t.relation("achievements", {
+      query: (_args, ctx) => ({
+        where: { achievement: { achievementSet: visibleSetWhere(ctx.user) } },
+        orderBy: { earnedAt: "asc" },
+      }),
+    }),
+  }),
+});
