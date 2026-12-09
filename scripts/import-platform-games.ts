@@ -12,7 +12,10 @@
  * existing Game it's the same game as, or a new Game with its Standard
  * Edition, or is skipped as a duplicate (decideGame). Its ReleaseDates are
  * its shipped releases on the platform, earliest per region; a new Game is
- * dated by its first release in the regions above on any platform.
+ * dated by its first release in the regions above on any platform. A game
+ * skipped as a same-titled game already on the platform, whose own IGDB game
+ * a later platform makes a Game, joins that Game at the end of the run (R45),
+ * so the result doesn't depend on platform order.
  *
  * A Switch 2 game whose Game is on Switch isn't imported: its Switch 2
  * Edition needs the official name and cover, so it's listed in --plan-out as
@@ -65,6 +68,7 @@ import {
   screenCandidate,
   type Candidate,
   type Catalog,
+  type KnownGame,
 } from "./lib/catalog-import.js";
 
 export interface ImportOptions {
@@ -111,6 +115,34 @@ type Platform = { id: string; slug: string; name: string };
 
 const day = (date: Date | null) => date?.toISOString().slice(0, 10) ?? "";
 const coverOf = (game: IgdbCandidateGame) => (game.cover?.image_id ? getCoverUrl(game.cover.image_id, "cover_big") : null);
+
+// A game skipped for another game's title on a platform, kept to join its own Game if a later platform makes one (R45)
+interface TitleSkip {
+  platform: Platform;
+  basePlatformId: string | null;
+  candidate: Candidate;
+  releaseDates: Array<{ region: ReturnType<typeof regionOf>; date: Date }>;
+  decision: DecisionRow;
+  row: PlanRow;
+}
+
+/** A Release of `joined` on the platform, made from the candidate's IGDB game. */
+async function joinGame(db: PrismaClient, catalog: Catalog, joined: KnownGame, platform: Platform, candidate: Candidate, releaseDates: TitleSkip["releaseDates"], apply: boolean) {
+  const { game } = candidate;
+  // Another IGDB entry's own cover; the Game's own entry shows the Game's
+  const cover = coverOf(game);
+  const coverUrl = cover && game.id !== joined.igdbId && cover !== joined.coverUrl ? cover : null;
+  if (apply) {
+    const release = { platformId: platform.id, igdbId: game.id, coverUrl, releaseDates: { create: releaseDates } };
+    if (joined.defaultEditionId) {
+      await db.release.create({ data: { editionId: joined.defaultEditionId, ...release } });
+    } else {
+      // A Game from elsewhere without its default Edition gets it here
+      joined.defaultEditionId = (await db.edition.create({ data: { gameId: joined.id, ...STANDARD, releases: { create: release } } })).id;
+    }
+  }
+  addRelease(catalog, joined, platform.id, game.id, candidate.here);
+}
 
 async function selectPlatforms(db: PrismaClient, slugs: string[] | undefined): Promise<Platform[]> {
   const all = await db.platform.findMany({
@@ -179,6 +211,7 @@ async function importPlatform(
   options: ImportOptions,
   regionIds: readonly number[],
   plan: PlanRow[],
+  titleSkips: TitleSkip[],
   log: (line: string) => void
 ): Promise<DecisionRow[]> {
   const igdbIds = IGDB_PLATFORM_MAP[platform.slug]!;
@@ -286,24 +319,12 @@ async function importPlatform(
       catalog.developers.set(game.id, developersOf(game));
       addRelease(catalog, target, platform.id, game.id, candidate.here);
     } else if (decision.action === "join") {
-      const joined = target!;
-      // Another IGDB entry's own cover; the Game's own entry shows the Game's
-      const cover = coverOf(game);
-      const coverUrl = cover && game.id !== joined.igdbId && cover !== joined.coverUrl ? cover : null;
-      if (options.apply) {
-        const release = { platformId: platform.id, igdbId: game.id, coverUrl, releaseDates: { create: releaseDates } };
-        if (joined.defaultEditionId) {
-          await db.release.create({ data: { editionId: joined.defaultEditionId, ...release } });
-        } else {
-          // A Game from elsewhere without its default Edition gets it here
-          joined.defaultEditionId = (await db.edition.create({ data: { gameId: joined.id, ...STANDARD, releases: { create: release } } })).id;
-        }
-      }
-      addRelease(catalog, joined, platform.id, game.id, candidate.here);
+      await joinGame(db, catalog, target!, platform, candidate, releaseDates, options.apply ?? false);
     }
 
-    decisions.push({ igdbId: game.id, title, action: decision.action, reason: decision.reason });
-    plan.push({
+    const row: DecisionRow = { igdbId: game.id, title, action: decision.action, reason: decision.reason };
+    decisions.push(row);
+    const planRow: PlanRow = {
       platform: platform.slug,
       action: decision.reason === "needs-edition-name" ? decision.reason : decision.action,
       reason: decision.reason,
@@ -316,7 +337,9 @@ async function importPlatform(
       edition_name: "",
       switch_2_cover: "",
       notes: "note" in decision ? (decision.note ?? "") : "",
-    });
+    };
+    plan.push(planRow);
+    if (decision.reason === "title-on-platform") titleSkips.push({ platform, basePlatformId, candidate, releaseDates, decision: row, row: planRow });
   }
   return decisions;
 }
@@ -342,13 +365,40 @@ export async function importPlatformGames(db: PrismaClient, options: ImportOptio
   const catalog = await loadCatalog(db, regionIds);
   const plan: PlanRow[] = [];
   const results: Array<{ slug: string; decisions: DecisionRow[] }> = [];
+  const titleSkips: TitleSkip[] = [];
 
   for (const platform of platforms) {
     log(`\n${platform.name} (${platform.slug})`);
     const basePlatformId = platformIdBySlug.get(BASE_PLATFORM[platform.slug] ?? "") ?? null;
-    const decisions = await importPlatform(db, platform, catalog, basePlatformId, options, regionIds, plan, log);
+    const decisions = await importPlatform(db, platform, catalog, basePlatformId, options, regionIds, plan, titleSkips, log);
     for (const line of summarize(decisions, options.apply ?? false)) log(line);
     results.push({ slug: platform.slug, decisions });
+  }
+
+  // R45: the result can't depend on platform order. A game skipped for another's title whose own IGDB game a later
+  // platform made a Game is decided again, as the next run would: IGDB identity beats a title collision
+  const later = titleSkips.filter((skip) => catalog.gameIdByIgdbId.has(skip.candidate.game.id));
+  if (later.length > 0) log(`\nSkipped for another game's title, then made a Game on a later platform (R45): ${later.length}`);
+  for (const skip of later) {
+    const { platform, candidate } = skip;
+    const decision = decideGame(candidate, { catalog, platformId: platform.id, basePlatformId: skip.basePlatformId });
+    const removed = curatedRemovals(platform.slug, {
+      byIgdbId: (id) => catalog.gameIdByIgdbId.get(id),
+      bySlug: (slug) => [...catalog.games.values()].find((game) => game.slug === slug)?.id,
+      byTitle: (title) => (catalog.gamesByTitle.get(normalizeTitle(title)) ?? []).map((game) => game.id),
+    });
+    // A curated removal keeps it off the platform, as it would on the next run
+    if (decision.action === "join" && removed.blocks(decision.gameId, "standard")) continue;
+    const target = "gameId" in decision ? catalog.games.get(decision.gameId)! : undefined;
+    if (decision.action === "join") await joinGame(db, catalog, target!, platform, candidate, skip.releaseDates, options.apply ?? false);
+    Object.assign(skip.decision, { action: decision.action, reason: decision.reason });
+    Object.assign(skip.row, {
+      action: decision.reason === "needs-edition-name" ? decision.reason : decision.action,
+      reason: decision.reason,
+      family_slug: target?.slug ?? "",
+      family_date: day(target?.first ?? null),
+    });
+    log(`  ${platform.slug}: ${candidate.title} #${candidate.game.id} ${decision.action} ${decision.reason}${target ? ` (${target.slug})` : ""}`);
   }
 
   if (options.planOut) {

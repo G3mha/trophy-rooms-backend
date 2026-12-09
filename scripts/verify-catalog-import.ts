@@ -306,6 +306,31 @@ check(
   "Unknown platform or platform without releases: steam"
 );
 
+console.log("platform order (R45)");
+// Two Mind Gates on PS4 days apart: PS4 runs first and skips the second as a title already there, then Switch makes it a
+// Game. One run ends where the next one would, with it on PS4 too: its IGDB identity beats the title collision
+const first = (date: string) => Date.parse(`${date}T00:00:00Z`) / 1000;
+games.push(
+  { id: 3901, name: "Mind Gate", platforms: [48], cover: { id: 3901, image_id: "co3901" }, rating_count: 5 } as (typeof games)[number],
+  { id: 3902, name: "Mind Gate", platforms: [48, 130], cover: { id: 3902, image_id: "co3902" }, rating_count: 5 } as (typeof games)[number]
+);
+releaseDates.push(
+  { game: 3901, platform: 48, release_region: 2, date: first("2021-07-19") },
+  { game: 3902, platform: 48, release_region: 2, date: first("2021-07-20") },
+  { game: 3902, platform: 130, release_region: 2, date: first("2021-07-20") }
+);
+await seedCatalog();
+const ordered = await importPlatformGames(prisma, { platforms: ["ps4", "switch"], apply: true });
+const mindGate = async () =>
+  (await prisma.release.findMany({ where: { edition: { game: { igdbId: 3902 } } }, include: { platform: true } })).map((release) => `${release.platform.slug} #${release.igdbId}`).sort();
+const afterOne = [outcome(ordered, "ps4")[3902], outcome(ordered, "switch")[3902], await mindGate()];
+const orderedAgain = await importPlatformGames(prisma, { platforms: ["ps4", "switch"], apply: true });
+check(
+  "a game skipped for another's title on an earlier platform joins its own Game made later in the same run",
+  [afterOne, tally(orderedAgain).create ?? 0, tally(orderedAgain).join ?? 0],
+  [["join same-igdb-id", "create new-game", ["ps4 #3902", "switch #3902"]], 0, 0]
+);
+
 setIgdbTransport(null);
 setIgdbClock(null);
 await finish();
