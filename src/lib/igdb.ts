@@ -411,11 +411,11 @@ async function pageAll<T>(endpoint: string, query: (offset: number) => string): 
 
 export interface IgdbCandidateGame extends IGDBGame {
   ports?: number[];
-  involved_companies?: { company: number; developer: boolean }[];
+  involved_companies?: { company: { id: number; name: string }; developer?: boolean; publisher?: boolean }[];
 }
 
 export const PLATFORM_GAME_FIELDS =
-  "id, name, slug, summary, cover.image_id, first_release_date, category, game_type, rating_count, keywords.name, websites.url, ports, involved_companies.company, involved_companies.developer";
+  "id, name, slug, summary, cover.image_id, first_release_date, category, game_type, rating_count, keywords.name, websites.url, ports, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, genres.name";
 
 /** One page (500) of main games on a platform that are not editions of another game. */
 export function fetchPlatformGames(

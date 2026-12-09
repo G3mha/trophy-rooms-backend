@@ -156,7 +156,7 @@ await check("fetchPlatformGames: endpoint, fields, filter, paging", async () => 
   assert.deepEqual(first[0]?.ports, [1002]);
   const call = fake.calls[1]!;
   assert.equal(call.endpoint, "games");
-  assert.match(call.body, /fields id, name, slug, summary, cover\.image_id, first_release_date, category, game_type, rating_count, keywords\.name, websites\.url, ports, involved_companies\.company, involved_companies\.developer;/);
+  assert.match(call.body, /fields id, name, slug, summary, cover\.image_id, first_release_date, category, game_type, rating_count, keywords\.name, websites\.url, ports, involved_companies\.company\.name, involved_companies\.developer, involved_companies\.publisher, genres\.name;/);
   assert.match(call.body, /where platforms = \(130\) & game_type = 0 & version_parent = null;/);
   assert.match(call.body, /limit 500;/);
   assert.match(fake.calls[0]!.body, /offset 500;/);
