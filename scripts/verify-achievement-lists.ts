@@ -228,13 +228,32 @@ try {
     globalThis.fetch = answer(404, "image/webp");
     const gone = await headCheck(icon);
     globalThis.fetch = answer(200, "image/webp", 300);
-    const slow = await headCheck(icon, 50);
+    const slow = await headCheck(icon, 50, 0);
     globalThis.fetch = savedFetch;
     check("an image answer passes", image, true);
     check("a 200 that isn't an image fails (a CDN's error page)", [page, untyped], [false, false]);
     check("a 404 fails", gone, false);
-    check("an answer slower than the timeout fails", slow, false);
-    check("every check is a HEAD", methods, ["HEAD", "HEAD", "HEAD", "HEAD", "HEAD"]);
+    check("an answer slower than the timeout fails, after three tries", slow, false);
+    check("every check is a HEAD, a 404 and a non-image page tried once", methods, ["HEAD", "HEAD", "HEAD", "HEAD", "HEAD", "HEAD", "HEAD"]);
+
+    // R38: a blip (an error or a timeout) is tried again, twice, before the icon counts as dead
+    let calls = 0;
+    const flaky = (failures: number) =>
+      (async () => {
+        calls++;
+        if (calls <= failures) throw new TypeError("fetch failed");
+        return new Response(null, { status: 200, headers: { "content-type": "image/webp" } });
+      }) as typeof fetch;
+    globalThis.fetch = flaky(1);
+    const once = await headCheck(icon, 50, 0);
+    const onceCalls = calls;
+    calls = 0;
+    globalThis.fetch = flaky(3);
+    const thrice = await headCheck(icon, 50, 0);
+    const thriceCalls = calls;
+    globalThis.fetch = savedFetch;
+    check("a HEAD that fails once and then answers an image passes", [once, onceCalls], [true, 2]);
+    check("a HEAD that fails three times is reported dead", [thrice, thriceCalls], [false, 3]);
   }
 
   console.log("Dry run");

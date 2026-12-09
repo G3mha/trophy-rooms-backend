@@ -30,13 +30,21 @@ import { PrismaClient, type Prisma } from "@prisma/client";
 import { upsertList, type ListData } from "./lib/achievement-lists.js";
 
 export type UrlCheck = (url: string) => Promise<boolean>;
-/** A live icon answers a HEAD with an image within the timeout; a CDN's 200 error page isn't one. */
-export async function headCheck(url: string, timeoutMs = 10_000): Promise<boolean> {
-  try {
-    const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(timeoutMs) });
-    return response.ok && (response.headers.get("content-type") ?? "").startsWith("image/");
-  } catch {
-    return false;
+/**
+ * A live icon answers a HEAD with an image within the timeout; a CDN's 200 error page isn't one. A HEAD that errors,
+ * times out or gets a 429 or 5xx is tried twice more, `backoffMs` then twice that apart, before the icon counts as
+ * dead (R38: a one-off failure stopped a full rebuild); a 404 or a page that isn't an image is final.
+ */
+export async function headCheck(url: string, timeoutMs = 10_000, backoffMs = 500): Promise<boolean> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(timeoutMs) });
+      if (response.status !== 429 && response.status < 500) return response.ok && (response.headers.get("content-type") ?? "").startsWith("image/");
+    } catch {
+      // a network error or the timeout: tried again below
+    }
+    if (attempt === 3) return false;
+    await new Promise((resolve) => setTimeout(resolve, backoffMs * 2 ** (attempt - 1)));
   }
 }
 
