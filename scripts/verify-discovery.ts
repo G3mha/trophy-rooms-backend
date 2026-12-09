@@ -108,7 +108,7 @@ const games = await run<{ autocompleteGames: { slug: string }[]; autocomplete: {
   null,
   `query { autocompleteGames(query: "mario sunshine") { slug } autocomplete(query: "mario sunshine") { type gameSlug } }`
 );
-check("game autocomplete hits carry their slug", [games.autocompleteGames[0]?.slug, games.autocomplete.find((i) => i.type === "game")?.gameSlug], ["mario-sunshine", "mario-sunshine"]);
+check("game autocomplete hits carry their slug", [games.autocompleteGames[0]?.slug, games.autocomplete.find((i) => i.type === "GAME")?.gameSlug], ["mario-sunshine", "mario-sunshine"]);
 
 console.log("leaderboards");
 const BOARD = `query { leaderboardByTrophies { rank userId userName value secondaryValue } leaderboardByGamesPlayed { userId value } leaderboardByAchievements { userId value } }`;
@@ -140,8 +140,8 @@ console.log("activity");
 const FEED = `query { activityFeed { id type userName gameSlug gameTitle platformSlug runStatus } recentTrophyActivity { userName gameTitle } recentRunActivity { userName gameTitle runStatus } }`;
 type Feed = { activityFeed: { id: string; type: string; userName: string; gameSlug: string; runStatus: string | null }[]; recentTrophyActivity: unknown[]; recentRunActivity: { runStatus: string }[] };
 const feedResult = await run<Feed>(bob, FEED);
-const trophies = feedResult.activityFeed.filter((e) => e.type === "trophy");
-const runEntries = feedResult.activityFeed.filter((e) => e.type === "run");
+const trophies = feedResult.activityFeed.filter((e) => e.type === "TROPHY");
+const runEntries = feedResult.activityFeed.filter((e) => e.type === "RUN");
 check("the feed lists the trophies", trophies.length, 3);
 check("the feed lists runs that were started, not the backlog", runEntries.map((e) => e.runStatus).sort(), ["COMPLETED", "COMPLETED", "PLAYING"]);
 check("trophy activity has the same trophies", feedResult.recentTrophyActivity.length, 3);

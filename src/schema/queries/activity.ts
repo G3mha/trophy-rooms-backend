@@ -6,7 +6,7 @@ import { RunStatusEnum } from "../types/run.js";
 // device, so nothing owner-only can reach it.
 type Entry = {
   id: string;
-  type: "run" | "trophy";
+  type: "RUN" | "TROPHY";
   userId: string;
   userName: string | null;
   gameId: string;
@@ -19,11 +19,13 @@ type Entry = {
   happenedAt: Date;
 };
 
+const ActivityEntryType = builder.enumType("ActivityEntryType", { values: ["RUN", "TROPHY"] as const });
+
 const ActivityEntry = builder.objectRef<Entry>("ActivityEntry");
 ActivityEntry.implement({
   fields: (t) => ({
     id: t.exposeString("id"),
-    type: t.exposeString("type"),
+    type: t.expose("type", { type: ActivityEntryType }),
     userId: t.exposeString("userId"),
     userName: t.exposeString("userName", { nullable: true }),
     gameId: t.exposeString("gameId"),
@@ -54,7 +56,7 @@ async function trophyEntries(prisma: PrismaClient, limit: number): Promise<Entry
   });
   return rows.map((row) => ({
     id: `trophy-${row.id}`,
-    type: "trophy",
+    type: "TROPHY",
     userId: row.user.id,
     userName: row.user.name,
     gameId: row.release.edition.game.id,
@@ -85,7 +87,7 @@ async function runEntries(prisma: PrismaClient, limit: number): Promise<Entry[]>
   });
   return rows.map((row) => ({
     id: `run-${row.id}`,
-    type: "run",
+    type: "RUN",
     userId: row.user.id,
     userName: row.user.name,
     gameId: row.release.edition.game.id,

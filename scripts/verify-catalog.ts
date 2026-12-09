@@ -132,15 +132,15 @@ const r = await run<{
   release: {
     edition: { name: string };
     platform: { slug: string };
-    cover: string | null;
+    coverUrl: string | null;
     releaseDates: { region: string; date: string }[];
     achievementSets: { title: string }[];
     gatingAchievementSets: { id: string }[];
   };
-}>(null, `query($id: ID!) { release(id: $id) { edition { name } platform { slug } cover releaseDates { region date }
+}>(null, `query($id: ID!) { release(id: $id) { edition { name } platform { slug } coverUrl releaseDates { region date }
   achievementSets { title } gatingAchievementSets { id } } }`, { id: rN64.id });
 check("release edition and platform", [r.release.edition.name, r.release.platform.slug], ["Standard", "n64"]);
-check("release cover", r.release.cover, "https://x/n64.jpg");
+check("release coverUrl", r.release.coverUrl, "https://x/n64.jpg");
 check("release dates", r.release.releaseDates.map((d) => d.region), ["NORTH_AMERICA"]);
 check("private custom sets stay hidden", r.release.achievementSets.map((s) => s.title).sort(), ["Bonus Quest list", "Official", "Restating"]);
 const expected = (await prisma.achievementSet.findMany({ where: gatingSetsWhere(rN64.id) })).map((s) => s.id).sort();

@@ -24,7 +24,7 @@ builder.prismaObject("Release", {
     id: t.exposeID("id"),
     edition: t.relation("edition"),
     platform: t.relation("platform"),
-    cover: t.string({
+    coverUrl: t.string({
       nullable: true,
       resolve: (release) => release.coverUrl ?? release.edition.game.coverUrl,
     }),

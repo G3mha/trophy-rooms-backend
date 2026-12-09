@@ -58,11 +58,13 @@ async function achievementHits(
   }));
 }
 
+const AutocompleteItemType = builder.enumType("AutocompleteItemType", { values: ["GAME", "ACHIEVEMENT"] as const });
+
 const AutocompleteItem = builder.objectRef<{
   id: string;
   title: string;
   subtitle: string | null;
-  type: "game" | "achievement";
+  type: "GAME" | "ACHIEVEMENT";
   // The game itself, or the achievement's game
   gameSlug: string;
 }>("AutocompleteItem");
@@ -72,7 +74,7 @@ AutocompleteItem.implement({
     id: t.exposeString("id"),
     title: t.exposeString("title"),
     subtitle: t.exposeString("subtitle", { nullable: true }),
-    type: t.exposeString("type"),
+    type: t.expose("type", { type: AutocompleteItemType }),
     gameSlug: t.exposeString("gameSlug"),
   }),
 });
@@ -169,14 +171,14 @@ builder.queryField("autocomplete", (t) =>
           id: game.id,
           title: game.title,
           subtitle: game.platformNames.join(", ") || null,
-          type: "game" as const,
+          type: "GAME" as const,
           gameSlug: game.slug,
         })),
         ...achievements.map((achievement) => ({
           id: achievement.id,
           title: achievement.title,
           subtitle: achievement.gameTitle,
-          type: "achievement" as const,
+          type: "ACHIEVEMENT" as const,
           gameSlug: achievement.gameSlug,
         })),
       ].slice(0, limit);
