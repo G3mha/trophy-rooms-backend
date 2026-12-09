@@ -107,6 +107,40 @@ export function gameSlug(game: Pick<IgdbCandidateGame, "id" | "slug">, title: st
   return slug;
 }
 
+// ---------------------------------------------------------------------------
+// Editions
+// ---------------------------------------------------------------------------
+
+// What an IGDB version child or port adds to its original's name: "Hero
+// Quest: Game of the Year Edition" past "Hero Quest" is "Game of the Year
+// Edition". A name that doesn't start with the original's whole name
+// ("Rail Riders" for "Rail Rider") is kept whole.
+function nameBeyond(name: string, parentName: string): string {
+  const trimmed = name.trim();
+  const parent = parentName.trim();
+  const after = trimmed.slice(parent.length);
+  const rest = trimmed.toLowerCase().startsWith(parent.toLowerCase()) && !/^[\p{L}\p{N}]/u.test(after) ? after : trimmed;
+  return rest.replace(/^[\s:;,.\-–—|/([]+|[\s:;,.\-–—|/)\]]+$/g, "");
+}
+
+/** IGDB's version title, else the name past the parent's. "" means the parent's own content: its default Edition. */
+export function editionName(name: string, parentName: string, versionTitle?: string): string {
+  return versionTitle?.trim() || nameBeyond(name, parentName);
+}
+
+/**
+ * Editions that only add physical extras, which the curation rules make
+ * Product variants rather than Editions. Content variants (Game of the Year,
+ * Complete, Definitive, Deluxe, Director's Cut, Special, Gold, Ultimate) stay
+ * Editions.
+ */
+export const PHYSICAL_EXTRAS_EDITION = /\b(collector|limited|steel\s?book|signature|day[\s-]?one|launch edition)/i;
+
+// The parent's name is left out: "Limited Run Hero: Deluxe Edition" is a Deluxe Edition
+export function isPhysicalExtrasEdition(name: string, parentName: string, versionTitle?: string): boolean {
+  return PHYSICAL_EXTRAS_EDITION.test(`${versionTitle ?? ""} ${nameBeyond(name, parentName)}`);
+}
+
 // Developers only: a publisher says little, since licensed games often had a
 // different developer on each platform under one publisher (Sega published
 // both The Lost World: Jurassic Park games of 1997). A game IGDB lists no

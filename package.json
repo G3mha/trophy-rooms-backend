@@ -13,6 +13,7 @@
     "db:studio": "prisma studio",
     "db:seed-platforms": "tsx scripts/seed-platforms.ts",
     "db:import-platform-games": "tsx scripts/import-platform-games.ts",
+    "db:import-game-relations": "tsx scripts/import-game-relations.ts",
     "db:counts": "tsx scripts/platform-counts.ts",
     "db:populate-achievement-icons": "tsx scripts/populate-achievement-icons.ts",
     "db:import-retroachievements-set": "tsx scripts/import-retroachievements-set.ts",
