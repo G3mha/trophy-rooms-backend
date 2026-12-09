@@ -26,9 +26,10 @@
  * else the name past the original's. A child or port with the original's own
  * name goes under the default Edition. DLC are named by the part past the
  * Game's title ("Watch Dogs: Bad Blood" is Watch Dogs' "Bad Blood"). Editions
- * are matched by (Game, slug), DLC by (Game, slug of that name) and Releases
- * by (Edition, platform); a Release carries the IGDB id of the entry it came
- * from. ReleaseDates are every region's earliest shipped date on the platform.
+ * are matched by (Game, slug) and DLC by (Game, slug of that name). A Release
+ * carries the IGDB id of the entry it came from, and a Game with a Release of
+ * that entry on the platform under any Edition (a renamed one too) has it.
+ * ReleaseDates are every region's earliest shipped date on the platform.
  *
  * Each Game's writes, and each fold, are one transaction, so a crash leaves
  * whole games and a rerun finishes the job. A second run changes nothing.
@@ -415,10 +416,13 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
               reasons.add(failed ?? "no-shipped-release");
               continue;
             }
-            const existing = (model.releasesByEdition.get(editionOf(model, game.id, name)?.id ?? "") ?? []).find((release) => release.platformId === platform.id);
-            if (existing) {
-              if (existing.igdbId === source.id) found = true;
-              else reasons.add("edition-on-platform");
+            // Under any Edition: the curated data may have renamed the one it went under
+            if (releasesOf(model, game.id).some((release) => release.igdbId === source.id && release.platformId === platform.id)) {
+              found = true;
+              continue;
+            }
+            if ((model.releasesByEdition.get(editionOf(model, game.id, name)?.id ?? "") ?? []).some((release) => release.platformId === platform.id)) {
+              reasons.add("edition-on-platform");
               continue;
             }
             if (probe) throw NEEDS_WRITE;

@@ -273,6 +273,15 @@ console.log("rerun");
 const rerun = await importGameRelations(prisma, { apply: true });
 check("a second apply creates and updates nothing", rerun.counts, {});
 check("a second apply leaves the catalog as it was", await snapshot(), complete);
+await prisma.edition.updateMany({ where: { slug: "game-of-the-year-edition" }, data: { name: "GOTY", slug: "goty" } });
+const editionCount = await prisma.edition.count();
+const renamed = await importGameRelations(prisma, { apply: true });
+check(
+  "after an Edition is renamed (as the curated data does), a rerun creates nothing",
+  [renamed.counts, await prisma.edition.count(), await prisma.release.count({ where: { igdbId: 5002 } })],
+  [{}, editionCount, 2]
+);
+
 console.log("crash and rerun");
 await seedCatalog();
 let transactions = 0;
