@@ -2,6 +2,8 @@ import { builder } from "../builder.js";
 import { UserRole } from "@prisma/client";
 import { hasRequiredRole } from "../../context.js";
 import { signAvatarUrl } from "../../lib/supabase.js";
+import { showcaseEligibleWhere } from "../../lib/profile.js";
+import { ShowcaseListEnum } from "./profile.js";
 
 builder.enumType(UserRole, {
   name: "UserRole",
@@ -16,8 +18,7 @@ builder.prismaObject("User", {
     //
     // Unauthorised callers, and accounts with no email (Steam), get "" rather
     // than null: shipped iOS builds decode this into a non-optional String, and
-    // a null fails the whole decode. Once the userEmail shim in
-    // ../deprecations.ts goes, this should return null.
+    // a null fails the whole decode.
     email: t.string({
       nullable: true,
       resolve: (user, _args, ctx) =>
@@ -35,6 +36,22 @@ builder.prismaObject("User", {
     }),
     socialLinks: t.relation("socialLinks", {
       query: { orderBy: { network: "asc" } },
+    }),
+    // A pinned profile list in the order the user chose. Platinum and
+    // collection entries whose trophy or copy is gone are left out.
+    showcase: t.prismaField({
+      type: ["Game"],
+      args: { list: t.arg({ type: ShowcaseListEnum, required: true }) },
+      resolve: async (query, user, { list }, ctx) => {
+        const entries = await ctx.prisma.profileShowcaseEntry.findMany({
+          where: { userId: user.id, list, game: showcaseEligibleWhere(list, user.id) },
+          orderBy: { position: "asc" },
+          select: { gameId: true },
+        });
+        const ids = entries.map((entry) => entry.gameId);
+        const games = await ctx.prisma.game.findMany({ ...query, where: { id: { in: ids } } });
+        return ids.flatMap((id) => games.find((game) => game.id === id) ?? []);
+      },
     }),
     // Role tells a caller which accounts are worth attacking, so it is gated
     // the same way email is, and for the same reason: User is reachable from
