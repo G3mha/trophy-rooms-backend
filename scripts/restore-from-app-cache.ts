@@ -45,7 +45,8 @@
  * what --apply does. Prices and notes are never printed.
  *
  * Usage:
- *   npx tsx scripts/restore-from-app-cache.ts --owner <supabase user id> [--recovery-dir dir] [--apply]
+ *   npx tsx scripts/restore-from-app-cache.ts (--owner <supabase user id> | --owner-file <path>) [--recovery-dir dir] [--apply]
+ * --owner-file reads the id from a file (rebuild-catalog.sh uses it), so it's never in argv or ps.
  */
 
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -453,19 +454,23 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
   return { counts, review, fromCache, reviewPath };
 }
 
-function parseArgs(args: string[]): RestoreOptions {
+export function parseArgs(args: string[]): RestoreOptions {
   const options: Partial<RestoreOptions> = { recoveryDir: DEFAULT_RECOVERY_DIR };
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (arg === "--apply") options.apply = true;
-    else if (arg === "--owner" || arg === "--recovery-dir") {
+    else if (arg === "--owner" || arg === "--owner-file" || arg === "--recovery-dir") {
       const value = args[++i]?.trim();
       if (!value) throw new Error(`${arg} needs a value`);
+      if (arg !== "--recovery-dir" && options.owner !== undefined) throw new Error("give --owner or --owner-file, not both");
       if (arg === "--owner") options.owner = value;
-      else options.recoveryDir = value;
+      else if (arg === "--owner-file") {
+        options.owner = readFileSync(value, "utf8").trim();
+        if (!options.owner) throw new Error("--owner-file is empty");
+      } else options.recoveryDir = value;
     } else throw new Error(`Unknown option: ${arg}`);
   }
-  if (!options.owner) throw new Error("--owner <supabase user id> is required");
+  if (!options.owner) throw new Error("--owner <supabase user id> or --owner-file <path> is required");
   return options as RestoreOptions;
 }
 

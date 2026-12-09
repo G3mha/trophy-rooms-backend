@@ -20,7 +20,7 @@ import { fakeClock } from "./lib/igdb-fake.js";
 
 const { setIgdbClock, setIgdbTransport } = await import("../src/lib/igdb.js");
 const { seedPlatforms } = await import("./seed-platforms.js");
-const { restoreFromAppCache } = await import("./restore-from-app-cache.js");
+const { parseArgs, restoreFromAppCache } = await import("./restore-from-app-cache.js");
 const { runProgress } = await import("../src/lib/trophies.js");
 
 const OWNER = "00000000-0000-4000-8000-000000000001";
@@ -140,6 +140,23 @@ const tables = async () => ({
 const reviewRows = () => readFileSync(join(recoveryDir, "review.csv"), "utf8").trim().split("\n").slice(1);
 const reasonFor = (title: string) => reviewRows().filter((row) => row.includes(title));
 const expected = { users: 1, products: 6, copies: 7, runs: 8, ticks: 4, trophies: 1, buylistItems: 2 };
+
+console.log("\nArguments");
+// The owner id comes from a file, so it's never in argv, ps or a traced shell's output
+const ownerFile = join(mkdtempSync(join(tmpdir(), "verify-restore-owner-")), "owner-id.txt");
+writeFileSync(ownerFile, `${OWNER}\n`);
+const refused = (args: string[]) => {
+  try {
+    parseArgs(args);
+    return "accepted";
+  } catch (error) {
+    return (error as Error).message;
+  }
+};
+check("--owner-file reads the owner id from the file, trimmed", parseArgs(["--owner-file", ownerFile, "--apply"]).owner, OWNER);
+writeFileSync(`${ownerFile}.empty`, "\n");
+check("an empty owner file is refused", refused(["--owner-file", `${ownerFile}.empty`]), "--owner-file is empty");
+check("--owner and --owner-file together are refused", refused(["--owner", OWNER, "--owner-file", ownerFile]), "give --owner or --owner-file, not both");
 
 console.log("\nDry run");
 const dry = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir });
