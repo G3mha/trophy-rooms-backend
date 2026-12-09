@@ -8,12 +8,12 @@
  *   them is reported.
  * - Remasters and ports are Releases of the original Game. One the platform
  *   import made a Game of its own is folded in: its Releases move under an
- *   Edition of the original and its Game is deleted. A Game anything hangs
- *   off (runs, copies, products, buylist items, lists, DLC, relations,
- *   showcases) is reported and left alone. A remaster or port not in the
- *   catalog gets Releases on the platforms where it passes the platform
- *   import's gate (non-retail, quality bar, Japanese or junk title, a shipped
- *   Western release there).
+ *   Edition of the original and its Game is deleted. A Game older than the
+ *   original, or one anything hangs off (runs, copies, products, buylist
+ *   items, lists, DLC, relations, showcases), is reported and left alone. A
+ *   remaster or port not in the catalog gets Releases on the platforms where
+ *   it passes the platform import's gate (non-retail, quality bar, Japanese or
+ *   junk title, a shipped Western release there).
  * - Version children (IGDB `version_parent`) are Editions of their Game, with
  *   a Release on each platform where they shipped in a Western region. A
  *   child that only adds physical extras (PHYSICAL_EXTRAS_EDITION) is a
@@ -174,7 +174,7 @@ const releasesOf = (model: Model, gameId: string) =>
 const editionOf = (model: Model, gameId: string, name: string) =>
   (model.editionsByGame.get(gameId) ?? []).find((edition) => (name ? edition.slug === slugify(name) : edition.isDefault));
 
-// Oldest first, so an original absorbs its remaster whichever of them IGDB lists the other under
+// Oldest first, so a rerun folds and creates in the order the first run did
 const byAge = (a: ModelGame, b: ModelGame) =>
   (a.first?.getTime() ?? Infinity) - (b.first?.getTime() ?? Infinity) || (a.igdbId ?? 0) - (b.igdbId ?? 0);
 
@@ -295,6 +295,11 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
       if (!sourceId || sourceId === original.id) continue;
       const source = model.games.get(sourceId)!;
       const skip = (reason: string) => skipped.push({ game: original.slug, igdbId: id, name: source.title, reason });
+      // IGDB also lists an original under its newer entry's ports; the older Game stays the Game
+      if (byAge(source, original) < 0) {
+        skip("older-than-original");
+        continue;
+      }
       if (withData.has(sourceId)) {
         skip("has-user-or-catalog-data");
         continue;

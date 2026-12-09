@@ -16,6 +16,8 @@
   { "game": 5021, "platform": 130, "release_region": 1, "date": 1591315200 },
   { "game": 5030, "platform": 48, "release_region": 2, "date": 1451606400 },
   { "game": 5031, "platform": 130, "release_region": 2, "date": 1609459200 },
+  { "game": 5060, "platform": 48, "release_region": 2, "date": 1420070400 },
+  { "game": 5061, "platform": 130, "release_region": 2, "date": 1590969600 },
   { "game": 5040, "platform": 48, "release_region": 2, "date": 1483228800 },
   { "game": 5041, "platform": 130, "release_region": 2, "date": 1556668800 },
   { "game": 5042, "platform": 6, "release_region": 2, "date": 1559347200 },

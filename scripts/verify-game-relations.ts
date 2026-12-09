@@ -229,6 +229,12 @@ check(
 );
 
 check(
+  "an older Game IGDB lists only under a newer entry's ports is reported and stays the Game",
+  [skipsOf(first, 5060), await editionsOf("moon-fall"), await editionsOf("moon-fall-ultimate")],
+  [["older-than-original"], [{ edition: "Standard (default)", releases: ["ps4 #5060"] }], [{ edition: "Standard (default)", releases: ["switch #5061"] }]]
+);
+
+check(
   "ports the platform import skipped: a same-titled one under Standard, a renamed one under its own Edition",
   await editionsOf("rail-rider"),
   [
