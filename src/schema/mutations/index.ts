@@ -2,3 +2,5 @@
 import "./users.js";
 import "./account.js";
 import "./profile.js";
+import "./games.js";
+import "./editions.js";
