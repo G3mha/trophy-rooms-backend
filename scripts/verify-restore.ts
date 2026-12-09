@@ -131,7 +131,7 @@ const tables = async () => ({
 });
 const reviewRows = () => readFileSync(join(recoveryDir, "review.csv"), "utf8").trim().split("\n").slice(1);
 const reasonFor = (title: string) => reviewRows().filter((row) => row.includes(title));
-const expected = { users: 1, products: 5, copies: 6, runs: 7, ticks: 4, trophies: 1, buylistItems: 2 };
+const expected = { users: 1, products: 6, copies: 7, runs: 7, ticks: 4, trophies: 1, buylistItems: 2 };
 
 console.log("\nDry run");
 const dry = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir });
@@ -197,7 +197,7 @@ check("no Release is made for them", await prisma.release.count(), 12);
 console.log("\nBundles");
 const trioRun = await prisma.run.findFirstOrThrow({ where: { releaseId: trio.releases.get("switch")! }, include: { copy: true } });
 check("a bundle item is a Copy of its compilation Product, which the member's Run plays", trioRun.copy?.productId, trioSwitch.id);
-const rockRun = await prisma.run.findFirstOrThrow({ where: { releaseId: boulder.releases.get("gba")! }, include: { copy: { include: { product: { include: { releases: true } } } } } });
+const rockRun = await prisma.run.findFirstOrThrow({ where: { releaseId: kart.releases.get("gba")! }, include: { copy: { include: { product: { include: { releases: true } } } } } });
 const rock = rockRun.copy?.product;
 check("a bundle with no compilation Product is the owner's Product holding its members' Releases", [rock?.name, rock?.platformId, rock?.region, rock?.format, rock?.variant, rock?.createdByUserId, rock?.releases.map((r) => r.id).sort()], [
   "Rock Pack",
@@ -208,6 +208,8 @@ check("a bundle with no compilation Product is the owner's Product holding its m
   owner.id,
   [boulder.releases.get("gba")!, kart.releases.get("gba")!].sort(),
 ]);
+const boulderCopy = await prisma.copy.findFirstOrThrow({ where: { createdAt: new Date("2026-01-20T09:00:00.000Z") }, include: { product: { include: { releases: true } } } });
+check("a member's own copy beside the bundle is on its own Product, not the bundle's", [boulderCopy.product.name, boulderCopy.product.releases.map((r) => r.id)], ["Boulder Dash", [boulder.releases.get("gba")!]]);
 check("a bundle with an unmatched member goes to the review file, with no Product", [reasonFor("Half Pack").some((row) => row.includes("member Ghost Title")), await prisma.product.count({ where: { name: "Half Pack" } })], [true, 0]);
 const buylist = await prisma.buylistItem.findMany({ orderBy: { addedAt: "asc" } });
 check("buylist items land on the Release (steam is pc) and the compilation Product, priority kept", buylist.map((item) => [item.releaseId, item.productId, item.priority, item.addedAt.toISOString()]), [
@@ -238,6 +240,20 @@ console.log("\nRerun");
 const again = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir, apply: true });
 check("a second --apply creates nothing", again.counts, { users: 0, products: 0, copies: 0, runs: 0, ticks: 0, trophies: 0, buylistItems: 0 });
 check("and leaves the tables as they were", await tables(), expected);
+
+console.log("\nA member's own copy restored before its bundle");
+// Same items, the member's copy first, for another owner (Products are per owner)
+const reversedDir = mkdtempSync(join(tmpdir(), "verify-restore-order-"));
+const items = fixture("collection.json").myCollection as Array<{ id: string }>;
+const reversed = ["col-boulder", "col-rock"].map((id) => items.find((item) => item.id === id));
+mkdirSync(join(reversedDir, "device", "APICache"), { recursive: true });
+writeFileSync(join(reversedDir, "device", "APICache", "collection.json"), JSON.stringify({ timestamp: 1, data: Buffer.from(JSON.stringify({ myCollection: reversed })).toString("base64") }));
+const SECOND = "00000000-0000-4000-8000-000000000002";
+const first = await restoreFromAppCache(prisma, { owner: SECOND, recoveryDir: reversedDir, apply: true });
+const second = await restoreFromAppCache(prisma, { owner: SECOND, recoveryDir: reversedDir, apply: true });
+const secondCopies = await prisma.copy.findMany({ where: { user: { supabaseId: SECOND } }, include: { product: true }, orderBy: { createdAt: "asc" } });
+check("each copy is on its own Product, in either order", secondCopies.map((copy) => copy.product.name).sort(), ["Boulder Dash", "Rock Pack"]);
+check("and a rerun creates nothing", [first.counts.copies, first.counts.products, second.counts.copies, second.counts.products], [2, 2, 0, 0]);
 
 console.log("\nIGDB failures");
 // A cover not yet looked up, and a cover-ids.json from an earlier run

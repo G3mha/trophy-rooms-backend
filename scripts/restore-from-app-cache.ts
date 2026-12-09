@@ -36,9 +36,9 @@
  * made by the owner; buylist items are BuylistItems, priority kept.
  *
  * Idempotent: Runs match on (owner, Release, createdAt), Copies on (owner,
- * Product, createdAt), the owner's Products on (Release, platform, region,
- * format, variant), BuylistItems on (owner, Release or Product), ticks on
- * (Run, Achievement). One transaction; a dry run rolls it back, so it reports
+ * Product, createdAt), the owner's Products on (name, platform, region,
+ * format, variant, and for one game the Release), BuylistItems on (owner,
+ * Release or Product), ticks on (Run, Achievement); the oldest row wins. One transaction; a dry run rolls it back, so it reports
  * what --apply does. Prices and notes are never printed.
  *
  * Usage:
@@ -128,6 +128,8 @@ const isPhysicalExtras = (gameTitle: string, name: string) =>
 const coverImageId = (url: string | null | undefined) => (url?.startsWith("https://images.igdb.com/") ? /\/([A-Za-z0-9_-]+)\.\w+$/.exec(url)?.[1] : undefined);
 const csvCell = (value: string) => (/[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
 const ROLLBACK = new Error("dry run");
+// Every lookup that could match more than one row picks the oldest
+const OLDEST = [{ createdAt: "asc" as const }, { id: "asc" as const }];
 
 /** The newest copy of each cached file, by name, across the devices' APICache folders. */
 function newestCacheFiles(recoveryDir: string): Map<string, unknown> {
@@ -235,6 +237,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       const products = await tx.product.findMany({
         where: { name, platformId: platformIds.get(platformSlug(slug)) ?? "", createdByUserId: null },
         include: { releases: { select: { id: true } } },
+        orderBy: OLDEST,
       });
       return products.find((row) => row.region === region) ?? products.find((row) => row.region === Region.WORLDWIDE) ?? (products.length === 1 ? products[0] : undefined);
     }
@@ -273,7 +276,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
             continue;
           }
           const key = { createdByUserId: userId, name: item.bundle.name, platformId, region, format, variant: null };
-          product = (await tx.product.findFirst({ where: key, include: { releases: { select: { id: true } } } })) ?? undefined;
+          product = (await tx.product.findFirst({ where: key, include: { releases: { select: { id: true } } }, orderBy: OLDEST })) ?? undefined;
           if (!product) {
             product = await tx.product.create({ data: { ...key, releases: { connect: releaseIds.map((id) => ({ id })) } }, include: { releases: { select: { id: true } } } });
             counts.products++;
@@ -291,16 +294,19 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
           continue;
         }
         if (found.renamed) review.push({ ...row, reason: `no Edition by that name; on the Game's only Edition, ${found.edition.name}` });
-        const key = { createdByUserId: userId, platformId: found.release.platformId, region, format, variant: found.variant };
-        product = (await tx.product.findFirst({ where: { ...key, releases: { some: { id: found.release.id } } }, include: { releases: { select: { id: true } } } })) ?? undefined;
+        // The name is in the key: an owner-made bundle Product holds this Release too
+        const name = found.edition.isDefault ? game.title : `${game.title} ${found.edition.name}`;
+        const key = { createdByUserId: userId, name, platformId: found.release.platformId, region, format, variant: found.variant };
+        product =
+          (await tx.product.findFirst({ where: { ...key, releases: { some: { id: found.release.id } } }, include: { releases: { select: { id: true } } }, orderBy: OLDEST })) ??
+          undefined;
         if (!product) {
-          const name = found.edition.isDefault ? game.title : `${game.title} ${found.edition.name}`;
-          product = await tx.product.create({ data: { ...key, name, releases: { connect: { id: found.release.id } } }, include: { releases: { select: { id: true } } } });
+          product = await tx.product.create({ data: { ...key, releases: { connect: { id: found.release.id } } }, include: { releases: { select: { id: true } } } });
           counts.products++;
         }
       }
       const createdAt = new Date(item.createdAt);
-      let copy = await tx.copy.findFirst({ where: { userId, productId: product.id, createdAt } });
+      let copy = await tx.copy.findFirst({ where: { userId, productId: product.id, createdAt }, orderBy: OLDEST });
       if (!copy) {
         const { hasDisc, hasBox, hasManual, hasExtras, isSealed } = item;
         copy = await tx.copy.create({ data: { userId, productId: product.id, hasDisc, hasBox, hasManual, hasExtras, isSealed, notes: item.notes?.trim() || null, createdAt } });
@@ -354,7 +360,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       const sets = cachedSets(entry.gameId);
       const complete = !!sets && cacheShowsComplete(sets);
       const createdAt = new Date(entry.addedAt);
-      let restored = await tx.run.findFirst({ where: { userId, releaseId: release.id, createdAt } });
+      let restored = await tx.run.findFirst({ where: { userId, releaseId: release.id, createdAt }, orderBy: OLDEST });
       if (!restored) {
         restored = await tx.run.create({
           data: {
