@@ -255,6 +255,23 @@ try {
     globalThis.fetch = savedFetch;
     check("a HEAD that fails once and then answers an image passes", [once, onceCalls], [true, 2]);
     check("a HEAD that fails three times is reported dead", [thrice, thriceCalls], [false, 3]);
+
+    // R46: a throttle backs off for seconds, a 429 as long as its Retry-After says, so it never stops a run
+    const scripted = (...script: Array<[number, Record<string, string>?]>) =>
+      (async () => {
+        const [status, headers] = script.shift() ?? [200, { "content-type": "image/png" }];
+        return new Response(null, { status, headers: headers ?? {} });
+      }) as typeof fetch;
+    const waits: number[] = [];
+    const sleep = async (ms: number) => void waits.push(ms);
+    globalThis.fetch = scripted([429, { "retry-after": "7" }]);
+    const throttled = [await headCheck(icon, 50, undefined, sleep), [...waits]];
+    waits.length = 0;
+    globalThis.fetch = scripted([503], [503], [503]);
+    const busy = [await headCheck(icon, 50, undefined, sleep), [...waits]];
+    globalThis.fetch = savedFetch;
+    check("a 429 waits its Retry-After, then passes", throttled, [true, [7000]]);
+    check("a busy server is backed off seconds apart, 2 s then 4 s, before the icon counts as dead", busy, [false, [2000, 4000]]);
   }
 
   console.log("Dry run");

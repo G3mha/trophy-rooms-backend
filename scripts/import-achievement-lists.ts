@@ -31,21 +31,30 @@ import { PrismaClient, type Prisma } from "@prisma/client";
 import { upsertList, type ListData } from "./lib/achievement-lists.js";
 
 export type UrlCheck = (url: string) => Promise<boolean>;
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+// A Retry-After longer than this is a server asking for a pause no run should take
+const MAX_RETRY_AFTER_MS = 60_000;
+
 /**
  * A live icon answers a HEAD with an image within the timeout; a CDN's 200 error page isn't one. A HEAD that errors,
- * times out or gets a 429 or 5xx is tried twice more, `backoffMs` then twice that apart, before the icon counts as
- * dead (R38: a one-off failure stopped a full rebuild); a 404 or a page that isn't an image is final.
+ * times out or gets a 429 or 5xx is tried twice more, `backoffMs` then twice that apart, or after a 429's Retry-After
+ * when that's longer, before the icon counts as dead (R38: a one-off failure stopped a full rebuild; R46: a throttle
+ * waits seconds, not milliseconds); a 404 or a page that isn't an image is final.
  */
-export async function headCheck(url: string, timeoutMs = 10_000, backoffMs = 500): Promise<boolean> {
+export async function headCheck(url: string, timeoutMs = 10_000, backoffMs = 2_000, sleep = wait): Promise<boolean> {
   for (let attempt = 1; ; attempt++) {
+    let retryAfterMs = 0;
     try {
       const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(timeoutMs) });
       if (response.status !== 429 && response.status < 500) return response.ok && (response.headers.get("content-type") ?? "").startsWith("image/");
+      // Seconds, or an HTTP date
+      const header = response.headers.get("retry-after") ?? "";
+      retryAfterMs = /^\d+$/.test(header) ? Number(header) * 1000 : Math.max(0, (Date.parse(header) || 0) - Date.now());
     } catch {
       // a network error or the timeout: tried again below
     }
     if (attempt === 3) return false;
-    await new Promise((resolve) => setTimeout(resolve, backoffMs * 2 ** (attempt - 1)));
+    await sleep(Math.max(backoffMs * 2 ** (attempt - 1), Math.min(retryAfterMs, MAX_RETRY_AFTER_MS)));
   }
 }
 

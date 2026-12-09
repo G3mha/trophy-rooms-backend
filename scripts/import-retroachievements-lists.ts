@@ -35,7 +35,9 @@ import type { AchievementData, ListData } from "./lib/achievement-lists.js";
 import {
   achievementsOf,
   getGameExtended,
+  MEDIA,
   RA_LIST_TITLE,
+  raSlot,
   type DescriptionOverride,
   type PlatinumData,
   type RetroAchievementsGame,
@@ -101,7 +103,15 @@ export async function importRetroAchievementsLists(db: PrismaClient, options: Ra
   for (const line of report.counts) log(`COUNT     ${line}`);
   for (const slug of report.noPlatinum) log(`NO PLATINUM ${slug}: the game has another gating list`);
 
-  const result = await importAchievementLists(db, lists, { apply: options.apply, urlCheck: options.urlCheck, log });
+  // Badges on RetroAchievements' media server take the API's slots, so its throttle never sees a burst (R46)
+  const check = options.urlCheck;
+  const urlCheck =
+    check &&
+    (async (url: string) => {
+      if (url.startsWith(MEDIA)) await raSlot();
+      return check(url);
+    });
+  const result = await importAchievementLists(db, lists, { apply: options.apply, urlCheck, log });
   const missing: Entry[] = report.missing.map((slug) => ({ label: `${slug}: ${RA_LIST_TITLE}`, status: "missing game" }));
   return { ...result, ...report, entries: [...result.entries, ...missing], failed: result.failed || missing.length > 0 };
 }

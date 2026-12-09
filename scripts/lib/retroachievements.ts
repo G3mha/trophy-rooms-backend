@@ -91,6 +91,13 @@ const RA_MIN_INTERVAL_MS = 500;
 const RA_MAX_TRIES = 3;
 const RA_BACKOFF_MS = 1000; // waits 1 s, then 2 s between tries
 
+/** Waits for the next 500 ms slot, which API calls and badge checks share (R46: the media server throttles bursts too). */
+export async function raSlot(): Promise<void> {
+  const slot = Math.max(clock.now(), nextSlotAt);
+  nextSlotAt = slot + RA_MIN_INTERVAL_MS;
+  if (slot > clock.now()) await clock.sleep(slot - clock.now());
+}
+
 /** One call, spaced from the last, retried on 429, 5xx and network errors like the IGDB client. */
 export const httpTransport: RaTransport = async (endpoint, params) => {
   const key = process.env.RETROACHIEVEMENTS_API_KEY ?? process.env.RA_WEB_API_KEY;
@@ -102,9 +109,7 @@ export const httpTransport: RaTransport = async (endpoint, params) => {
   let problem = "";
   for (let attempt = 1; attempt <= RA_MAX_TRIES; attempt++) {
     if (attempt > 1) await clock.sleep(RA_BACKOFF_MS * 2 ** (attempt - 2));
-    const slot = Math.max(clock.now(), nextSlotAt);
-    nextSlotAt = slot + RA_MIN_INTERVAL_MS;
-    if (slot > clock.now()) await clock.sleep(slot - clock.now());
+    await raSlot();
     const response = await fetch(url).catch(() => null);
     if (response?.ok) return response.json();
     if (response && response.status !== 429 && response.status < 500) throw new Error(`${call} answered ${response.status}`);
