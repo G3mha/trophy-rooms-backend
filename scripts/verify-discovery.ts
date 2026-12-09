@@ -61,6 +61,23 @@ check("finds a game by title", (await search("mario sunshine")).includes(`GAME:$
 check("finds a release by its edition name", (await search("wanderer")).includes(`RELEASE:${specialRelease.id}`), true);
 check("finds a DLC by name", (await search("tower of gales")).some((i) => i.startsWith("DLC:")), true);
 check("a one-letter query finds nothing", await search("z"), []);
+check("an exact serial in any case finds the product", await search("dl-dol-gzle-usa"), [`PRODUCT:${product.id}`]);
+
+// More fuzzy game matches than the limit must not push out the other types
+await prisma.game.createMany({
+  data: Array.from({ length: 12 }, (_, i) => ({ title: `Windfall Ruins ${i}`, slug: `windfall-${i}`, searchTitle: `windfallruins${i}` })),
+});
+const windEdition = await prisma.edition.create({ data: { gameId: other.id, name: "Windfall Edition", slug: "windfall" } });
+const windRelease = await prisma.release.create({ data: { editionId: windEdition.id, platformId: gc.id } });
+const windDlc = await prisma.dLC.create({ data: { gameId: other.id, name: "Windfall Pack", slug: "windfall-pack" } });
+const windProduct = await prisma.product.create({
+  data: { name: "Windfall disc", platformId: gc.id, format: ProductFormat.DISC, region: Region.NORTH_AMERICA, releases: { connect: { id: windRelease.id } } },
+});
+const crowded = (await run<Search>(null, `query($q: String!) { globalSearch(query: $q, limit: 8) { totalCount items { type id title } } }`, { q: "windfall" })).globalSearch;
+const kinds = crowded.items.map((i) => i.type);
+check("a crowded search keeps a release, a DLC and a product", [`RELEASE:${windRelease.id}`, `DLC:${windDlc.id}`, `PRODUCT:${windProduct.id}`].every((id) => crowded.items.some((i) => `${i.type}:${i.id}` === id)), true);
+check("a crowded search still lists games, within the limit", [kinds.includes("GAME"), crowded.items.length <= 8], [true, true]);
+check("totalCount is what came back", crowded.totalCount, crowded.items.length);
 
 console.log("autocomplete");
 const AUTO = `query($q: String!) { autocompleteAchievements(query: $q) { id title } }`;

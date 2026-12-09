@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { builder } from "../builder.js";
 import { searchGames } from "../../lib/fulltext-search.js";
 
@@ -40,8 +41,30 @@ function inOrder<T extends { id: string }>(rows: T[], ids: string[]): T[] {
   return ids.flatMap((id) => byId.get(id) ?? []);
 }
 
-// Games, then releases of named editions, DLC and products, each type with the
-// full budget so a franchise search isn't starved by the others
+// Exact serial or barcode hits first, then games, releases of named editions,
+// DLC and products. Each type gets a fair share of the limit, because the game
+// search is fuzzy and could fill the whole page, and a type that falls short
+// hands its unused share on.
+const productSelect = {
+  id: true,
+  name: true,
+  variant: true,
+  platform: { select: { name: true } },
+  releases: { take: 1, select: { coverUrl: true, edition: { select: { game: { select: { coverUrl: true } } } } } },
+} satisfies Prisma.ProductSelect;
+
+// Takes up to `quota` from each group in turn, then fills what's left of the
+// limit from whatever the groups still hold
+function shareOut<T>(groups: T[][], limit: number): T[] {
+  const quota = Math.ceil(limit / groups.length);
+  let room = limit - groups.reduce((sum, group) => sum + Math.min(group.length, quota), 0);
+  return groups.flatMap((group) => {
+    const extra = group.slice(quota, quota + Math.max(room, 0));
+    room -= extra.length;
+    return [...group.slice(0, quota), ...extra];
+  });
+}
+
 builder.queryField("globalSearch", (t) =>
   t.field({
     type: GlobalSearchResults,
@@ -56,7 +79,7 @@ builder.queryField("globalSearch", (t) =>
       const contains = { contains: q, mode: "insensitive" as const };
 
       const gameIds = await searchGames(ctx.prisma, q, limit);
-      const [games, releases, dlcs, products] = await Promise.all([
+      const [games, releases, dlcs, products, exactProducts] = await Promise.all([
         ctx.prisma.game.findMany({
           where: { id: { in: gameIds } },
           select: { id: true, title: true, coverUrl: true, firstReleaseDate: true, type: true },
@@ -83,48 +106,53 @@ builder.queryField("globalSearch", (t) =>
           where: { OR: [{ name: contains }, { serial: contains }, { barcode: contains }] },
           take: limit,
           orderBy: [{ name: "asc" }, { id: "asc" }],
-          select: {
-            id: true,
-            name: true,
-            variant: true,
-            platform: { select: { name: true } },
-            releases: { take: 1, select: { coverUrl: true, edition: { select: { game: { select: { coverUrl: true } } } } } },
-          },
+          select: productSelect,
+        }),
+        ctx.prisma.product.findMany({
+          where: { OR: [{ serial: { equals: q, mode: "insensitive" } }, { barcode: { equals: q, mode: "insensitive" } }] },
+          take: limit,
+          orderBy: { id: "asc" },
+          select: productSelect,
         }),
       ]);
 
-      const items: SearchItem[] = [
-        ...inOrder(games, gameIds).map((game) => ({
-          id: game.id,
-          type: "GAME" as const,
-          title: game.title,
-          coverUrl: game.coverUrl,
-          subtitle: join(game.firstReleaseDate?.getFullYear().toString()),
-        })),
-        ...releases.map((release) => ({
-          id: release.id,
-          type: "RELEASE" as const,
-          title: `${release.edition.game.title} (${release.edition.name})`,
-          coverUrl: release.coverUrl ?? release.edition.game.coverUrl,
-          subtitle: release.platform.name,
-        })),
-        ...dlcs.map((dlc) => ({
-          id: dlc.id,
-          type: "DLC" as const,
-          title: dlc.name,
-          coverUrl: dlc.coverUrl,
-          subtitle: `DLC for ${dlc.game.title}`,
-        })),
-        ...products.map((product) => ({
-          id: product.id,
-          type: "PRODUCT" as const,
-          title: product.name,
-          coverUrl: product.releases[0]?.coverUrl ?? product.releases[0]?.edition.game.coverUrl ?? null,
-          subtitle: join(product.variant, product.platform.name),
-        })),
-      ];
+      const gameItems = inOrder(games, gameIds).map((game) => ({
+        id: game.id,
+        type: "GAME" as const,
+        title: game.title,
+        coverUrl: game.coverUrl,
+        subtitle: join(game.firstReleaseDate?.getFullYear().toString()),
+      }));
+      const releaseItems = releases.map((release) => ({
+        id: release.id,
+        type: "RELEASE" as const,
+        title: `${release.edition.game.title} (${release.edition.name})`,
+        coverUrl: release.coverUrl ?? release.edition.game.coverUrl,
+        subtitle: release.platform.name,
+      }));
+      const dlcItems = dlcs.map((dlc) => ({
+        id: dlc.id,
+        type: "DLC" as const,
+        title: dlc.name,
+        coverUrl: dlc.coverUrl,
+        subtitle: `DLC for ${dlc.game.title}`,
+      }));
+      const productItem = (product: (typeof products)[number]) => ({
+        id: product.id,
+        type: "PRODUCT" as const,
+        title: product.name,
+        coverUrl: product.releases[0]?.coverUrl ?? product.releases[0]?.edition.game.coverUrl ?? null,
+        subtitle: join(product.variant, product.platform.name),
+      });
+      const exactIds = new Set(exactProducts.map((product) => product.id));
+      const exact = exactProducts.slice(0, limit).map(productItem);
+      const otherProducts = products.filter((product) => !exactIds.has(product.id)).map(productItem);
 
-      return { items: items.slice(0, limit), totalCount: items.length };
+      const items: SearchItem[] = [
+        ...exact,
+        ...shareOut<SearchItem>([gameItems, releaseItems, dlcItems, otherProducts], limit - exact.length),
+      ];
+      return { items, totalCount: items.length };
     },
   })
 );
