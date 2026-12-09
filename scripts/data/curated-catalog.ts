@@ -1499,6 +1499,22 @@ export const games: CuratedGame[] = [
       { platform: "gba", igdbId: 270345, dates: { NORTH_AMERICA: "2001-06-11", EUROPE: "2001-06-22" } },
     ],
   },
+  // R44: Mario Bros. (#3105) is an arcade game, not on a catalog platform, so no import makes it, and its home versions are
+  // ports of it (IGDB, fetched 2026-12-09): the NES one (#172201, NA 1986-06-20, EU 1986-09-01), and the Atari ones, which
+  // import-game-relations.ts adds once the Game exists. Its GBA Release is the version in every Super Mario Advance
+  // cartridge (#192277), which IGDB calls a remake but is the game updated, not rebuilt from scratch: carrying that id keeps
+  // import-game-relations.ts from making it a Game. The NES port's Wii, Wii U and 3DS listings are Virtual Console (R21)
+  {
+    game: "mario-bros",
+    igdbId: 3105,
+    igdbSlug: "mario-bros",
+    title: "Mario Bros.",
+    firstReleaseDate: "1983-07-20",
+    releases: [
+      { platform: "nes", igdbId: 172201, dates: { NORTH_AMERICA: "1986-06-20", EUROPE: "1986-09-01" } },
+      { platform: "gba", igdbId: 192277, dates: { NORTH_AMERICA: "2001-06-11", EUROPE: "2001-06-22" } },
+    ],
+  },
 ];
 
 export const relations: CuratedRelation[] = [
@@ -3098,13 +3114,16 @@ export const compilations: CuratedCompilation[] = [
   // Castlevania Double Pack: no script in scripts/ holds its data, so it's left out (R22)
 
   // 11c: owned compilations, whose cached copies name the compilation's own IGDB game, so the restore finds them by name
-  // (IGDB, fetched 2026-12-09). Super Mario Advance (#81197, a bundle) holds SMB2's GBA version (#270345) and Mario Bros.
-  // (#192277), which isn't in the catalog: its original is an arcade game, its NES version a port
+  // (IGDB, fetched 2026-12-09). Super Mario Advance (#81197, a bundle) holds SMB2's GBA version (#270345) and Mario Bros.'
+  // (#192277), which every Super Mario Advance cartridge carries, so it keeps its own cover and dates
   {
     name: "Super Mario Advance",
     igdbSlugs: ["super-mario-advance"],
     date: "2001-06-11",
-    members: [{ game: "super-mario-bros-2", igdbId: 1067, only: ["gba"] }],
+    members: [
+      { game: "super-mario-bros-2", igdbId: 1067, only: ["gba"] },
+      { game: "mario-bros", igdbId: 3105 },
+    ],
     products: [physical("gba")],
     note: "SMB2's GBA version is sold only in it",
   },
