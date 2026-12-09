@@ -28,7 +28,7 @@ const FIXTURES = new URL("./fixtures/restore/", import.meta.url);
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(name, FIXTURES), "utf8"));
 
 // IGDB game ids by cover image id; cosky is shared by two titles, so it's never asked
-const COVERS: Record<string, number> = { costar: 9001, cohero: 9002, cotrio: 9003, cokart: 9004, coboulder: 9005, cosifu: 9006, coghost: 9999, coold: 9001 };
+const COVERS: Record<string, number> = { costar: 9001, cohero: 9002, cotrio: 9003, cokart: 9004, coboulder: 9005, cosifu: 9006, cowild: 9007, coghost: 9999, coold: 9001 };
 const asked: string[] = [];
 setIgdbClock(fakeClock());
 setIgdbTransport({
@@ -76,6 +76,10 @@ const trio = await game("Trio One", 9003, ["switch", "pc"]);
 const kart = await game("Kart Rush", 9004, ["gba"]);
 const boulder = await game("Boulder Dash", 9005, ["gba"]);
 const sifu = await game("Sifu", 9006, ["switch"]);
+// Wild Breath has a Switch 2 Edition too
+const wild = await game("Wild Breath", 9007, ["switch"]);
+const wildEdition = await prisma.edition.create({ data: { gameId: wild.id, name: "Nintendo Switch 2 Edition", slug: "nintendo-switch-2-edition" } });
+const wildSwitch2 = await prisma.release.create({ data: { editionId: wildEdition.id, platformId: await platformId("switch-2") } });
 const trioSwitch = await prisma.product.create({
   data: { name: "Trio Pack", platformId: await platformId("switch"), format: ProductFormat.CARTRIDGE, region: Region.WORLDWIDE, releases: { connect: { id: trio.releases.get("switch")! } } },
 });
@@ -123,13 +127,13 @@ const tables = async () => ({
 });
 const reviewRows = () => readFileSync(join(recoveryDir, "review.csv"), "utf8").trim().split("\n").slice(1);
 const reasonFor = (title: string) => reviewRows().filter((row) => row.includes(title));
-const expected = { users: 1, products: 3, copies: 4, runs: 6, ticks: 4, trophies: 1, buylistItems: 2 };
+const expected = { users: 1, products: 4, copies: 5, runs: 7, ticks: 4, trophies: 1, buylistItems: 2 };
 
 console.log("\nDry run");
 const dry = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir });
 check("a dry run writes nothing", await tables(), { users: 0, products: 0, copies: 0, runs: 0, ticks: 0, trophies: 0, buylistItems: 0 });
 check("a dry run reports what --apply creates", dry.counts, expected);
-check("IGDB is asked once per cover, never for a shared one", [...asked].sort(), ["coboulder", "cohero", "cokart", "conone", "cosifu", "costar", "cotrio", "coghost"].sort());
+check("IGDB is asked once per cover, never for a shared one", [...asked].sort(), ["coboulder", "cohero", "cokart", "conone", "cosifu", "costar", "cotrio", "cowild", "coghost"].sort());
 check("the lookups are kept in cover-ids.json", JSON.parse(readFileSync(join(recoveryDir, "cover-ids.json"), "utf8")).conone, null);
 
 console.log("\nApply");
@@ -170,13 +174,21 @@ check("is a Run on the Switch Release, on a Switch 2, backward compatible", [her
   Region.EUROPE,
 ]);
 check("and is listed for a look", reasonFor("Hero Quest").some((row) => row.includes("backward compatible")), true);
+const wildRun = await prisma.run.findFirstOrThrow({ where: { userId: owner.id, release: { edition: { gameId: wild.id } } } });
+check("is on the Switch Release with its copy even when the Game has a Switch 2 Release", [wildRun.releaseId === wild.releases.get("switch"), wildRun.releaseId === wildSwitch2.id, wildRun.method, !!wildRun.copyId], [
+  true,
+  false,
+  PlayMethod.BACKWARD_COMPATIBLE,
+  true,
+]);
+check("which is listed as maybe the Switch 2 Edition", reasonFor("Wild Breath").map((row) => row.split(",").pop()), ["may have been the Switch 2 Edition via upgrade pack"]);
 
 console.log("\nShared covers and unmatched entries");
 check("a shared cover makes no Run", await prisma.run.count({ where: { release: { edition: { game: { title: { startsWith: "Sky Galaxy" } } } } } }), 0);
 check("both titles go to the review file", ["Sky Galaxy,", "Sky Galaxy 2,"].map((title) => reasonFor(title).some((row) => row.includes("cover shared"))), [true, true]);
 check("a cover IGDB places outside the catalog goes to the review file", reasonFor("Ghost Title").some((row) => row.includes("isn't in the catalog")), true);
 check("a cover IGDB doesn't know goes to the review file", reasonFor("Nowhere").some((row) => row.includes("no IGDB game")), true);
-check("no Release is made for them", await prisma.release.count(), 10);
+check("no Release is made for them", await prisma.release.count(), 12);
 
 console.log("\nBundles");
 const trioRun = await prisma.run.findFirstOrThrow({ where: { releaseId: trio.releases.get("switch")! }, include: { copy: true } });

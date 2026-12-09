@@ -14,9 +14,10 @@
  *   the platform. A name that only adds physical extras (Sifu's Vengeance
  *   Edition) is the default Edition, and the Copy's Product carries the name
  *   as its variant. A name the Game lacks is its only Edition, if it has one.
- * - A library entry on Switch 2 whose copy is a Switch copy, for a Game with
- *   no Switch 2 Release, is a Run of the Switch Release on a Switch 2,
- *   backward compatible.
+ * - A library entry on Switch 2 whose copy is a Switch copy is a Run of the
+ *   Switch Release on a Switch 2, backward compatible (a Run's copy must hold
+ *   its Release), also when the Game has a Switch 2 Release: then it's listed
+ *   as maybe the Switch 2 Edition via upgrade pack.
  * - A bundle is the curated compilation Product of that name on the platform
  *   (no creator): the copy's region, else WORLDWIDE.
  * Anything unmatched or ambiguous, and every Switch copy played on Switch 2,
@@ -304,20 +305,25 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       }
       const copy = copies.get(entry.gameId) ?? entry.bundles.map((bundle) => copies.get(`bundle:${bundle.name}`)).find(Boolean);
       const deviceId = platformIds.get(platformSlug(slug));
-      const found = findRelease(game, entry.gameVersionName ?? copy?.edition, slug);
-      let release = typeof found === "string" ? undefined : found.release;
+      // A Switch copy played on Switch 2 is the Switch Release, backward compatible: a Run's copy must hold its Release
+      const releases = game.editions.flatMap((edition) => edition.releases);
+      let release = deviceId === switch2 && copy ? releases.find((row) => row.platformId === switch1 && copy.releaseIds.has(row.id)) : undefined;
       let method: PlayMethod = PlayMethod.NATIVE;
-      if (!release) {
-        // A Switch copy played on Switch 2, for a Game with no Switch 2 Release
-        const releases = game.editions.flatMap((edition) => edition.releases);
-        const onSwitch2 = releases.some((row) => row.platformId === switch2);
-        release = deviceId === switch2 && copy && !onSwitch2 ? releases.find((row) => row.platformId === switch1 && copy.releaseIds.has(row.id)) : undefined;
-        if (!release) {
-          review.push({ ...row, reason: deviceId === switch2 && copy && onSwitch2 ? `${found}, and the Game has a Switch 2 Release the Switch copy may not be` : (found as string) });
+      if (release) {
+        method = PlayMethod.BACKWARD_COMPATIBLE;
+        review.push({
+          ...row,
+          reason: releases.some((row) => row.platformId === switch2)
+            ? "may have been the Switch 2 Edition via upgrade pack"
+            : "Switch copy played on Switch 2: on the Switch Release, backward compatible",
+        });
+      } else {
+        const found = findRelease(game, entry.gameVersionName ?? copy?.edition, slug);
+        if (typeof found === "string") {
+          review.push({ ...row, reason: found });
           continue;
         }
-        method = PlayMethod.BACKWARD_COMPATIBLE;
-        review.push({ ...row, reason: "Switch copy played on Switch 2: on the Switch Release, backward compatible" });
+        release = found.release;
       }
 
       const sets = cachedSets(entry.gameId);
