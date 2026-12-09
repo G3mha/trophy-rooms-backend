@@ -52,3 +52,22 @@ export const slugFrom = (slug: string | null | undefined, name: string) => slugi
 
 export const isUniqueViolation = (error: unknown) =>
   typeof error === "object" && error !== null && (error as { code?: string }).code === "P2002";
+
+// Shared by the personal mutations (copies, runs, lists)
+export const NOTES_MAX_LENGTH = 2000;
+
+/** A GraphQL id as a string, with blank and missing as null. */
+export const idOrNull = (value: string | number | null | undefined) => String(value ?? "") || null;
+
+/** Trimmed; blank stores null. */
+export const cleanNotes = (value: string | null | undefined) => value?.trim() || null;
+
+/** Null when the notes fit, else the failure. */
+export const checkNotes = (notes: string | null | undefined): CatalogResult | null =>
+  notes && notes.length > NOTES_MAX_LENGTH
+    ? fail(ErrorCode.VALIDATION_ERROR, `Notes can be at most ${NOTES_MAX_LENGTH} characters`, "notes")
+    : null;
+
+/** Null when the amount is absent or zero and up, else the failure. */
+export const checkPrice = (price: number | null | undefined, field: string): CatalogResult | null =>
+  price != null && !(price >= 0) ? fail(ErrorCode.VALIDATION_ERROR, "A price can't be negative", field) : null;

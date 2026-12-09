@@ -7,7 +7,7 @@ import { settleAfterRunDeleted, settleRun } from "../../lib/trophies.js";
 import { PlayMethodEnum } from "../types/platform.js";
 import { RunObject, RunStatusEnum, SubscriptionEnum } from "../types/run.js";
 import { TrophyObject } from "../types/trophy.js";
-import { fail, notFound, type CatalogResult } from "./catalog.js";
+import { checkNotes, cleanNotes, fail, idOrNull, notFound, type CatalogResult } from "./catalog.js";
 
 // Run mutations answer with the run as it now is (null once deleted) and the
 // user's trophy for its release, which ticking and deleting can place, move or take
@@ -69,10 +69,6 @@ const UpdateRunInput = builder.inputType("UpdateRunInput", {
 });
 
 const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "You must be logged in to manage your runs");
-const idOrNull = (value: string | number | null | undefined) => (value == null ? null : String(value));
-const NOTES_MAX_LENGTH = 2000;
-// Trimmed; blank stores null
-const cleanNotes = (value: string | null | undefined) => value?.trim() || null;
 
 /**
  * Null when a run as it would be saved is valid, else the failure. Notes are
@@ -93,9 +89,8 @@ async function checkRun(
     notes: string | null;
   }
 ): Promise<CatalogResult | null> {
-  if (run.notes && run.notes.length > NOTES_MAX_LENGTH) {
-    return fail(ErrorCode.VALIDATION_ERROR, `Notes can be at most ${NOTES_MAX_LENGTH} characters`, "notes");
-  }
+  const badNotes = checkNotes(run.notes);
+  if (badNotes) return badNotes;
   if (run.status !== RunStatus.BACKLOG && !run.deviceId) {
     return fail(ErrorCode.VALIDATION_ERROR, "Pick the device you play on", "deviceId");
   }
