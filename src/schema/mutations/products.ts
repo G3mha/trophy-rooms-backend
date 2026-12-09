@@ -175,15 +175,16 @@ builder.mutationField("updateProduct", (t) =>
   })
 );
 
+// A path saves an uploaded image as that side; null removes the side's image
 builder.mutationField("setProductImage", (t) =>
   t.field({
     type: CatalogMutationResult,
     args: {
       productId: t.arg.id({ required: true }),
       side: t.arg({ type: ProductImageSide, required: true }),
-      path: t.arg.string({ required: true }),
+      path: t.arg.string(),
     },
-    resolve: async (_root, { productId, side, path }, ctx) => {
+    resolve: async (_root, { productId, side, path: given }, ctx) => {
       if (!ctx.user) return needRole(ctx.user, UserRole.USER, "set box art")!;
       const product = await ctx.prisma.product.findUnique({ where: { id: productId } });
       if (!product) return notFound("Product");
@@ -191,8 +192,9 @@ builder.mutationField("setProductImage", (t) =>
       if (!canEditProduct(ctx.user, product)) {
         return fail(ErrorCode.FORBIDDEN, "Only the person who added a product, or a trusted user, can set its box art");
       }
-      const file = path.startsWith(`${product.id}/`) ? path.slice(product.id.length + 1) : "";
-      if (!file || file.includes("/") || file.includes("..")) {
+      const path = given ?? null;
+      const file = path?.startsWith(`${product.id}/`) ? path.slice(product.id.length + 1) : "";
+      if (path !== null && (!file || file.includes("/") || file.includes(".."))) {
         return fail(ErrorCode.VALIDATION_ERROR, "That image isn't in this product's folder", "path");
       }
 

@@ -1,9 +1,10 @@
 /**
  * Check products: createProduct, updateProduct permissions (and that it keeps
- * releases a run plays from a copy of the product), product(id), productByBarcode,
- * products(releaseId), Release.products, setProductImage (path rule, replaced
- * and stray files deleted), mergeProducts, deleteProduct. Storage calls are
- * swapped for recorders, so nothing talks to Supabase.
+ * releases a run plays from a copy of the product), product(id),
+ * productByBarcode, products(releaseId), Release.products, setProductImage
+ * (path rule, replaced and stray files deleted, null removes a side),
+ * mergeProducts, deleteProduct. Storage calls are swapped for recorders, so
+ * nothing talks to Supabase.
  *
  *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
  *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
@@ -54,7 +55,7 @@ type Result = { success: boolean; id: string | null; error: { code: string; fiel
 const RESULT = "success id error { code field }";
 const CREATE = `mutation($input: CreateProductInput!) { createProduct(input: $input) { ${RESULT} } }`;
 const UPDATE = `mutation($id: ID!, $input: UpdateProductInput!) { updateProduct(id: $id, input: $input) { ${RESULT} } }`;
-const SET_IMAGE = `mutation($id: ID!, $side: ProductImageSide!, $path: String!) { setProductImage(productId: $id, side: $side, path: $path) { ${RESULT} } }`;
+const SET_IMAGE = `mutation($id: ID!, $side: ProductImageSide!, $path: String) { setProductImage(productId: $id, side: $side, path: $path) { ${RESULT} } }`;
 const MERGE = `mutation($keep: ID!, $merge: ID!) { mergeProducts(keepId: $keep, mergeId: $merge) { ${RESULT} } }`;
 const DELETE = `mutation($id: ID!) { deleteProduct(id: $id) { ${RESULT} } }`;
 const mutate = async (user: typeof creator | null, source: string, variables: Record<string, unknown>) =>
@@ -192,6 +193,16 @@ check("replacing the front succeeds", code(await mutate(creator, SET_IMAGE, { id
 check("the replaced front was deleted from the product-images bucket", deleted, [{ bucket: "product-images", paths: [old] }]);
 const withImages = await prisma.product.findUniqueOrThrow({ where: { id: product.id } });
 check("both sides are saved", [withImages.frontImagePath, withImages.backImagePath], [fresh, back]);
+
+// null removes one side, its file and any stray upload, and keeps the other side
+check("a stranger can't remove an image", code(await mutate(stranger, SET_IMAGE, { id: product.id, side: "BACK", path: null })), "FORBIDDEN");
+resetStorage([fresh, back, stray]);
+check("the creator removes the back", code(await mutate(creator, SET_IMAGE, { id: product.id, side: "BACK", path: null })), "OK");
+check("the back's file and the stray upload were deleted", deleted.flatMap((call) => call.paths).sort(), [back, stray].sort());
+const backRemoved = await prisma.product.findUniqueOrThrow({ where: { id: product.id } });
+check("the back is cleared, the front kept", [backRemoved.frontImagePath, backRemoved.backImagePath, bucketFiles], [fresh, null, [fresh]]);
+resetStorage([fresh, back]);
+await prisma.product.update({ where: { id: product.id }, data: { backImagePath: back } });
 
 const signed = await run<{ productByBarcode: { frontImageUrl: string | null; backImageUrl: string | null } }>(
   null,
