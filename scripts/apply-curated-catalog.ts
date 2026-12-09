@@ -649,13 +649,23 @@ async function applyCompilation(ctx: Context, entry: CuratedCompilation, out: Ou
     if (date && (existing.releaseDate && day(existing.releaseDate)) !== date) data.releaseDate = utc(date);
     const held = new Set(existing.releases.map((release) => release.id));
     const link = [...releaseIds].filter((id) => !held.has(id));
-    const unlink = [...held].filter((id) => !releaseIds.has(id));
+    const stale = [...held].filter((id) => !releaseIds.has(id));
+    // A Run's copy must be a Copy of a Product holding the Run's Release: those stay linked
+    const played = new Set(
+      stale.length === 0
+        ? []
+        : (await tx.run.findMany({ where: { releaseId: { in: stale }, copy: { productId: existing.id } }, select: { releaseId: true } })).map((run) => run.releaseId)
+    );
+    if (played.size > 0) out.problem(`${what}: ${played.size} Release${played.size > 1 ? "s" : ""} it no longer names has runs from its copies; not unlinked`);
+    const unlink = stale.filter((id) => !played.has(id));
     if (link.length || unlink.length) data.releases = { connect: link.map((id) => ({ id })), disconnect: unlink.map((id) => ({ id })) };
     if (Object.keys(data).length === 0) continue;
     await tx.product.update({ where: { id: existing.id }, data });
     out.update(`${what}: ${[...Object.keys(data).filter((field) => field !== "releases"), ...(link.length ? [`${link.length} linked`] : []), ...(unlink.length ? [`${unlink.length} unlinked`] : [])].join(", ")}`);
   }
 
+  // A guessed slug IGDB doesn't know would otherwise go unnoticed wherever no cover is needed
+  if (entry.igdbSlugs && !igdbGame) return out.problem(`no IGDB game for ${entry.igdbSlugs.join(", ")}`);
   // A compilation is a Product, not a Game: one the import made of it goes once the Products are there, unless
   // someone uses it
   const imported = built && igdbGame && (await tx.game.findUnique({ where: { igdbId: igdbGame.id } }));

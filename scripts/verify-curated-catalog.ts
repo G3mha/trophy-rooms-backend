@@ -273,6 +273,8 @@ const fixtureCatalog: Catalog = {
     },
     { name: "Broken Pack", date: "2020-01-01", members: [{ game: "no-such-member" }, { game: "retro-hero", platform: "nes" }], products: [{ platform: "ps4", format: "DISC" }], note: "a missing member" },
     { name: "Lost Original Pack", igdbSlugs: ["lost-original-pack"], members: [{ game: "retro-hero", platform: "snes" }], products: [{ platform: "ps4", format: "DISC" }], note: "no such original" },
+    // A guessed slug IGDB doesn't know: nothing needs its cover, so only the slug check catches it
+    { name: "Ghost Slug Pack", igdbSlugs: ["ghost-slug-pack"], date: "2020-01-01", members: [{ game: "retro-hero", platform: "nes" }], products: [{ platform: "ps4", format: "DISC" }], note: "unknown IGDB slug" },
     // hero-quest's pc Release is under its Game of the Year Edition
     { name: "Hero Pack", date: "2022-02-02", members: [{ game: "hero-quest" }], products: [{ platform: "steam", format: "DIGITAL", storefront: "Steam" }], note: "another Edition's Release" },
     { name: "Kept Pack", igdbSlugs: ["kept-pack"], members: [{ game: "retro-hero", platform: "nes" }], products: [{ platform: "switch", format: "CARTRIDGE" }], note: "its Game has a run" },
@@ -431,6 +433,7 @@ check("every entry and plan row gets a status", statuses(first), {
   "compilation Broken Pack": "unmatched",
   "compilation Lost Original Pack": "unmatched",
   "compilation Hero Pack": "created",
+  "compilation Ghost Slug Pack": "unmatched",
   "compilation Kept Pack": "unmatched",
 });
 check("unmatched entries fail the run", first.failed, true);
@@ -646,6 +649,11 @@ check("emulated originals: the Product on newer hardware holds the original Rele
   "Retro Pack | ps4 | WORLDWIDE | DISC |  |  | 2020-02-02 |  | retro-hero-2/Standard/snes retro-hero/Standard/nes",
 ]);
 check(
+  "an IGDB slug IGDB doesn't know fails the entry, though nothing needs its cover",
+  first.entries.find((entry) => entry.label === "compilation Ghost Slug Pack")?.detail,
+  "no IGDB game for ghost-slug-pack"
+);
+check(
   "a member naming no Edition takes the one Release another Edition has on the platform; none is made",
   [await productsNamed("Hero Pack"), await prisma.release.count({ where: { platform: { slug: "pc" }, edition: { game: { slug: "hero-quest" } } } })],
   [["Hero Pack | pc | WORLDWIDE | DIGITAL | Steam |  | 2022-02-02 |  | hero-quest/Game of the Year Edition/pc"], 1]
@@ -678,19 +686,32 @@ check(
   { label: "remove gone-game / ps5", status: "absent", detail: "no such game" }
 );
 
+// Someone plays trio-c's Switch Release from a copy of the North American Product
+const trioNa = await prisma.product.findFirstOrThrow({ where: { name: "Trio Collection", region: Region.NORTH_AMERICA } });
+const owner = await prisma.user.findFirstOrThrow({ where: { supabaseId: "verify-curated" } });
+const copy = await prisma.copy.create({ data: { userId: owner.id, productId: trioNa.id } });
+const trioCSwitch = await prisma.release.findFirstOrThrow({ where: { platform: { slug: "switch" }, edition: { game: { slug: "trio-c" } } } });
+await prisma.run.create({ data: { userId: owner.id, releaseId: trioCSwitch.id, copyId: copy.id, status: RunStatus.PLAYING } });
 const trimmed = await applyCuratedCatalog(
   prisma,
   { ...fixtureCatalog, compilations: fixtureCatalog.compilations.map((entry) => (entry.name === "Trio Collection" ? { ...entry, members: entry.members.filter((member) => member.game !== "trio-c") } : entry)) },
   { apply: true, switch2Plan: planPath }
 );
 check(
-  "a member the entry no longer names leaves its Products; no Product is added",
-  [statuses(trimmed)["compilation Trio Collection"], (await productsNamed("Trio Collection")).map((row) => row.split(" | ").slice(2).join(" | "))],
+  "a member the entry no longer names leaves its Products, unless a run plays it from a copy of that Product; no Product is added",
   [
-    "updated",
+    trimmed.entries.find((entry) => entry.label === "compilation Trio Collection"),
+    (await productsNamed("Trio Collection")).map((row) => row.split(" | ").slice(2).join(" | ")),
+  ],
+  [
+    {
+      label: "compilation Trio Collection",
+      status: "unmatched",
+      detail: "switch NORTH_AMERICA Product: 1 Release it no longer names has runs from its copies; not unlinked",
+    },
     [
       "EUROPE | CARTRIDGE |  |  | 2021-06-01 |  | trio-a/Standard/switch trio-b/Remastered/switch",
-      "NORTH_AMERICA | CARTRIDGE |  |  | 2021-05-05 |  | trio-a/Standard/switch trio-b/Remastered/switch",
+      "NORTH_AMERICA | CARTRIDGE |  |  | 2021-05-05 |  | trio-a/Standard/switch trio-b/Remastered/switch trio-c/Standard/switch",
     ],
   ]
 );
