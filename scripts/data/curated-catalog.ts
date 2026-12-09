@@ -267,7 +267,8 @@ export const merges: CuratedMerge[] = [
   { game: "power-strike-ii", title: "Power Strike II", target: 46337, sources: [80837], note: "power-strike-ii #46337: Master System 1993-09-01 | power-strike-ii--1 #80837: Game Gear 1993-12-31" },
   { game: "rambo-iii-2", title: "Rambo III", target: 18145, sources: [136726], note: "rambo-iii--2 #136726: Sega Genesis 1989-12-01 | rambo-iii--1 #18145: Master System 1988-12-01" },
   // resident-evil: resident-evil--3 #8254 is Task 7 (compilation)
-  { game: "resident-evil", title: "Resident Evil", target: 424, sources: [24869, 288943], note: "resident-evil--1 #24869: GameCube 2002-04-30 | resident-evil #424: PlayStation 1996-03-30 | resident-evil--3 #8254: PlayStation 3 2015-01-20, Xbox 360 2015-01-20, PlayStation 4 2015-01-20, Xbox One 2015-01-20, Nintendo Switch 2019-05-21 | resident-evil--4 #288943: Sega Saturn 1997-08-31" },
+  // resident-evil: resident-evil--1 #24869 is the 2002 GameCube remake (import-resident-evil-pass.ts), its own Game
+  { game: "resident-evil", title: "Resident Evil", target: 424, sources: [288943], note: "resident-evil--1 #24869: GameCube 2002-04-30 | resident-evil #424: PlayStation 1996-03-30 | resident-evil--3 #8254: PlayStation 3 2015-01-20, Xbox 360 2015-01-20, PlayStation 4 2015-01-20, Xbox One 2015-01-20, Nintendo Switch 2019-05-21 | resident-evil--4 #288943: Sega Saturn 1997-08-31" },
   // resident-evil-4: resident-evil-4--3 #20065 is Task 7 (compilation)
   { game: "resident-evil-4", title: "Resident Evil 4", target: 974, sources: [145191], note: "resident-evil-4 #974: GameCube 2005-01-11 | resident-evil-4--2 #145191: PlayStation 2 2005-10-25 | resident-evil-4--3 #20065: PlayStation 3 2011-09-20, Xbox 360 2011-09-20, Xbox One 2016-08-30, Nintendo Switch 2019-05-21" },
   { game: "rio-1", title: "Rio", target: 94083, sources: [209217], note: "rio--1 #209217: Nintendo DS 2011-04-07 | rio #94083: Xbox 360 2011-04-07, Wii 2011-04-07, PlayStation 3 2011-04-07" },
@@ -802,6 +803,425 @@ export const games: CuratedGame[] = [
   },
   // The Xbox One row was backward compatibility (releaseFixes); the real platforms
   { game: "final-fantasy-xiii-2", title: "Final Fantasy XIII-2", releases: [{ platform: "xbox-360" }, { platform: "ps3", date: "2012-01-31" }] },
+
+  // The remaining series scripts (Task 6c), same rules as 6b: a family a script created is an entry only where an IGDB
+  // id (from the old scripts/data files, 8979e21) or an IGDB slug the script names anchors it; a date the old date
+  // check (release-dates-*.json) later replaced with IGDB's is left out, or given as IGDB's on a created family with the
+  // script's value in the note; a date the script tags with a region sets only that region. Releases that IGDB games
+  // R18a gave to Task 7 hold (RE HD Remaster #8254, RE4 HD #20065, Metal Slug X PS1 #191478) are left to Task 7.
+
+  // import-resident-evil-pass.ts: the 2002 GameCube remake as its own Game (IGDB id and slug from
+  // ambiguous-families-2026-10-06.csv), port dates, the remakes it created (IGDB ids and slugs from
+  // igdb-ids-nextgen-2026-10-08.json) and Releases it added. The original's PlayStation date (1996-03-30) is IGDB's in
+  // the CSV. Resident Evil 6 and Outbreak File #2 were made from IGDB name searches with no id recorded and come from the import
+  {
+    game: "resident-evil-1",
+    igdbId: 24869,
+    igdbSlug: "resident-evil--1",
+    title: "Resident Evil",
+    releases: [{ platform: "gamecube", date: "2002-04-30" }],
+  },
+  { game: "resident-evil-2-3", igdbId: 880, title: "Resident Evil 2", releases: [{ platform: "gamecube", date: "2003-01-14" }] },
+  {
+    game: "resident-evil-3-nemesis",
+    igdbId: 966,
+    title: "Resident Evil 3: Nemesis",
+    releases: [{ platform: "gamecube", date: "2003-01-14" }, { platform: "dreamcast", date: "2000-11-16" }],
+  },
+  // Its Switch Release is the Cloud Version (editions)
+  {
+    game: "resident-evil-2-2019",
+    igdbId: 19686,
+    igdbSlug: "resident-evil-2--1",
+    title: "Resident Evil 2",
+    releases: [
+      ...["ps4", "xbox-one", "steam"].map((platform) => ({ platform, date: "2019-01-25" })),
+      ...["ps5", "xbox-series"].map((platform) => ({ platform, date: "2022-06-13" })),
+      ...["ios", "macos"].map((platform) => ({ platform, date: "2024-12-10" })),
+    ],
+  },
+  {
+    game: "resident-evil-3-2020",
+    igdbId: 115115,
+    igdbSlug: "resident-evil-3",
+    title: "Resident Evil 3",
+    releases: [
+      ...["ps4", "xbox-one", "steam"].map((platform) => ({ platform, date: "2020-04-03" })),
+      ...["ps5", "xbox-series"].map((platform) => ({ platform, date: "2022-06-13" })),
+    ],
+  },
+  {
+    game: "resident-evil-4-2023",
+    igdbId: 132181,
+    igdbSlug: "resident-evil-4--1",
+    title: "Resident Evil 4",
+    releases: [
+      ...["ps4", "ps5", "xbox-series", "steam"].map((platform) => ({ platform, date: "2023-03-24" })),
+      ...["ios", "macos"].map((platform) => ({ platform, date: "2023-12-20" })),
+    ],
+  },
+  {
+    game: "resident-evil-5",
+    title: "Resident Evil 5",
+    releases: [{ platform: "ps4", date: "2016-06-28" }, { platform: "xbox-one", date: "2016-06-28" }, { platform: "switch", date: "2019-10-29" }],
+  },
+  {
+    game: "resident-evil-revelations",
+    title: "Resident Evil: Revelations",
+    releases: [
+      ...["wii-u", "ps3", "xbox-360"].map((platform) => ({ platform, date: "2013-05-21" })),
+      ...["ps4", "xbox-one"].map((platform) => ({ platform, date: "2017-08-29" })),
+      { platform: "switch", date: "2017-11-28" },
+    ],
+  },
+  {
+    game: "resident-evil-revelations-2",
+    igdbId: 7725,
+    title: "Resident Evil: Revelations 2",
+    releases: [
+      { platform: "vita", date: "2015-08-18" },
+      { platform: "switch", date: "2017-11-28" },
+      { platform: "ps3", date: "2015-02-24" },
+      { platform: "xbox-360", date: "2015-02-24" },
+    ],
+  },
+  {
+    game: "resident-evil-code-veronica",
+    title: "Resident Evil Code: Veronica",
+    releases: [
+      { platform: "ps2", date: "2001-08-21" },
+      { platform: "gamecube", date: "2003-12-03" },
+      { platform: "ps3", date: "2011-09-27" },
+      { platform: "xbox-360", date: "2011-09-27" },
+    ],
+  },
+
+  // fix-resident-evil-dates-and-versions.ts: dates on every platform (IGDB ids from family-dates-2026-10-06.json). The
+  // Switch Releases are Cloud Versions and the RE7 and Village Switch 2 Releases Gold Editions (editions). Village's
+  // Steam date (2021-05-07) became IGDB's 2021-05-06 in release-dates-2026-10-06.json
+  {
+    game: "resident-evil-7-biohazard",
+    igdbId: 19562,
+    title: "Resident Evil 7: Biohazard",
+    releases: [
+      ...["ps4", "xbox-one", "steam"].map((platform) => ({ platform, date: "2017-01-24" })),
+      ...["ps5", "xbox-series"].map((platform) => ({ platform, date: "2022-06-13" })),
+      ...["ios", "macos"].map((platform) => ({ platform, date: "2024-07-02" })),
+    ],
+  },
+  {
+    game: "resident-evil-village",
+    igdbId: 55163,
+    title: "Resident Evil Village",
+    releases: [
+      ...["ps4", "ps5", "xbox-one", "xbox-series"].map((platform) => ({ platform, date: "2021-05-07" })),
+      { platform: "macos", date: "2022-10-28" },
+      { platform: "ios", date: "2023-10-30" },
+    ],
+  },
+  {
+    game: "resident-evil-requiem",
+    igdbId: 347668,
+    title: "Resident Evil Requiem",
+    releases: ["ps5", "xbox-series", "steam", "switch-2"].map((platform) => ({ platform, date: "2026-02-27" })),
+  },
+
+  // import-re-remakes-switch2.ts: RE3 on Switch 2 is the base game, sold under its own name (the RE2 and RE4 ones are
+  // editions); the cover is the IGDB art the script names
+  {
+    game: "resident-evil-3-2020",
+    igdbId: 115115,
+    title: "Resident Evil 3",
+    releases: [{ platform: "switch-2", igdbId: 115115, date: "2026-10-16", cover: { url: "https://images.igdb.com/igdb/image/upload/t_cover_big/cocw1u.jpg" } }],
+  },
+
+  // import-horror-passes.ts: the Silent Hill 2 remake as its own Game (IGDB id and slug from
+  // igdb-ids-nextgen-2026-10-08.json), Silent Hill f (IGDB id from release-dates-2026-10-06.json), Releases it added and
+  // NA dates it fixed. Dead Space 3's seeded Xbox One row was moved to Xbox 360 with its date (releaseFixes removes the
+  // Xbox One one). The Dead Space (2023) remake and Resident Evil: Deadly Silence were made from IGDB name searches
+  // with no id recorded and come from the import; the Saturn Resident Evil is the merge's #288943 with this date
+  {
+    game: "silent-hill-2-2024",
+    igdbId: 222341,
+    igdbSlug: "silent-hill-2--1",
+    title: "Silent Hill 2",
+    releases: [{ platform: "ps5", date: "2024-10-08" }, { platform: "steam", date: "2024-10-08" }],
+  },
+  {
+    game: "silent-hill-f",
+    igdbId: 222343,
+    title: "Silent Hill f",
+    releases: ["ps5", "xbox-series", "steam"].map((platform) => ({ platform, date: "2025-09-23" })),
+    note: "2025-09-25 in the script; release-dates-2026-10-06.json set IGDB's 2025-09-23",
+  },
+  { game: "silent-hill-downpour", title: "Silent Hill: Downpour", releases: [{ platform: "xbox-360", date: "2012-03-13" }] },
+  { game: "silent-hill-3", igdbId: 482, title: "Silent Hill 3", releases: [{ platform: "ps2", dates: { NORTH_AMERICA: "2003-08-05" } }] },
+  { game: "silent-hill-origins", title: "Silent Hill: Origins", releases: [{ platform: "ps2", dates: { NORTH_AMERICA: "2008-03-04" } }] },
+  {
+    game: "silent-hill-shattered-memories",
+    title: "Silent Hill: Shattered Memories",
+    releases: [{ platform: "ps2", dates: { NORTH_AMERICA: "2010-01-19" } }, { platform: "psp", dates: { NORTH_AMERICA: "2010-01-19" } }],
+  },
+  { game: "dead-space-3", title: "Dead Space 3", releases: [{ platform: "xbox-360" }, { platform: "ps3", date: "2013-02-05" }] },
+  { game: "resident-evil-operation-raccoon-city", title: "Resident Evil: Operation Raccoon City", releases: [{ platform: "xbox-360", date: "2012-03-20" }] },
+
+  // import-ace-attorney-pass.ts: the Japan-only 3DS originals of The Great Ace Attorney games, which the import's
+  // Western-release rule leaves out, and the NA dates it fixed (IGDB ids from ambiguous-families-2026-10-06.csv and
+  // release-dates-2026-10-06.json). Its collections are Task 7's
+  { game: "the-great-ace-attorney-adventures", title: "The Great Ace Attorney: Adventures", releases: [{ platform: "3ds", dates: { JAPAN: "2015-07-09" } }] },
+  {
+    game: "the-great-ace-attorney-2-resolve",
+    igdbId: 146081,
+    title: "The Great Ace Attorney 2: Resolve",
+    releases: [{ platform: "3ds", dates: { JAPAN: "2017-08-03" } }],
+  },
+  { game: "phoenix-wright-ace-attorney", igdbId: 1426, title: "Phoenix Wright: Ace Attorney", releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2005-10-11" } }] },
+  {
+    game: "phoenix-wright-ace-attorney-justice-for-all",
+    igdbId: 1427,
+    title: "Phoenix Wright: Ace Attorney - Justice for All",
+    releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2007-01-16" } }],
+  },
+  {
+    game: "phoenix-wright-ace-attorney-trials-and-tribulations",
+    igdbId: 1428,
+    title: "Phoenix Wright: Ace Attorney - Trials and Tribulations",
+    releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2007-10-23" } }],
+  },
+  { game: "apollo-justice-ace-attorney", igdbId: 1429, title: "Apollo Justice: Ace Attorney", releases: [{ platform: "3ds", dates: { NORTH_AMERICA: "2017-11-21" } }] },
+  {
+    game: "phoenix-wright-ace-attorney-dual-destinies",
+    igdbId: 1432,
+    title: "Phoenix Wright: Ace Attorney - Dual Destinies",
+    releases: [{ platform: "3ds", dates: { NORTH_AMERICA: "2013-10-24" } }],
+  },
+  {
+    game: "professor-layton-vs-phoenix-wright-ace-attorney",
+    title: "Professor Layton vs. Phoenix Wright: Ace Attorney",
+    releases: [{ platform: "3ds", dates: { NORTH_AMERICA: "2014-08-29" } }],
+  },
+
+  // import-castlevania-pass.ts: families it created (IGDB ids from release-dates-2026-10-06.json and
+  // year-title-duplicates-2026-10-08.json), Releases it added and dates it fixed. Dawn of Sorrow's NA date (2005-10-04)
+  // became IGDB's 2005-09-29 in release-dates-leftovers-2026-10-07.json. The Adventure ReBirth and Lords of Shadow 2 were
+  // made from IGDB name searches with no id recorded and come from the import. The Rondo of Blood PSP entry is
+  // The Dracula X Chronicles, and Symphony of the Night's PSP Release is inside it (Task 7)
+  {
+    game: "castlevania-dracula-x",
+    igdbId: 16476,
+    title: "Castlevania: Dracula X",
+    releases: [{ platform: "snes", date: "1995-09-05" }],
+    note: "1995-09-01 in the script; release-dates-2026-10-06.json set IGDB's 1995-09-05",
+  },
+  { game: "castlevania-1999", igdbId: 1130, title: "Castlevania", releases: [{ platform: "n64", date: "1999-01-26" }] },
+  {
+    game: "castlevania-legacy-of-darkness",
+    igdbId: 1131,
+    title: "Castlevania: Legacy of Darkness",
+    releases: [{ platform: "n64", date: "1999-12-08" }],
+    note: "1999-11-30 in the script; release-dates-2026-10-06.json set IGDB's 1999-12-08",
+  },
+  // The TurboGrafx-16 original is the Japan-only PC Engine release, which the import's Western-release rule leaves out
+  {
+    game: "castlevania-rondo-of-blood",
+    title: "Castlevania: Rondo of Blood",
+    releases: [{ platform: "turbografx-16", dates: { JAPAN: "1993-10-29" } }, { platform: "wii", date: "2010-03-15" }],
+  },
+  { game: "castlevania-curse-of-darkness", title: "Castlevania: Curse of Darkness", releases: [{ platform: "xbox", date: "2005-11-01" }] },
+  {
+    game: "castlevania-symphony-of-the-night",
+    igdbId: 1128,
+    title: "Castlevania: Symphony of the Night",
+    releases: [{ platform: "ps1", dates: { NORTH_AMERICA: "1997-10-02" } }, { platform: "psp", date: "2007-10-23" }, { platform: "xbox-360", date: "2007-03-21" }],
+  },
+  // import-missing-castlevania.ts made these from the IGDB slugs it names (linking them to the Anniversary Collection is
+  // Task 7's); Super Castlevania IV's NA date is import-castlevania-pass.ts'. Kid Dracula's Famicom release is Japan-only,
+  // so the import leaves it out; its date is the family's in ambiguous-families-2026-10-06.csv, which the script took from IGDB
+  {
+    game: "castlevania-iii-dracula-s-curse",
+    igdbSlug: "castlevania-iii-dracula-s-curse",
+    title: "Castlevania III: Dracula's Curse",
+    releases: [{ platform: "nes" }],
+  },
+  {
+    game: "super-castlevania-iv",
+    igdbId: 1124,
+    igdbSlug: "super-castlevania-iv",
+    title: "Super Castlevania IV",
+    releases: [{ platform: "snes", dates: { NORTH_AMERICA: "1991-12-04" } }],
+  },
+  {
+    game: "kid-dracula--1",
+    igdbSlug: "kid-dracula--1",
+    title: "Kid Dracula",
+    firstReleaseDate: "1990-10-19",
+    releases: [{ platform: "nes", dates: { JAPAN: "1990-10-19" } }],
+  },
+
+  // import-metal-slug-pass.ts: the Neo Geo originals, the ACA NeoGeo Switch and NeoGeo Station releases, the families
+  // it created and the dates it fixed (IGDB ids from release-dates-2026-10-06.json). Metal Slug's Neo Geo date
+  // (1996-04-19) became IGDB's 1996-05-24 there. Metal Slug X's PS1 Release is the IGDB game #191478 R18a gave to Task 7
+  {
+    game: "metal-slug",
+    igdbId: 1404,
+    title: "Metal Slug",
+    releases: [{ platform: "switch", date: "2017-03-30" }, { platform: "psp", date: "2010-12-21" }, { platform: "ps3", date: "2010-12-21" }],
+  },
+  { game: "metal-slug-2", igdbId: 1407, title: "Metal Slug 2", releases: [{ platform: "neo-geo", date: "1998-02-23" }, { platform: "switch", date: "2017-07-06" }] },
+  { game: "metal-slug-3", igdbId: 1408, title: "Metal Slug 3", releases: [{ platform: "neo-geo", date: "2000-06-01" }, { platform: "switch", date: "2017-03-09" }] },
+  { game: "metal-slug-4", igdbId: 1409, title: "Metal Slug 4", releases: [{ platform: "neo-geo", date: "2002-03-27" }, { platform: "switch", date: "2018-08-09" }] },
+  { game: "metal-slug-5", igdbId: 1410, title: "Metal Slug 5", releases: [{ platform: "neo-geo", date: "2003-11-14" }, { platform: "switch", date: "2018-12-13" }] },
+  {
+    game: "metal-slug-x",
+    igdbId: 18840,
+    title: "Metal Slug X",
+    releases: [{ platform: "neo-geo", date: "1999-05-27" }, { platform: "switch", date: "2017-10-05" }],
+    note: "Neo Geo 1999-03-19 in the script; release-dates-2026-10-06.json set IGDB's 1999-05-27",
+  },
+  {
+    game: "metal-slug-xx",
+    igdbId: 21760,
+    title: "Metal Slug XX",
+    releases: [{ platform: "psp", date: "2010-03-23" }],
+    note: "2010-02-23 in the script; release-dates-2026-10-06.json set IGDB's 2010-03-23",
+  },
+  { game: "metal-slug-7", title: "Metal Slug 7", releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2008-11-18" } }] },
+
+  // import-cowabunga-collection.ts: families it created (IGDB ids from release-dates-2026-10-06.json), with the dates the
+  // old date check set. Teenage Mutant Ninja Turtles II: The Arcade Game was made from an IGDB name search with no id
+  // recorded and comes from the import; the Tournament Fighters NES and Genesis Releases are the merge's #48274 and
+  // #134080 with these dates. The collection is Task 7's
+  {
+    game: "teenage-mutant-ninja-turtles-nes",
+    igdbId: 322537,
+    title: "Teenage Mutant Ninja Turtles",
+    releases: [{ platform: "nes", date: "1989-06-01" }],
+    note: "made with IGDB's date of the day, 1989-12-31; release-dates-2026-10-06.json set IGDB's 1989-06-01",
+  },
+  {
+    game: "tmnt-iv-turtles-in-time",
+    igdbId: 14697,
+    title: "Teenage Mutant Ninja Turtles IV: Turtles in Time",
+    releases: [{ platform: "snes", date: "1992-08-15" }],
+    note: "made with IGDB's date of the day, 1992-07-24; release-dates-2026-10-06.json set IGDB's 1992-08-15",
+  },
+
+  // import-tmnt-shredders-revenge-editions.ts: the launch platforms it added and the native PS5 date. The Xbox Series
+  // Release was backward compatibility (releaseFixes); the Anniversary Edition and its DLC are in editions and dlcs
+  {
+    game: "teenage-mutant-ninja-turtles-shredders-revenge",
+    title: "Teenage Mutant Ninja Turtles: Shredder's Revenge",
+    releases: [...["ps4", "xbox-one", "steam"].map((platform) => ({ platform, date: "2022-06-16" })), { platform: "ps5", date: "2023-11-17" }],
+  },
+
+  // import-the-thing.ts: the 2002 game (IGDB id from release-dates-2026-10-06.json); its remaster is an Edition
+  {
+    game: "the-thing-2002",
+    igdbId: 6199,
+    title: "The Thing",
+    releases: [{ platform: "ps2", date: "2002-09-10" }, { platform: "xbox", date: "2002-09-03" }],
+    note: "2002-09-09 in the script; release-dates-2026-10-06.json set IGDB's",
+  },
+
+  // import-alone-in-the-dark-pass.ts: the 2008 game's dates and Releases (IGDB id from year-title-duplicates-2026-10-08.json),
+  // families it created (IGDB ids from release-dates-2026-10-06.json and igdb-ids-nextgen-2026-10-08.json). The 1992
+  // original (#1956), Alone in the Dark 2 and The New Nightmare came out as IGDB's dates in the release-dates files
+  {
+    game: "alone-in-the-dark-2008",
+    igdbId: 1958,
+    title: "Alone in the Dark",
+    releases: [
+      { platform: "xbox-360", dates: { NORTH_AMERICA: "2008-06-24" } },
+      ...["wii", "ps2", "pc"].map((platform) => ({ platform, date: "2008-06-24" })),
+    ],
+  },
+  { game: "alone-in-the-dark-3", igdbId: 1959, title: "Alone in the Dark 3", releases: [{ platform: "pc" }], note: "IGDB dates it 1996 (year only)" },
+  {
+    game: "alone-in-the-dark-illumination",
+    igdbId: 7716,
+    title: "Alone in the Dark: Illumination",
+    releases: [{ platform: "steam", date: "2015-06-12" }],
+    note: "2015-06-11 in the script; release-dates-2026-10-06.json set IGDB's 2015-06-12",
+  },
+  {
+    game: "alone-in-the-dark-2024",
+    igdbId: 213237,
+    igdbSlug: "alone-in-the-dark--1",
+    title: "Alone in the Dark",
+    releases: ["ps5", "xbox-series", "steam"].map((platform) => ({ platform, date: "2024-03-20" })),
+  },
+
+  // fix-batman-platforms.ts and fix-batman-pc-lastgen.ts: Releases they added with NA dates (IGDB ids from
+  // release-dates-2026-10-06.json). The Arkham Origins Steam (2013-10-25), Telltale Xbox 360 (2016-09-13) and Batman
+  // Forever Genesis (1995-09-07) dates became IGDB's there. The Brave and the Bold DS, the LEGO Batman gaps and Batman
+  // Forever Genesis are the merges' IGDB games with these dates (ambiguous-families-2026-10-06.csv). The Arkham Trilogy
+  // Switch and Return to Arkham PS4 and Xbox One Releases exist only in those collections (Task 7)
+  {
+    game: "batman-arkham-origins",
+    igdbId: 2003,
+    title: "Batman: Arkham Origins",
+    releases: ["ps3", "xbox-360", "wii-u"].map((platform) => ({ platform, dates: { NORTH_AMERICA: "2013-10-25" } })),
+  },
+  { game: "batman-arkham-asylum", title: "Batman: Arkham Asylum", releases: [{ platform: "steam", dates: { NORTH_AMERICA: "2009-09-15" } }] },
+  { game: "batman-arkham-city", title: "Batman: Arkham City", releases: [{ platform: "steam", dates: { NORTH_AMERICA: "2011-11-22" } }] },
+  { game: "batman-arkham-knight", title: "Batman: Arkham Knight", releases: [{ platform: "steam", dates: { NORTH_AMERICA: "2015-06-23" } }] },
+  {
+    game: "batman-the-telltale-series",
+    igdbId: 14746,
+    title: "Batman: The Telltale Series",
+    releases: [{ platform: "steam", dates: { NORTH_AMERICA: "2016-08-02" } }, { platform: "ps3", dates: { NORTH_AMERICA: "2016-09-13" } }],
+  },
+  { game: "batman-the-enemy-within", igdbId: 51525, title: "Batman: The Enemy Within", releases: [{ platform: "steam", dates: { NORTH_AMERICA: "2017-08-08" } }] },
+
+  // import-sifu-switch-editions.ts: the Switch Release carried the PlayStation launch date (IGDB id from
+  // release-dates-2026-10-06.json). Its Vengeance and Redemption Editions only add physical extras (SteelBook,
+  // artbook, figurine), so they're Product variants, as is fix-sifu-vengeance-dates.ts' PS5 date for the Vengeance Edition
+  { game: "sifu", igdbId: 144022, title: "Sifu", releases: [{ platform: "switch", date: "2022-11-08" }] },
+
+  // import-2025-2026-wave.ts: the families it created that an IGDB slug it names or an IGDB id (release-dates-2026-10-06.json)
+  // anchors, with IGDB's dates where the old date check replaced the script's. The others were IGDB name searches with no
+  // id recorded and come from the import: Star Fox (2026), Fire Emblem: Fortune's Weave, Splatoon Raiders, Nintendo Switch
+  // Sports Resort, Rhythm Heaven Groove, Tomodachi Life: Living the Dream, Dragon Quest I & II HD-2D Remake, Yakuza
+  // Kiwami 3, The Duskbloods and Ghost of Yōtei. Final Fantasy VII Remake's later Releases are its Intergrade Edition
+  { game: "final-fantasy-vii-remake", igdbSlug: "final-fantasy-vii-remake", title: "Final Fantasy VII Remake", releases: [{ platform: "ps4", date: "2020-04-10" }] },
+  {
+    game: "final-fantasy-vii-rebirth",
+    igdbSlug: "final-fantasy-vii-rebirth",
+    title: "Final Fantasy VII Rebirth",
+    releases: [
+      { platform: "ps5", date: "2024-02-29" },
+      { platform: "steam", date: "2025-01-23" },
+      { platform: "switch-2", date: "2026-06-03" },
+      { platform: "xbox-series", date: "2026-06-03" },
+    ],
+  },
+  {
+    game: "dragon-quest-vii-reimagined",
+    igdbId: 366884,
+    title: "Dragon Quest VII Reimagined",
+    releases: ["switch", "switch-2", "ps5", "xbox-series", "steam"].map((platform) => ({ platform, date: "2026-02-03" })),
+    note: "2026-02-05 in the script; release-dates-2026-10-06.json set IGDB's 2026-02-03",
+  },
+  {
+    game: "007-first-light",
+    igdbId: 141114,
+    title: "007 First Light",
+    releases: [...["ps5", "xbox-series", "steam"].map((platform) => ({ platform, date: "2026-05-27" })), { platform: "switch-2", date: "2027-03-01" }],
+    note: "2026-03-27 everywhere in the script; release-dates-2026-10-06.json set IGDB's (Switch 2: March 2027, month only)",
+  },
+  {
+    game: "death-stranding-2-on-the-beach",
+    igdbId: 228530,
+    title: "Death Stranding 2: On the Beach",
+    releases: [{ platform: "ps5", date: "2025-06-24" }],
+    note: "2025-06-26 in the script; release-dates-2026-10-06.json set IGDB's 2025-06-24",
+  },
+  {
+    game: "grand-theft-auto-vi",
+    igdbSlug: "grand-theft-auto-vi",
+    title: "Grand Theft Auto VI",
+    releases: [{ platform: "ps5", date: "2026-11-19" }, { platform: "xbox-series", date: "2026-11-19" }],
+  },
 ];
 
 export const relations: CuratedRelation[] = [
@@ -857,11 +1277,70 @@ export const relations: CuratedRelation[] = [
     of: { game: "mario-luigi-bowsers-inside-story", title: "Mario & Luigi: Bowser's Inside Story" },
     note: "import-mario-luigi-pass.ts: the 3DS remake",
   },
+  // Task 6c. The originals' IGDB ids from ambiguous-families-2026-10-06.csv and release-dates-2026-10-06.json. The Dead
+  // Space (2023) remake (import-horror-passes.ts) has no IGDB id or slug recorded, so only IGDB's remakes can link it
+  {
+    game: "resident-evil-1",
+    igdbId: 24869,
+    kind: "REMAKE_OF",
+    of: { game: "resident-evil", igdbId: 424 },
+    note: "import-resident-evil-pass.ts: the 2002 GameCube remake (its \"Remake\" version)",
+  },
+  {
+    game: "resident-evil-2-2019",
+    igdbId: 19686,
+    kind: "REMAKE_OF",
+    of: { game: "resident-evil-2-3", igdbId: 880 },
+    note: "import-resident-evil-pass.ts: the 2019 remake",
+  },
+  {
+    game: "resident-evil-3-2020",
+    igdbId: 115115,
+    kind: "REMAKE_OF",
+    of: { game: "resident-evil-3-nemesis", igdbId: 966 },
+    note: "import-resident-evil-pass.ts: the 2020 remake",
+  },
+  {
+    game: "resident-evil-4-2023",
+    igdbId: 132181,
+    kind: "REMAKE_OF",
+    of: { game: "resident-evil-4", igdbId: 974 },
+    note: "import-resident-evil-pass.ts: the 2023 remake",
+  },
+  {
+    game: "silent-hill-2-2024",
+    igdbId: 222341,
+    kind: "REMAKE_OF",
+    of: { game: "silent-hill-2", igdbId: 481 },
+    note: "import-horror-passes.ts: the 2024 remake",
+  },
+  {
+    game: "alone-in-the-dark-2024",
+    igdbId: 213237,
+    kind: "REMAKE_OF",
+    of: { game: "alone-in-the-dark-1992", igdbId: 1956 },
+    note: "import-alone-in-the-dark-pass.ts: the 2024 reboot of the 1992 original, which reclaimed the plain title",
+  },
+  {
+    game: "final-fantasy-vii-remake",
+    title: "Final Fantasy VII Remake",
+    kind: "REMAKE_OF",
+    of: { game: "final-fantasy-vii", igdbId: 427 },
+    note: "import-2025-2026-wave.ts: Final Fantasy VII Remake",
+  },
 ];
 
 export const dlcs: CuratedDlc[] = [
   // import-switch2-special-editions.ts: the Elden Ring Tarnished Edition's description says it includes this expansion
   { game: "elden-ring", title: "Elden Ring", name: "Shadow of the Erdtree", type: "EXPANSION" },
+  // import-tmnt-shredders-revenge-editions.ts (it dated the DLC 2023-08-31; a DLC has no date). The Anniversary Edition includes it
+  {
+    game: "teenage-mutant-ninja-turtles-shredders-revenge",
+    title: "Teenage Mutant Ninja Turtles: Shredder's Revenge",
+    name: "Dimension Shellshock",
+    type: "DLC",
+    description: "Adds Survival Mode, playable Usagi Yojimbo and Karai, and new color palettes.",
+  },
 ];
 
 export const editions: CuratedEdition[] = [
@@ -1099,17 +1578,18 @@ export const editions: CuratedEdition[] = [
     name: "Game of the Year Edition",
     releases: [{ platform: "ps3", date: "2011-10-11" }, { platform: "xbox-360", date: "2011-10-11" }],
   },
+  // The Steam Releases from fix-batman-pc-lastgen.ts, which linked the Steam games to this edition too (no date of their own)
   {
     game: "batman-arkham-asylum",
     title: "Batman: Arkham Asylum",
     name: "Game of the Year Edition",
-    releases: [{ platform: "ps3", date: "2010-05-11" }, { platform: "xbox-360", date: "2010-05-11" }],
+    releases: [{ platform: "ps3", date: "2010-05-11" }, { platform: "xbox-360", date: "2010-05-11" }, { platform: "steam" }],
   },
   {
     game: "batman-arkham-city",
     title: "Batman: Arkham City",
     name: "Game of the Year Edition",
-    releases: [{ platform: "ps3", date: "2012-05-29" }, { platform: "xbox-360", date: "2012-05-29" }],
+    releases: [{ platform: "ps3", date: "2012-05-29" }, { platform: "xbox-360", date: "2012-05-29" }, { platform: "steam" }],
   },
   {
     game: "the-elder-scrolls-v-skyrim",
@@ -1175,32 +1655,33 @@ export const editions: CuratedEdition[] = [
 
   // scripts/data/igdb-ids-cloud-versions-2026-10-08.json (the Switch Releases' IGDB ids) with covers from
   // fix-split-shared-edition-versions.ts (Cloud Version); the remakes' IGDB ids from
-  // scripts/data/igdb-ids-nextgen-2026-10-08.json. The Editions come from import-resident-evil-pass.ts.
+  // scripts/data/igdb-ids-nextgen-2026-10-08.json. The Editions come from import-resident-evil-pass.ts, which dated the
+  // RE2 and RE3 ones, and fix-resident-evil-dates-and-versions.ts, which dated the RE7 and Village ones.
   {
     game: "resident-evil-7-biohazard",
     name: "Cloud Version",
     cover: { igdbSlugs: ["resident-evil-7-biohazard-cloud"] },
-    releases: [{ platform: "switch", igdbId: 102075 }],
+    releases: [{ platform: "switch", igdbId: 102075, date: "2022-12-16" }],
   },
   {
     game: "resident-evil-village",
     name: "Cloud Version",
     cover: { igdbSlugs: ["resident-evil-village-cloud", "resident-evil-village-cloud-version"] },
-    releases: [{ platform: "switch", igdbId: 217560 }],
+    releases: [{ platform: "switch", igdbId: 217560, date: "2022-10-28" }],
   },
   {
     game: "resident-evil-2-2019",
     igdbId: 19686,
     name: "Cloud Version",
     cover: { igdbSlugs: ["resident-evil-2-cloud", "resident-evil-2-cloud-version"] },
-    releases: [{ platform: "switch", igdbId: 217561 }],
+    releases: [{ platform: "switch", igdbId: 217561, date: "2022-11-11" }],
   },
   {
     game: "resident-evil-3-2020",
     igdbId: 115115,
     name: "Cloud Version",
     cover: { igdbSlugs: ["resident-evil-3-cloud", "resident-evil-3-cloud-version"] },
-    releases: [{ platform: "switch", igdbId: 217562 }],
+    releases: [{ platform: "switch", igdbId: 217562, date: "2022-11-18" }],
   },
 
   // import-zelda-pass.ts (the Game Boy Color release and date), with the cover fix-version-covers.ts set. The family's
@@ -1246,21 +1727,157 @@ export const editions: CuratedEdition[] = [
     ],
   },
 
-  // Covers only, for Editions other scripts make (Task 6c folds these into its entries):
-  // fix-split-shared-edition-versions.ts (Gold Edition, Director's Cut, Inferno) and fix-version-covers.ts
-  // (Anniversary Edition). Game IGDB ids from scripts/data/igdb-ids-nextgen-2026-10-08.json and
-  // year-title-duplicates-2026-10-08.json.
-  { game: "resident-evil-7-biohazard", name: "Gold Edition", cover: { igdbSlugs: ["resident-evil-7-biohazard-gold-edition"] } },
-  { game: "resident-evil-village", name: "Gold Edition", cover: { igdbSlugs: ["resident-evil-village-gold-edition"] } },
-  { game: "resident-evil-5", name: "Gold Edition", cover: { igdbSlugs: ["resident-evil-5-gold-edition"] } },
-  { game: "resident-evil-4-2023", igdbId: 132181, name: "Gold Edition", cover: { igdbSlugs: ["resident-evil-4-gold-edition", "resident-evil-4-remake-gold-edition"] } },
-  { game: "resident-evil", name: "Director's Cut", cover: { igdbSlugs: ["resident-evil-directors-cut"] } },
-  { game: "alone-in-the-dark-2008", igdbId: 1958, name: "Inferno", cover: { igdbSlugs: ["alone-in-the-dark-inferno"] } },
+  // The remaining series scripts (Task 6c). The covers of the Gold Editions, Director's Cut and Inferno are
+  // fix-split-shared-edition-versions.ts', the Anniversary Edition's fix-version-covers.ts' (6a's cover-only entries,
+  // folded in here). Game IGDB ids from igdb-ids-nextgen-2026-10-08.json, family-dates-2026-10-06.json,
+  // year-title-duplicates-2026-10-08.json and ambiguous-families-2026-10-06.csv. An Edition whose Releases were the old
+  // platform rows' only version takes the Standard Release on that platform (moveFrom); one that sat beside Standard
+  // on the same row gets a Release of its own.
+
+  // import-resident-evil-pass.ts: the PlayStation Director's Cut, the Zero HD Remaster, the Gold Editions of RE5 and
+  // the RE4 remake. The HD Remaster of the 2002 remake is the IGDB game #8254 R18a gave to Task 7
+  {
+    game: "resident-evil",
+    igdbId: 424,
+    title: "Resident Evil",
+    name: "Director's Cut",
+    cover: { igdbSlugs: ["resident-evil-directors-cut"] },
+    releases: [{ platform: "ps1", date: "1997-09-30" }],
+  },
+  {
+    game: "resident-evil-zero",
+    title: "Resident Evil Zero",
+    name: "HD Remaster",
+    // What import-game-relations.ts names a folded remaster without a version title (R11)
+    aliases: ["Remastered"],
+    releases: [
+      ...["ps3", "xbox-360", "ps4", "xbox-one"].map((platform) => ({ platform, moveFrom: "Standard", date: "2016-01-19" })),
+      { platform: "switch", moveFrom: "Standard", date: "2019-05-21" },
+    ],
+  },
+  {
+    game: "resident-evil-5",
+    title: "Resident Evil 5",
+    name: "Gold Edition",
+    cover: { igdbSlugs: ["resident-evil-5-gold-edition"] },
+    releases: [{ platform: "ps3", date: "2010-03-09" }, { platform: "xbox-360", date: "2010-03-09" }],
+  },
+  // The Switch 2 Release from import-re-remakes-switch2.ts, which names its cover
+  {
+    game: "resident-evil-4-2023",
+    igdbId: 132181,
+    title: "Resident Evil 4",
+    name: "Gold Edition",
+    cover: { igdbSlugs: ["resident-evil-4-gold-edition", "resident-evil-4-remake-gold-edition"] },
+    releases: [
+      ...["ps4", "ps5", "xbox-series"].map((platform) => ({ platform, date: "2024-02-09" })),
+      {
+        platform: "switch-2",
+        igdbId: 132181,
+        moveFrom: "Standard",
+        date: "2026-10-16",
+        cover: { url: "https://images.igdb.com/igdb/image/upload/t_cover_big/cocveq.jpg" },
+      },
+    ],
+  },
+  // import-re-remakes-switch2.ts: RE2 on Switch 2 is the Deluxe Edition only
+  {
+    game: "resident-evil-2-2019",
+    igdbId: 19686,
+    title: "Resident Evil 2",
+    name: "Deluxe Edition",
+    releases: [
+      {
+        platform: "switch-2",
+        igdbId: 19686,
+        moveFrom: "Standard",
+        date: "2026-10-16",
+        cover: { url: "https://images.igdb.com/igdb/image/upload/t_cover_big/cocvic.jpg" },
+      },
+    ],
+  },
+  // fix-resident-evil-dates-and-versions.ts: on Switch 2 RE7 and Village are the Gold Edition (the script relinked
+  // Village's from Standard and says that one includes Winters' Expansion and the Trauma Pack); fix-re-gold-covers.ts
+  // gave them the Gold Edition art (the same IGDB slugs)
+  {
+    game: "resident-evil-7-biohazard",
+    igdbId: 19562,
+    title: "Resident Evil 7: Biohazard",
+    name: "Gold Edition",
+    cover: { igdbSlugs: ["resident-evil-7-biohazard-gold-edition"] },
+    releases: [{ platform: "switch-2", moveFrom: "Standard", date: "2026-02-27" }],
+  },
+  {
+    game: "resident-evil-village",
+    igdbId: 55163,
+    title: "Resident Evil Village",
+    name: "Gold Edition",
+    cover: { igdbSlugs: ["resident-evil-village-gold-edition"] },
+    releases: [{ platform: "switch-2", moveFrom: "Standard", date: "2026-02-27" }],
+    includedDlcs: ["Winters' Expansion", "Trauma Pack"],
+  },
+
+  // import-alone-in-the-dark-pass.ts: the enhanced PS3 release, the PS3 row's only version
+  {
+    game: "alone-in-the-dark-2008",
+    igdbId: 1958,
+    title: "Alone in the Dark",
+    name: "Inferno",
+    description: "Enhanced PS3 release of Alone in the Dark (2008) with reworked controls and driving sequences.",
+    cover: { igdbSlugs: ["alone-in-the-dark-inferno"] },
+    releases: [{ platform: "ps3", moveFrom: "Standard", date: "2008-11-18" }],
+  },
+
+  // import-tmnt-shredders-revenge-editions.ts: the one content edition (the DLC on the cartridge or disc). Its
+  // Signature, Classic, Radical and Anniversary Classic Editions only add physical extras: Product variants
   {
     game: "teenage-mutant-ninja-turtles-shredders-revenge",
     title: "Teenage Mutant Ninja Turtles: Shredder's Revenge",
     name: "Anniversary Edition",
+    description: "Merge Games physical (2023-11-17) with the Dimension Shellshock DLC included on cartridge/disc.",
     cover: { igdbSlugs: ["teenage-mutant-ninja-turtles-shredders-revenge-anniversary-edition", "tmnt-shredders-revenge-anniversary-edition"] },
+    releases: ["switch", "ps4", "ps5"].map((platform) => ({ platform, date: "2023-11-17" })),
+    includedDlcs: ["Dimension Shellshock"],
+  },
+
+  // import-the-thing.ts: the 2024 remaster, which the script gave its own family for its distinct title
+  {
+    game: "the-thing-2002",
+    igdbId: 6199,
+    title: "The Thing",
+    name: "Remastered",
+    releases: ["ps4", "ps5", "xbox-one", "xbox-series", "switch", "steam"].map((platform) => ({ platform, moveFrom: "Standard", date: "2024-12-05" })),
+    note: "was its own family, The Thing: Remastered",
+  },
+
+  // fix-batman-platforms.ts: the Wii U Armored Edition (NA), its own version with its art
+  {
+    game: "batman-arkham-city",
+    title: "Batman: Arkham City",
+    name: "Armored Edition",
+    cover: { igdbSlugs: ["batman-arkham-city-armored-edition"] },
+    releases: [{ platform: "wii-u", moveFrom: "Standard", dates: { NORTH_AMERICA: "2012-11-18" } }],
+  },
+  // fix-batman-pc-lastgen.ts: the digital-only port of the Vita and 3DS game, NA
+  {
+    game: "batman-arkham-origins-blackgate",
+    title: "Batman: Arkham Origins Blackgate",
+    name: "Deluxe Edition",
+    cover: { igdbSlugs: ["batman-arkham-origins-blackgate-deluxe-edition", "batman-arkham-origins-blackgate-the-deluxe-edition"] },
+    releases: ["ps3", "xbox-360", "wii-u", "steam"].map((platform) => ({ platform, moveFrom: "Standard", dates: { NORTH_AMERICA: "2014-04-01" } })),
+  },
+
+  // import-2025-2026-wave.ts: Final Fantasy VII Remake's later Releases, which had only this version
+  {
+    game: "final-fantasy-vii-remake",
+    title: "Final Fantasy VII Remake",
+    name: "Intergrade",
+    releases: [
+      { platform: "ps5", moveFrom: "Standard", date: "2021-06-10" },
+      { platform: "steam", moveFrom: "Standard", date: "2021-12-16" },
+      { platform: "switch-2", moveFrom: "Standard", date: "2026-01-22" },
+      { platform: "xbox-series", moveFrom: "Standard", date: "2026-01-22" },
+    ],
   },
 ];
 
@@ -1455,6 +2072,22 @@ export const releaseFixes: ReleaseFix[] = [
   // fix-final-fantasy-series.ts
   { kind: "remove", game: "final-fantasy-xiii-2", title: "Final Fantasy XIII-2", platform: "xbox-one", note: "backward compatibility only; the game is on Xbox 360 and PS3 (games)" },
   { kind: "remove", game: "final-fantasy-xv", title: "Final Fantasy XV", platform: "switch", note: "never shipped on Switch" },
+
+  // Task 6c. import-castlevania-pass.ts and import-horror-passes.ts deleted these families; the platform is the one each
+  // was announced for (Silent Hills on PS4, Silent Hill DS by its name, Resurrection on Dreamcast)
+  { kind: "remove", game: "castlevania-resurrection", title: "Castlevania: Resurrection", platform: "dreamcast", note: "cancelled" },
+  { kind: "remove", game: "silent-hills", title: "Silent Hills", platform: "ps4", note: "cancelled in 2015" },
+  { kind: "remove", game: "silent-hill-ds", title: "Silent Hill DS", platform: "nds", note: "never existed" },
+  // import-horror-passes.ts moved this seeded row to Xbox 360 (games adds that and the PS3 Release)
+  { kind: "remove", game: "dead-space-3", title: "Dead Space 3", platform: "xbox-one", note: "never shipped on Xbox One" },
+  // import-tmnt-shredders-revenge-editions.ts
+  {
+    kind: "remove",
+    game: "teenage-mutant-ninja-turtles-shredders-revenge",
+    title: "Teenage Mutant Ninja Turtles: Shredder's Revenge",
+    platform: "xbox-series",
+    note: "backward compatibility only, no native release",
+  },
 ];
 
 export const switch2Editions: Switch2Edition[] = [
