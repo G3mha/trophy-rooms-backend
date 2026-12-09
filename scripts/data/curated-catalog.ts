@@ -2827,13 +2827,15 @@ export const compilations: CuratedCompilation[] = [
 
   // import-mario-galaxy-collection.ts and import-mario-3d-world-bowsers-fury.ts: Switch carriers with the compilation's
   // box art (Bowser's Fury had its own Switch family)
+  // 11c: its members are the 2025 remasters (IGDB #366899 and #366900, fetched 2026-12-09, in bundle #366878), each its
+  // Game's Remastered Edition. Galaxy's Standard Switch Release is the Super Mario 3D All-Stars port (#229246, bundle #138225)
   {
     name: "Super Mario Galaxy + Super Mario Galaxy 2",
     igdbSlugs: ["super-mario-galaxy-plus-super-mario-galaxy-2"],
     date: "2025-10-02",
     members: [
-      { game: "super-mario-galaxy", igdbId: 1077, only: ["switch"] },
-      { game: "super-mario-galaxy-2", igdbId: 1078, pieces: [366900], only: ["switch"] },
+      { game: "super-mario-galaxy", igdbId: 1077, edition: "Remastered", only: ["switch"] },
+      { game: "super-mario-galaxy-2", igdbId: 1078, edition: "Remastered", pieces: [366900], only: ["switch"] },
     ],
     products: [physical("switch")],
     note: "neither game is sold alone on Switch",
