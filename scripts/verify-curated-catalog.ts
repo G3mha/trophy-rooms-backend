@@ -928,6 +928,30 @@ check(
   [[{ "edition kart / Deluxe": "created" }, { "edition kart / Deluxe": "updated" }, { "edition kart / Deluxe": "unchanged" }], [9950, 9951]]
 );
 
+// RetroRealms Double Feature: a compilation of one game and two of its add-ons, made once whether the DLC exist or not
+const arcade = await game("arcade", "Arcade", 9960);
+await release(arcade.editions[0]!.id, "switch", 9960);
+await prisma.dLC.create({ data: { gameId: arcade.id, name: "Night", slug: "night", type: DLCType.DLC } });
+const double: Catalog = {
+  ...empty,
+  compilations: [
+    {
+      name: "Double Feature",
+      date: "2024-10-18",
+      members: [{ game: "arcade", dlcs: ["Arcade: Night", "Day"] }],
+      products: [{ platform: "switch", format: "CARTRIDGE" }],
+      note: "",
+    },
+  ],
+};
+const doubleRuns = [await applyCuratedCatalog(prisma, double, { apply: true }), await applyCuratedCatalog(prisma, double, { apply: true })];
+const doubleProduct = await prisma.product.findFirst({ where: { name: "Double Feature" }, include: { includedDlcs: { orderBy: { name: "asc" } }, releases: true } });
+check(
+  "a compilation member's DLC are included in its Product, made when missing, once",
+  [doubleRuns.map(statuses), doubleProduct?.releases.length, doubleProduct?.includedDlcs.map((dlc) => dlc.name), await prisma.dLC.count({ where: { gameId: arcade.id } })],
+  [[{ "compilation Double Feature": "created" }, { "compilation Double Feature": "unchanged" }], 1, ["Day", "Night"], 2]
+);
+
 console.log("real data against an empty catalog");
 await resetDatabase();
 await seedPlatforms(prisma, true);

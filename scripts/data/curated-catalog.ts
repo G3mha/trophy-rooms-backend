@@ -161,6 +161,8 @@ export interface CompilationMember extends GameRef {
   // Platforms where the member's Release exists only inside this compilation (the old scripts' carriers): it takes
   // the compilation's cover and each Product's date even when it exists
   only?: string[];
+  // The member's DLC each Product includes (DLC names as editions take them), made when missing
+  dlcs?: string[];
 }
 
 /** One Product of a compilation, per platform and region (R26: DISC or CARTRIDGE by platform, Steam and eShop DIGITAL). */
@@ -180,7 +182,7 @@ export interface CompilationProduct {
 /**
  * A compilation: a Product per platform and region (no creator and no image, R23) holding its members' Releases.
  * Products are matched by name, platform, region, format and variant; their Releases change only by linking missing
- * ones and unlinking ones the entry no longer names.
+ * ones and unlinking ones the entry no longer names, and their members' DLC only by linking missing ones.
  */
 export interface CuratedCompilation {
   // As printed

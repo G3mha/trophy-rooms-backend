@@ -650,6 +650,10 @@ async function applyCompilation(ctx: Context, entry: CuratedCompilation, out: Ou
     else out.problem(`no such game: ${member.game}`);
   }
   if (out.failed) return;
+  const dlcIds: string[] = [];
+  for (const [index, member] of entry.members.entries()) {
+    for (const name of member.dlcs ?? []) dlcIds.push((await ensureDlc(tx, games[index]!, name, DLCType.DLC, out)).id);
+  }
 
   let built = true;
   for (const product of entry.products) {
@@ -683,10 +687,16 @@ async function applyCompilation(ctx: Context, entry: CuratedCompilation, out: Ou
 
     const what = `${platform} ${region} Product`;
     const key = { name: entry.name, platformId, region, format: product.format, variant: product.variant ?? null, createdByUserId: null };
-    const existing = await tx.product.findFirst({ where: key, include: { releases: { select: { id: true } } } });
+    const existing = await tx.product.findFirst({ where: key, include: { releases: { select: { id: true } }, includedDlcs: { select: { id: true } } } });
     if (!existing) {
       await tx.product.create({
-        data: { ...key, storefront: product.storefront ?? null, releaseDate: date ? utc(date) : null, releases: { connect: [...releaseIds].map((id) => ({ id })) } },
+        data: {
+          ...key,
+          storefront: product.storefront ?? null,
+          releaseDate: date ? utc(date) : null,
+          releases: { connect: [...releaseIds].map((id) => ({ id })) },
+          includedDlcs: { connect: dlcIds.map((id) => ({ id })) },
+        },
       });
       out.create(`${what} created`);
       continue;
@@ -706,6 +716,8 @@ async function applyCompilation(ctx: Context, entry: CuratedCompilation, out: Ou
     if (played.size > 0) out.problem(`${what}: ${played.size} Release${played.size > 1 ? "s" : ""} it no longer names has runs from its copies; not unlinked`);
     const unlink = stale.filter((id) => !played.has(id));
     if (link.length || unlink.length) data.releases = { connect: link.map((id) => ({ id })), disconnect: unlink.map((id) => ({ id })) };
+    const missingDlcs = dlcIds.filter((id) => !existing.includedDlcs.some((dlc) => dlc.id === id));
+    if (missingDlcs.length) data.includedDlcs = { connect: missingDlcs.map((id) => ({ id })) };
     if (Object.keys(data).length === 0) continue;
     await tx.product.update({ where: { id: existing.id }, data });
     out.update(`${what}: ${[...Object.keys(data).filter((field) => field !== "releases"), ...(link.length ? [`${link.length} linked`] : []), ...(unlink.length ? [`${unlink.length} unlinked`] : [])].join(", ")}`);
