@@ -1,3 +1,6 @@
 // Import all queries to register them with the builder
 import "./user.js";
 import "./users.js";
+import "./games.js";
+import "./releases.js";
+import "./platforms.js";

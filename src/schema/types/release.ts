@@ -1,0 +1,51 @@
+import { Region } from "@prisma/client";
+import { builder } from "../builder.js";
+import { visibleSetWhere } from "../../lib/achievement-visibility.js";
+import { gatingSetsWhere, trophySetsFirstOrderBy } from "../../lib/trophies.js";
+
+export const RegionEnum = builder.enumType(Region, { name: "Region" });
+
+builder.prismaObject("ReleaseDate", {
+  fields: (t) => ({
+    region: t.expose("region", { type: RegionEnum }),
+    date: t.expose("date", { type: "DateTime" }),
+  }),
+});
+
+builder.prismaObject("Release", {
+  // The cover and description fall back to the game's
+  select: {
+    id: true,
+    coverUrl: true,
+    description: true,
+    edition: { select: { game: { select: { coverUrl: true, description: true } } } },
+  },
+  fields: (t) => ({
+    id: t.exposeID("id"),
+    edition: t.relation("edition"),
+    platform: t.relation("platform"),
+    cover: t.string({
+      nullable: true,
+      resolve: (release) => release.coverUrl ?? release.edition.game.coverUrl,
+    }),
+    description: t.string({
+      nullable: true,
+      resolve: (release) => release.description ?? release.edition.game.description,
+    }),
+    releaseDates: t.relation("releaseDates", { query: { orderBy: { date: "asc" } } }),
+    // Every list the viewer can see, including ones that don't gate the trophy
+    achievementSets: t.relation("achievementSets", {
+      query: (_args, ctx) => ({ where: visibleSetWhere(ctx.user), orderBy: trophySetsFirstOrderBy }),
+    }),
+    // The lists the release's trophy asks for
+    gatingAchievementSets: t.prismaField({
+      type: ["AchievementSet"],
+      resolve: (query, release, _args, ctx) =>
+        ctx.prisma.achievementSet.findMany({
+          ...query,
+          where: gatingSetsWhere(release.id),
+          orderBy: trophySetsFirstOrderBy,
+        }),
+    }),
+  }),
+});

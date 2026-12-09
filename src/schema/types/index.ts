@@ -1,3 +1,10 @@
 // Import all types to register them with the builder
 export * from "./user.js";
 export * from "./profile.js";
+export * from "./platform.js";
+export * from "./dlc.js";
+export * from "./achievement.js";
+export * from "./achievement-set.js";
+export * from "./edition.js";
+export * from "./release.js";
+export * from "./game.js";
