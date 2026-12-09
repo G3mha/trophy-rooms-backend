@@ -52,6 +52,8 @@ export interface CuratedRelease {
 export interface CuratedGame extends GameRef {
   // IGDB's id, summary and cover for a Game created here
   igdbSlug?: string;
+  // On a Game that exists, take `title` (and its search title) and `game` as the slug when no other Game has it (R36)
+  retitle?: boolean;
   description?: string;
   cover?: Cover;
   firstReleaseDate?: string;

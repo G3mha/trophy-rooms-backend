@@ -19,6 +19,7 @@ import { dirname, join } from "node:path";
 import { DLCType, GameRelationKind, Region, RunStatus } from "@prisma/client";
 import { check, finish, prisma, resetDatabase } from "./lib/verify.js";
 import { fakeClock } from "./lib/igdb-fake.js";
+import { normalizeForSearch } from "../src/lib/normalize-search.js";
 
 const { setIgdbClock, setIgdbTransport } = await import("../src/lib/igdb.js");
 const { seedPlatforms } = await import("./seed-platforms.js");
@@ -849,6 +850,42 @@ check(
   "a remove entry scoped to Editions deletes only their Releases on the platform",
   [scoped.entries, await releasesOf("dawn")],
   [[{ label: "remove dawn / ps5", status: "removed", detail: "1 Release" }], ["Remastered | ps5 |  | ", "Standard (default) | ps4 |  | "]]
+);
+
+// R36: a games entry with retitle gives its Game the entry's title and search title, and the entry's key as its slug
+// when no other Game has it; an entry without it changes neither
+await resetDatabase();
+await seedPlatforms(prisma, true);
+await game("final-fantasy-iii-7", "Final Fantasy III", 9920);
+await game("quiet", "Quiet", 9921);
+await game("taken", "Taken", 9922);
+await game("other-slug", "Other", 9923);
+const retitled = await applyCuratedCatalog(
+  prisma,
+  {
+    ...empty,
+    games: [
+      { game: "final-fantasy-vi", igdbId: 9920, title: "Final Fantasy VI", retitle: true },
+      { game: "quiet-ii", igdbId: 9921, title: "Quiet II" },
+      { game: "taken", igdbId: 9923, title: "Other Two", retitle: true },
+    ],
+  },
+  { apply: true }
+);
+check(
+  "retitle renames the Game, its search title, and its slug unless another Game has it; no retitle, no rename",
+  [
+    statuses(retitled),
+    (await prisma.game.findMany({ where: { igdbId: { in: [9920, 9921, 9923] } }, orderBy: { igdbId: "asc" } })).map((row) => [row.slug, row.title, row.searchTitle]),
+  ],
+  [
+    { "game final-fantasy-vi": "updated", "game quiet-ii": "unchanged", "game taken": "updated" },
+    [
+      ["final-fantasy-vi", "Final Fantasy VI", normalizeForSearch("Final Fantasy VI")],
+      ["quiet", "Quiet", null],
+      ["other-slug", "Other Two", normalizeForSearch("Other Two")],
+    ],
+  ]
 );
 
 console.log("real data against an empty catalog");

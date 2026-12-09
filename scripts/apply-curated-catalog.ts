@@ -504,6 +504,9 @@ async function applyGame(ctx: Context, entry: CuratedGame, out: Outcome) {
     if (entry.firstReleaseDate && (game.firstReleaseDate && day(game.firstReleaseDate)) !== entry.firstReleaseDate) data.firstReleaseDate = utc(entry.firstReleaseDate);
     if (entry.description !== undefined && game.description !== entry.description) data.description = entry.description;
     if (cover && game.coverUrl !== cover) data.coverUrl = cover;
+    // R36: IGDB's name for the Game isn't the one it's known by (Final Fantasy VI, which IGDB calls Final Fantasy III)
+    if (entry.retitle && entry.title && game.title !== entry.title) Object.assign(data, { title: entry.title, searchTitle: normalizeForSearch(entry.title) });
+    if (entry.retitle && game.slug !== entry.game && !(await tx.game.findUnique({ where: { slug: entry.game } }))) data.slug = entry.game;
     if (Object.keys(data).length > 0) {
       game = await tx.game.update({ where: { id: game.id }, data });
       out.update(`set ${Object.keys(data).join(", ")}`);
