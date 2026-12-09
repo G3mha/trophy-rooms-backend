@@ -32,7 +32,17 @@ const day = (date: Date) => date.toISOString().slice(0, 10);
 
 // IGDB games by slug, as apply-curated-catalog.ts asks for them
 const IGDB_GAMES = [
-  { id: 9300, slug: "star-drift", summary: "Drift between stars.", cover: { image_id: "costar" } },
+  {
+    id: 9300,
+    slug: "star-drift",
+    summary: "Drift between stars.",
+    cover: { image_id: "costar" },
+    involved_companies: [
+      { company: { id: 1, name: "Drift Works" }, developer: true },
+      { company: { id: 2, name: "Star Pub" }, publisher: true },
+    ],
+    genres: [{ name: "Racing" }, { name: "Arcade" }],
+  },
   { id: 9301, slug: "hero-quest-complete", cover: { image_id: "cocomplete" } },
   // Compilations' own IGDB entries
   { id: 9910, slug: "trio-collection", cover: { image_id: "cotrio" } },
@@ -47,7 +57,8 @@ setIgdbTransport({
   post: async (endpoint, body) => {
     igdbCalls.push(endpoint);
     const slugs = new Set([...(/where slug = \(([^)]*)\)/.exec(body)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((match) => match[1]));
-    const rows = endpoint === "games" ? IGDB_GAMES.filter((game) => slugs.has(game.slug)) : [];
+    const ids = new Set((/where id = \(([^)]*)\)/.exec(body)?.[1] ?? "").split(",").filter(Boolean).map(Number));
+    const rows = endpoint === "games" ? IGDB_GAMES.filter((game) => slugs.has(game.slug) || ids.has(game.id)) : [];
     return { status: 200, text: JSON.stringify(rows) };
   },
 });
@@ -718,6 +729,13 @@ check(
 );
 
 console.log("task 11a");
+const drift = await prisma.game.findUniqueOrThrow({ where: { slug: "star-drift" } });
+check(
+  "a Game created from an IGDB entry gets its developer, publisher and genre the way the platform import fills them",
+  [drift.developer, drift.publisher, drift.genre],
+  ["Drift Works", "Star Pub", "Racing, Arcade"]
+);
+
 const empty = { compilations: [], games: [], relations: [], dlcs: [], editions: [], releaseFixes: [], merges: [], switch2Editions: [] };
 await resetDatabase();
 await seedPlatforms(prisma, true);

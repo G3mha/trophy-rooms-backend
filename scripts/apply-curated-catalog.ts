@@ -42,10 +42,10 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DLCType, GameRelationKind, GameType, PrismaClient, ProductFormat, Region, type Prisma } from "@prisma/client";
-import { getCoverUrl, igdb } from "../src/lib/igdb.js";
+import { fetchGamesByIds, getCoverUrl, igdb, type IgdbCandidateGame } from "../src/lib/igdb.js";
 import { normalizeForSearch } from "../src/lib/normalize-search.js";
 import { settleReleaseTrophies } from "../src/lib/trophies.js";
-import { editionName, gameSlug, slugify } from "./lib/catalog-import.js";
+import { editionName, gameCredits, gameSlug, slugify } from "./lib/catalog-import.js";
 import { dlcName, findOrCreateDlc } from "./lib/dlc.js";
 import { readReviewSheet } from "./lib/review-sheet.js";
 import { foldBlocker, foldInto, gamesWithData } from "./import-game-relations.js";
@@ -75,6 +75,8 @@ interface Context {
   tx: Tx;
   platformIds: Map<string, string>;
   igdbGames: Map<string, IgdbGame>;
+  // Developer, publisher and genre by IGDB id, for the Games the entries may create
+  credits: Map<number, ReturnType<typeof gameCredits>>;
 }
 
 // Storefronts, not platforms (seed-platforms.ts)
@@ -83,6 +85,7 @@ const platformSlug = (slug: string) => STOREFRONTS[slug] ?? slug;
 const STANDARD = "standard";
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const IGDB_SLUG = /^[a-z0-9-]+$/;
+const CREDIT_FIELDS = "involved_companies.company.name, involved_companies.developer, involved_companies.publisher, genres.name";
 const day = (date: Date) => date.toISOString().slice(0, 10);
 const utc = (date: string) => new Date(`${date}T00:00:00.000Z`);
 const ROLLBACK = new Error("dry run");
@@ -478,6 +481,7 @@ async function applyGame(ctx: Context, entry: CuratedGame, out: Outcome) {
         description: entry.description ?? fromIgdb?.summary ?? null,
         coverUrl: cover ?? fromIgdb?.cover ?? null,
         firstReleaseDate: first ? utc(first) : null,
+        ...(igdbId !== undefined ? ctx.credits.get(igdbId) : undefined),
         type: GameType.BASE_GAME,
         editions: { create: { name: "Standard", slug: STANDARD, isDefault: true } },
       },
@@ -705,10 +709,16 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
     ...catalog.compilations.flatMap((entry) => entry.igdbSlugs ?? []),
   ]);
   const igdbGames = slugs.size > 0 ? await fetchIgdbGames([...slugs].sort()) : new Map<string, IgdbGame>();
+  // Credits as the platform import fills them, fetched up front so the transaction waits on no network call
+  const creditIds = [
+    ...catalog.games.map((entry) => entry.igdbId ?? (entry.igdbSlug ? igdbGames.get(entry.igdbSlug)?.id : undefined)),
+    ...catalog.releaseFixes.map((fix) => (fix.kind === "move" ? fix.igdbId : undefined)),
+  ].filter((id): id is number => id !== undefined);
+  const credits = new Map((await fetchGamesByIds<IgdbCandidateGame>([...new Set(creditIds)], CREDIT_FIELDS)).map((row) => [row.id, gameCredits(row)]));
 
   const entries: EntryResult[] = [];
   const run = async (tx: Tx) => {
-    const ctx: Context = { tx, platformIds: new Map(platforms.map((row) => [row.slug, row.id])), igdbGames };
+    const ctx: Context = { tx, platformIds: new Map(platforms.map((row) => [row.slug, row.id])), igdbGames, credits };
     const record = async (label: string, work: (out: Outcome) => Promise<EntryResult | void>) => {
       const out = new Outcome();
       const result = (await work(out)) ?? out.result(label);
