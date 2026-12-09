@@ -127,7 +127,7 @@ const tables = async () => ({
 });
 const reviewRows = () => readFileSync(join(recoveryDir, "review.csv"), "utf8").trim().split("\n").slice(1);
 const reasonFor = (title: string) => reviewRows().filter((row) => row.includes(title));
-const expected = { users: 1, products: 4, copies: 5, runs: 7, ticks: 4, trophies: 1, buylistItems: 2 };
+const expected = { users: 1, products: 5, copies: 6, runs: 7, ticks: 4, trophies: 1, buylistItems: 2 };
 
 console.log("\nDry run");
 const dry = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir });
@@ -193,6 +193,18 @@ check("no Release is made for them", await prisma.release.count(), 12);
 console.log("\nBundles");
 const trioRun = await prisma.run.findFirstOrThrow({ where: { releaseId: trio.releases.get("switch")! }, include: { copy: true } });
 check("a bundle item is a Copy of its compilation Product, which the member's Run plays", trioRun.copy?.productId, trioSwitch.id);
+const rockRun = await prisma.run.findFirstOrThrow({ where: { releaseId: boulder.releases.get("gba")! }, include: { copy: { include: { product: { include: { releases: true } } } } } });
+const rock = rockRun.copy?.product;
+check("a bundle with no compilation Product is the owner's Product holding its members' Releases", [rock?.name, rock?.platformId, rock?.region, rock?.format, rock?.variant, rock?.createdByUserId, rock?.releases.map((r) => r.id).sort()], [
+  "Rock Pack",
+  await platformId("gba"),
+  Region.EUROPE,
+  ProductFormat.CARTRIDGE,
+  null,
+  owner.id,
+  [boulder.releases.get("gba")!, kart.releases.get("gba")!].sort(),
+]);
+check("a bundle with an unmatched member goes to the review file, with no Product", [reasonFor("Half Pack").some((row) => row.includes("member Ghost Title")), await prisma.product.count({ where: { name: "Half Pack" } })], [true, 0]);
 const buylist = await prisma.buylistItem.findMany({ orderBy: { addedAt: "asc" } });
 check("buylist items land on the Release (steam is pc) and the compilation Product, priority kept", buylist.map((item) => [item.releaseId, item.productId, item.priority, item.addedAt.toISOString()]), [
   [star.releases.get("pc")!, null, BuylistPriority.HIGH, "2026-01-15T10:00:00.000Z"],

@@ -19,7 +19,9 @@
  *   its Release), also when the Game has a Switch 2 Release: then it's listed
  *   as maybe the Switch 2 Edition via upgrade pack.
  * - A bundle is the curated compilation Product of that name on the platform
- *   (no creator): the copy's region, else WORLDWIDE.
+ *   (no creator): the copy's region, else WORLDWIDE. Without one, the owner's
+ *   Product of that name, platform and region holding its members' Releases
+ *   on the platform, when every member matches.
  * Anything unmatched or ambiguous, and every Switch copy played on Switch 2,
  * goes to <recovery>/review.csv with the reason. No catalog row is made but
  * the owner's Products.
@@ -78,7 +80,7 @@ interface CollectionItem {
   hasExtras: boolean;
   isSealed: boolean;
   notes?: string | null;
-  bundle?: { name: string } | null;
+  bundle?: { name: string; gameFamilies?: { title: string; coverUrl: string | null }[] } | null;
   createdAt: string;
 }
 interface BuylistEntry {
@@ -167,6 +169,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
   };
   library.forEach((entry) => seen(entry.gameCoverUrl, entry.gameTitle));
   collection.forEach((item) => seen(item.game?.coverUrl, item.game?.title));
+  collection.forEach((item) => item.bundle?.gameFamilies?.forEach((member) => seen(member.coverUrl, member.title)));
   buylist.forEach((item) => seen(item.itemType === "BUNDLE" ? null : item.displayCoverUrl, item.displayTitle));
 
   const coverIdsPath = join(options.recoveryDir, "cover-ids.json");
@@ -246,12 +249,35 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
         review.push({ ...row, reason: `unknown region ${item.region}` });
         continue;
       }
+      const format = item.isDigital ? ProductFormat.DIGITAL : CARTRIDGE_PLATFORMS.has(platformSlug(item.platform.slug)) ? ProductFormat.CARTRIDGE : ProductFormat.DISC;
       let product: { id: string; releases: { id: string }[] } | undefined;
       if (item.bundle) {
         product = await compilationProduct(item.bundle.name, item.platform.slug, region);
         if (!product) {
-          review.push({ ...row, reason: "no compilation Product of that name on the platform" });
-          continue;
+          // No curated compilation (the Castlevania Double Pack): the owner's Product, holding every member's Release
+          const platformId = platformIds.get(platformSlug(item.platform.slug));
+          const members = item.bundle.gameFamilies ?? [];
+          let problem = !platformId ? `unknown platform ${item.platform.slug}` : members.length === 0 ? "no compilation Product, and no members cached" : undefined;
+          const releaseIds: string[] = [];
+          for (const member of problem ? [] : members) {
+            const game = await findGame(member.coverUrl);
+            const found = typeof game === "string" ? game : findRelease(game, null, item.platform.slug);
+            if (typeof found === "string") {
+              problem = `no compilation Product, and member ${member.title}: ${found}`;
+              break;
+            }
+            releaseIds.push(found.release.id);
+          }
+          if (problem || !platformId) {
+            review.push({ ...row, reason: problem ?? "" });
+            continue;
+          }
+          const key = { createdByUserId: userId, name: item.bundle.name, platformId, region, format, variant: null };
+          product = (await tx.product.findFirst({ where: key, include: { releases: { select: { id: true } } } })) ?? undefined;
+          if (!product) {
+            product = await tx.product.create({ data: { ...key, releases: { connect: releaseIds.map((id) => ({ id })) } }, include: { releases: { select: { id: true } } } });
+            counts.products++;
+          }
         }
       } else {
         const game = await findGame(item.game?.coverUrl);
@@ -265,7 +291,6 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
           continue;
         }
         if (found.renamed) review.push({ ...row, reason: `no Edition by that name; on the Game's only Edition, ${found.edition.name}` });
-        const format = item.isDigital ? ProductFormat.DIGITAL : CARTRIDGE_PLATFORMS.has(platformSlug(item.platform.slug)) ? ProductFormat.CARTRIDGE : ProductFormat.DISC;
         const key = { createdByUserId: userId, platformId: found.release.platformId, region, format, variant: found.variant };
         product = (await tx.product.findFirst({ where: { ...key, releases: { some: { id: found.release.id } } }, include: { releases: { select: { id: true } } } })) ?? undefined;
         if (!product) {
