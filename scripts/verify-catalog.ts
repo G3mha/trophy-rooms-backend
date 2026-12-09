@@ -243,9 +243,40 @@ await gql(admin, SET_COMPAT, { d: wii.id, p: gba.id });
 await gql(admin, SET_COMPAT, { d: wii.id, p: gba.id });
 check("ADMIN setCompatibility upserts", await prisma.platformCompatibility.count({ where: { deviceId: wii.id! } }), 1);
 
+// Without Redis each cache call prints a notice, so counting them shows which
+// writes clear the cached game searches and autocomplete (two patterns each)
+const cacheClears = async (write: () => Promise<unknown>) => {
+  const warn = console.warn;
+  let notices = 0;
+  console.warn = (message?: unknown, ...rest: unknown[]) =>
+    String(message).includes("REDIS_URL not configured") ? void notices++ : warn(message, ...rest);
+  try {
+    await write();
+  } finally {
+    console.warn = warn;
+  }
+  return notices / 2;
+};
 const CREATE_RELEASE = `mutation($input: CreateReleaseInput!) { createRelease(input: $input) { success id error { code } } }`;
-const relGba = await gql(trusted, CREATE_RELEASE, { input: { editionId: stdEdition.id, platformId: gba.id } });
+let relGba!: Res;
+check(
+  "createRelease clears the game caches",
+  await cacheClears(async () => (relGba = await gql(trusted, CREATE_RELEASE, { input: { editionId: stdEdition.id, platformId: gba.id } }))),
+  1
+);
 check("createRelease", relGba.success, true);
+const UPDATE_RELEASE = `mutation($id: ID!, $input: UpdateReleaseInput!) { updateRelease(id: $id, input: $input) { success id error { code } } }`;
+const UPDATE_GAME = `mutation($id: ID!, $input: UpdateGameInput!) { updateGame(id: $id, input: $input) { success id error { code } } }`;
+check(
+  "cover changes clear them; other edits don't",
+  [
+    await cacheClears(() => gql(trusted, UPDATE_RELEASE, { id: relGba.id, input: { coverUrl: "https://x/gba-old.jpg" } })),
+    await cacheClears(() => gql(trusted, UPDATE_RELEASE, { id: relGba.id, input: { description: "A port" } })),
+    await cacheClears(() => gql(trusted, UPDATE_GAME, { id: made.id, input: { coverUrl: "https://x/blue.jpg" } })),
+    await cacheClears(() => gql(trusted, UPDATE_GAME, { id: made.id, input: { genre: "RPG" } })),
+  ],
+  [1, 0, 1, 0]
+);
 check("a second release on the same platform is rejected", code(await gql(trusted, CREATE_RELEASE, { input: { editionId: stdEdition.id, platformId: gba.id } })), "ALREADY_EXISTS");
 const deviceOnly = await prisma.platform.create({ data: { name: "Analogue Pocket", slug: "pocket", hasReleases: false } });
 check("a device-only platform can't hold releases", code(await gql(trusted, CREATE_RELEASE, { input: { editionId: stdEdition.id, platformId: deviceOnly.id } })), "VALIDATION_ERROR");

@@ -1,6 +1,7 @@
 import { UserRole } from "@prisma/client";
 import { builder } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
+import { invalidateGameCaches } from "../../lib/cache.js";
 import { RegionEnum } from "../types/release.js";
 import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok } from "./catalog.js";
 
@@ -53,6 +54,8 @@ builder.mutationField("createRelease", (t) =>
             description: clean(input.description),
           },
         });
+        // Autocomplete caches each game's platforms
+        await invalidateGameCaches().catch(() => {});
         return ok(release.id);
       } catch (error) {
         if (isUniqueViolation(error)) {
@@ -77,6 +80,7 @@ builder.mutationField("updateRelease", (t) =>
         where: { id },
         data: { igdbId: input.igdbId, coverUrl: clean(input.coverUrl), description: clean(input.description) },
       });
+      if (input.coverUrl !== undefined) await invalidateGameCaches().catch(() => {});
       return ok(id);
     },
   })

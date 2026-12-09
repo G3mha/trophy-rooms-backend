@@ -105,8 +105,8 @@ builder.mutationField("updateGame", (t) =>
           type: input.type ?? undefined,
         },
       });
-      // Only the title is searched, so other edits leave cached results right
-      if (title && title !== existing.title) await invalidateGameCaches().catch(() => {});
+      // Searches cache ids by title, and autocomplete caches titles and covers
+      if ((title && title !== existing.title) || input.coverUrl !== undefined) await invalidateGameCaches().catch(() => {});
       return ok(id);
     },
   })
