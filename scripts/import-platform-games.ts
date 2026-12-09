@@ -247,8 +247,8 @@ async function importPlatform(
     // R33: a Release the curated data removes is never made
     if (
       decision.action === "create"
-        ? removed.igdbIds.has(game.id) || removed.slugs.has(gameSlug(game, title, new Set()))
-        : decision.action === "join" && removed.gameIds.has(decision.gameId)
+        ? removed.blocksNew(game.id, gameSlug(game, title, new Set()))
+        : decision.action === "join" && removed.blocks(decision.gameId, "standard")
     ) {
       drop(game, "curated-removal");
       continue;

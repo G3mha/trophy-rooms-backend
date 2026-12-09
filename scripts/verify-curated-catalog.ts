@@ -831,6 +831,26 @@ const mergedOnce = [
 ];
 check("a merge folds a source held by another source with it, whichever the merge lists first", mergeOrders, [mergedOnce, mergedOnce]);
 
+console.log("fix round 1");
+// R33a: a remove entry scoped to Standard leaves the Remastered Edition's Release on the platform
+await resetDatabase();
+await seedPlatforms(prisma, true);
+const dawn = await game("dawn", "Dawn", 9910);
+await release(dawn.editions[0]!.id, "ps4", 9910);
+await release(dawn.editions[0]!.id, "ps5", 9910);
+const dawnRemaster = await prisma.edition.create({ data: { gameId: dawn.id, name: "Remastered", slug: "remastered" } });
+await release(dawnRemaster.id, "ps5", 9911);
+const scoped = await applyCuratedCatalog(
+  prisma,
+  { ...empty, releaseFixes: [{ kind: "remove", game: "dawn", igdbId: 9910, platform: "ps5", editions: ["Standard"], note: "backward compatibility" }] },
+  { apply: true }
+);
+check(
+  "a remove entry scoped to Editions deletes only their Releases on the platform",
+  [scoped.entries, await releasesOf("dawn")],
+  [[{ label: "remove dawn / ps5", status: "removed", detail: "1 Release" }], ["Remastered | ps5 |  | ", "Standard (default) | ps4 |  | "]]
+);
+
 console.log("real data against an empty catalog");
 await resetDatabase();
 await seedPlatforms(prisma, true);

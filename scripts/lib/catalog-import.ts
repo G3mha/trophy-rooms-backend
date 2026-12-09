@@ -342,24 +342,25 @@ export interface RemovalLookup {
 const STOREFRONT_PLATFORMS: Record<string, string> = { steam: "pc", epic: "pc", gog: "pc" };
 
 /**
- * A curated `remove` entry is authoritative (R33): no import makes a Release on the (Game, platform) it names, or
- * apply-curated-catalog.ts would remove it again every rebuild. `gameIds` are the Games the entries on the platform
- * name, found as that script finds them: by IGDB id when the entry has one, else by slug, else by a title only one
- * Game has. `igdbIds` and `slugs` name them before they exist, for an import about to create one.
+ * A curated `remove` entry is authoritative (R33): no import makes a Release it covers, or apply-curated-catalog.ts
+ * would remove it again every rebuild. An entry covers its Game's Releases on the platform under its `editions`, every
+ * Edition when it names none (R33a). Its Game is found as that script finds it: by IGDB id when the entry has one, else
+ * by slug, else by a title only one Game has; a Game an import is about to create, by its IGDB id or slug.
  */
 export function curatedRemovals(platformSlug: string, lookup: RemovalLookup) {
-  const gameIds = new Set<string>();
-  const igdbIds = new Set<number>();
-  const slugs = new Set<string>();
-  for (const fix of releaseFixes) {
-    if (fix.kind !== "remove" || (STOREFRONT_PLATFORMS[fix.platform] ?? fix.platform) !== platformSlug) continue;
-    if (fix.igdbId !== undefined) igdbIds.add(fix.igdbId);
-    else slugs.add(fix.game);
+  const entries = releaseFixes.flatMap((fix) => {
+    if (fix.kind !== "remove" || (STOREFRONT_PLATFORMS[fix.platform] ?? fix.platform) !== platformSlug) return [];
     const titled = fix.igdbId === undefined && fix.title ? lookup.byTitle(fix.title) : [];
     const gameId = fix.igdbId !== undefined ? lookup.byIgdbId(fix.igdbId) : (lookup.bySlug(fix.game) ?? (titled.length === 1 ? titled[0] : undefined));
-    if (gameId) gameIds.add(gameId);
-  }
-  return { gameIds, igdbIds, slugs };
+    return [{ gameId, igdbId: fix.igdbId, slug: fix.igdbId === undefined ? fix.game : undefined, editions: fix.editions && new Set(fix.editions.map(slugify)) }];
+  });
+  const covers = (editions: Set<string> | undefined, editionSlug: string) => !editions || editions.has(editionSlug);
+  return {
+    // A Release of an existing Game under the Edition with this slug ("standard" is the default Edition)
+    blocks: (gameId: string, editionSlug: string) => entries.some((entry) => entry.gameId === gameId && covers(entry.editions, editionSlug)),
+    // The Standard Release of a Game about to be made from this IGDB game, with this slug
+    blocksNew: (igdbId: number, slug: string) => entries.some((entry) => (entry.igdbId === igdbId || entry.slug === slug) && covers(entry.editions, "standard")),
+  };
 }
 
 // ---------------------------------------------------------------------------

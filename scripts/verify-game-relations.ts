@@ -341,6 +341,9 @@ console.log("\ncurated removals (R33)");
 const { releaseFixes } = await import("./data/curated-catalog.js");
 const removal = (game: string, platform: string) => releaseFixes.find((fix) => fix.kind === "remove" && fix.game === game && fix.platform === platform)!;
 const odyssey = removal("assassins-creed-odyssey", "ps5").igdbId!;
+// Scoped to Standard: Days Gone runs on PS5 through backward compatibility, Days Gone Remastered is a PS5 release
+const daysGone = removal("days-gone", "ps5").igdbId!;
+const daysGoneRemastered = 9_000_002;
 const splinter = removal("tom-clancy-s-splinter-cell", "xbox-one").igdbId!;
 const ultimate = 9_000_001;
 games.push(
@@ -348,6 +351,8 @@ games.push(
     { id: odyssey, name: "Assassin's Creed Odyssey", slug: "assassins-creed-odyssey", game_type: 0, platforms: [48, 167], cover: { id: 2, image_id: "coodyssey" }, rating_count: 10 },
     { id: ultimate, name: "Assassin's Creed Odyssey: Ultimate Edition", game_type: 0, version_parent: odyssey, version_title: "Ultimate Edition", platforms: [48, 167] },
     { id: splinter, name: "Tom Clancy's Splinter Cell", slug: "tom-clancys-splinter-cell", game_type: 0, platforms: [49], cover: { id: 3, image_id: "cosplinter" }, rating_count: 10 },
+    { id: daysGone, name: "Days Gone", slug: "days-gone", game_type: 0, platforms: [48, 167], remasters: [daysGoneRemastered], cover: { id: 4, image_id: "codaysgone" }, rating_count: 10 },
+    { id: daysGoneRemastered, name: "Days Gone Remastered", slug: "days-gone-remastered", game_type: 9, platforms: [167], cover: { id: 5, image_id: "codgremaster" }, rating_count: 10 },
   ] as FixtureGame[])
 );
 releaseDates.push(
@@ -357,6 +362,9 @@ releaseDates.push(
     [ultimate, 48],
     [ultimate, 167],
     [splinter, 49],
+    [daysGone, 48],
+    [daysGone, 167],
+    [daysGoneRemastered, 167],
   ].map(([game, platform]) => ({ game: game!, platform, release_region: 2, date: 1538697600 }))
 );
 await resetDatabase();
@@ -364,7 +372,7 @@ await seedPlatforms(prisma, true);
 await importPlatformGames(prisma, { platforms: ["ps4", "ps5", "xbox-one"], apply: true });
 await importGameRelations(prisma, { apply: true });
 check(
-  "no import makes a Release a curated remove entry names: not the platform import's create or join, nor a version child's",
+  "no import makes a Release a full remove entry names: not the platform import's create or join, nor a version child's",
   [await editionsOf("assassins-creed-odyssey"), await prisma.game.count({ where: { igdbId: splinter } })],
   [
     [
@@ -374,6 +382,10 @@ check(
     0,
   ]
 );
+check("a remove entry scoped to Standard blocks only Standard's Release there, so a remaster's PS5 Release is made", await editionsOf("days-gone"), [
+  { edition: "Standard (default)", releases: [`ps4 #${daysGone}`] },
+  { edition: "Remastered", releases: [`ps5 #${daysGoneRemastered}`] },
+]);
 
 setIgdbTransport(null);
 setIgdbClock(null);

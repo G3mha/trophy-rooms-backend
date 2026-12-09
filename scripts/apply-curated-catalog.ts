@@ -146,7 +146,10 @@ export function validateCatalog(catalog: CuratedCatalog, platforms: ReadonlySet<
       platform(label, fix.from);
       platform(label, fix.to);
       date(label, fix.date);
-    } else platform(label, fix.platform);
+    } else {
+      platform(label, fix.platform);
+      if (fix.editions?.some((name) => !slugify(name))) problems.push(`${label}: an Edition name makes no slug`);
+    }
   }
   for (const row of catalog.switch2Editions) {
     const label = `switch-2 ${row.game}`;
@@ -828,7 +831,10 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
       } else {
         await record(`remove ${fix.game} / ${fix.platform}`, async (out) => {
           const game = await findGame(tx, fix);
-          const doomed = game ? await releasesOn(tx, game.id, ctx.platformIds.get(platformSlug(fix.platform))!) : [];
+          const scope = fix.editions && new Set(fix.editions.map(slugify));
+          const doomed = (game ? await releasesOn(tx, game.id, ctx.platformIds.get(platformSlug(fix.platform))!) : []).filter(
+            (release) => !scope || scope.has(release.edition.isDefault ? STANDARD : release.edition.slug)
+          );
           // Not failing: the Release isn't there to remove. The log says when the Game wasn't found either, in case its slug changed
           if (doomed.length === 0) return { label: `remove ${fix.game} / ${fix.platform}`, status: "absent", ...(game ? {} : { detail: "no such game" }) };
           let blocked = false;
