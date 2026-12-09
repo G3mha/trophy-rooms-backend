@@ -12,7 +12,7 @@
  * Dates are YYYY-MM-DD.
  */
 
-import type { DLCType, Region } from "@prisma/client";
+import type { DLCType, ProductFormat, Region } from "@prisma/client";
 
 /** Which Game an entry is about: the Game with this slug, else with this IGDB id (its own, else one of its Releases'), else with exactly this title. */
 export interface GameRef {
@@ -136,6 +136,56 @@ export interface CuratedRelation extends GameRef {
   note: string;
 }
 
+/**
+ * A Game a compilation holds. Each Product holds the member's Release on the Product's platform, under `edition`
+ * (Standard when not given); a member with none there gets one inside the compilation, with the compilation's cover
+ * and the Product's date (R24). An emulated original names its own `platform` instead: the Product on newer hardware
+ * holds that Release, which must exist (R24a).
+ */
+export interface CompilationMember extends GameRef {
+  edition?: string;
+  platform?: string;
+  // IGDB games that are this member as the compilation holds it (#221285 is Phoenix Wright: Ace Attorney in the
+  // Trilogy), which the import may keep as Games of their own: folded into the member Game under `edition`, the way
+  // a merge folds, before the editions entries apply (R27)
+  pieces?: number[];
+  // Platforms where the member's Release exists only inside this compilation (the old scripts' carriers): it takes
+  // the compilation's cover and each Product's date even when it exists
+  only?: string[];
+}
+
+/** One Product of a compilation, per platform and region (R26: DISC or CARTRIDGE by platform, Steam and eShop DIGITAL). */
+export interface CompilationProduct {
+  platform: string;
+  format: ProductFormat;
+  // WORLDWIDE when the source names none
+  region?: Region;
+  storefront?: string;
+  variant?: string;
+  // The compilation's date when not given
+  date?: string;
+  // The platform of the Releases it holds, when not its own (Xbox One games sold for Xbox Series)
+  releasesOn?: string;
+}
+
+/**
+ * A compilation: a Product per platform and region (no creator and no image, R23) holding its members' Releases.
+ * Products are matched by name, platform, region, format and variant; their Releases change only by linking missing
+ * ones and unlinking ones the entry no longer names.
+ */
+export interface CuratedCompilation {
+  // As printed
+  name: string;
+  // The compilation's own IGDB entry, the first IGDB has: its cover goes on Releases that exist only inside it, its
+  // first release date stands in for `date`, and a Game the import made of it is removed once the Products are built
+  // (R25)
+  igdbSlugs?: string[];
+  date?: string;
+  members: CompilationMember[];
+  products: CompilationProduct[];
+  note: string;
+}
+
 export interface CuratedCatalog {
   merges: CuratedMerge[];
   games: CuratedGame[];
@@ -144,6 +194,7 @@ export interface CuratedCatalog {
   editions: CuratedEdition[];
   releaseFixes: ReleaseFix[];
   switch2Editions: Switch2Edition[];
+  compilations: CuratedCompilation[];
 }
 
 export const merges: CuratedMerge[] = [
@@ -2223,3 +2274,5 @@ export const switch2Editions: Switch2Edition[] = [
   { game: "woodo", igdbId: 145078, title: "Woodo", decision: "added", name: "Nintendo Switch 2 Edition", date: "2026-09-16", note: "https://www.nintendo.com/us/store/products/woodo-nintendo-switch-2-edition-switch-2/" },
   { game: "yu-gi-oh-tag-force-gx", igdbId: 417178, title: "Yu-Gi-Oh! Tag Force GX", decision: "added", name: "Standard", date: "2027-02-16", note: "https://www.nintendo.com/us/store/products/yu-gi-oh-tag-force-gx-switch-2/" },
 ];
+
+export const compilations: CuratedCompilation[] = [];

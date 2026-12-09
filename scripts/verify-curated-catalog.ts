@@ -33,6 +33,10 @@ const day = (date: Date) => date.toISOString().slice(0, 10);
 const IGDB_GAMES = [
   { id: 9300, slug: "star-drift", summary: "Drift between stars.", cover: { image_id: "costar" } },
   { id: 9301, slug: "hero-quest-complete", cover: { image_id: "cocomplete" } },
+  // Compilations' own IGDB entries
+  { id: 9910, slug: "trio-collection", cover: { image_id: "cotrio" } },
+  { id: 9930, slug: "retro-pack", first_release_date: 1580601600 },
+  { id: 9920, slug: "kept-pack" },
 ];
 const igdbCalls: string[] = [];
 setIgdbClock(fakeClock());
@@ -147,6 +151,27 @@ async function seedCatalog() {
   const regio = await game("regio", "Regio", 9680);
   await release(regio.editions[0]!.id, "switch", 9680, [[Region.JAPAN, "2020-01-01"], [Region.EUROPE, "2020-02-02"]]);
   await release(regio.editions[0]!.id, "ps4", 9680, [[Region.NORTH_AMERICA, "2020-03-03"], [Region.EUROPE, "2020-03-10"]]);
+
+  // Compilation members: one with its Switch Release, one whose Switch Release the import kept as its own Game (a
+  // piece), one with no Switch Release; the compilation itself imported as a Game; emulated originals
+  const trioA = await game("trio-a", "Trio A", 9900);
+  await release(trioA.editions[0]!.id, "switch", 9900, [[Region.NORTH_AMERICA, "2019-03-01"]]);
+  const trioB = await game("trio-b", "Trio B", 9901, "2001-01-01");
+  await release(trioB.editions[0]!.id, "nes", 9901);
+  const trioPiece = await game("trio-b-1", "Trio B", 9905, "2021-05-05");
+  await release(trioPiece.editions[0]!.id, "switch", 9905, [[Region.WORLDWIDE, "2021-05-05"]]);
+  const trioC = await game("trio-c", "Trio C", 9902);
+  await release(trioC.editions[0]!.id, "ps4", 9902);
+  const trio = await game("trio-collection", "Trio Collection", 9910);
+  await release(trio.editions[0]!.id, "switch", 9910);
+  const retroHero = await game("retro-hero", "Retro Hero", 9931);
+  await release(retroHero.editions[0]!.id, "nes", 9931);
+  const retroHero2 = await game("retro-hero-2", "Retro Hero 2", 9932);
+  await release(retroHero2.editions[0]!.id, "snes", 9932);
+  // A compilation imported as a Game that someone has played
+  const kept = await game("kept-pack", "Kept Pack", 9920);
+  const keptRelease = await release(kept.editions[0]!.id, "switch", 9920);
+  await prisma.run.create({ data: { userId: user.id, releaseId: keptRelease.id, status: RunStatus.PLAYING } });
 }
 
 const fixtureCatalog: Catalog = {
@@ -214,6 +239,41 @@ const fixtureCatalog: Catalog = {
     { game: "moon-fall", igdbId: 9200, decision: "added", name: "Nintendo Switch 2 Edition", date: "2026-01-01", note: "not in the plan" },
     { game: "kart", igdbId: 9730, decision: "added", name: "Standard", note: "not in the plan, already on Switch 2" },
   ],
+  compilations: [
+    {
+      name: "Trio Collection",
+      igdbSlugs: ["trio-collection"],
+      date: "2021-05-05",
+      members: [
+        { game: "trio-a", igdbId: 9900, only: ["switch"] },
+        { game: "trio-b", igdbId: 9901, edition: "Remastered", pieces: [9905] },
+        { game: "trio-c", igdbId: 9902 },
+      ],
+      products: [
+        { platform: "switch", format: "CARTRIDGE", region: Region.NORTH_AMERICA },
+        { platform: "switch", format: "CARTRIDGE", region: Region.EUROPE, date: "2021-06-01" },
+      ],
+      note: "sold in two regions",
+    },
+    {
+      name: "Retro Pack",
+      igdbSlugs: ["retro-pack"],
+      members: [
+        { game: "retro-hero", platform: "nes" },
+        { game: "retro-hero-2", platform: "snes" },
+      ],
+      products: [
+        { platform: "ps4", format: "DISC" },
+        { platform: "steam", format: "DIGITAL", storefront: "Steam" },
+      ],
+      note: "emulated originals; dated by IGDB",
+    },
+    { name: "Broken Pack", date: "2020-01-01", members: [{ game: "no-such-member" }, { game: "retro-hero", platform: "nes" }], products: [{ platform: "ps4", format: "DISC" }], note: "a missing member" },
+    { name: "Lost Original Pack", members: [{ game: "retro-hero", platform: "snes" }], products: [{ platform: "ps4", format: "DISC" }], note: "no such original" },
+    // hero-quest's pc Release is under its Game of the Year Edition
+    { name: "Hero Pack", date: "2022-02-02", members: [{ game: "hero-quest" }], products: [{ platform: "steam", format: "DIGITAL", storefront: "Steam" }], note: "another Edition's Release" },
+    { name: "Kept Pack", igdbSlugs: ["kept-pack"], members: [{ game: "retro-hero", platform: "nes" }], products: [{ platform: "switch", format: "CARTRIDGE" }], note: "its Game has a run" },
+  ],
 };
 
 const planPath = join(mkdtempSync(join(tmpdir(), "curated-")), "plan.csv");
@@ -237,7 +297,9 @@ async function snapshot() {
   const games = await prisma.game.findMany({ orderBy: { slug: "asc" } });
   const dlcs = await prisma.dLC.findMany({ include: { game: true } });
   const relations = await prisma.gameRelation.findMany({ include: { fromGame: true, toGame: true } });
+  const products = await prisma.product.findMany({ select: { name: true } });
   return [
+    ...(await Promise.all([...new Set(products.map((row) => row.name))].map(productsNamed))).flat(),
     ...games.map((row) => [row.slug, row.title, row.searchTitle, row.igdbId, row.description, row.coverUrl, row.firstReleaseDate && day(row.firstReleaseDate)].join(" | ")),
     ...releases.map((row) =>
       [
@@ -253,6 +315,29 @@ async function snapshot() {
     ...dlcs.map((dlc) => [dlc.game.slug, dlc.name, dlc.slug, dlc.type].join(" | ")),
     ...relations.map((relation) => [relation.fromGame.slug, relation.kind, relation.toGame.slug].join(" | ")),
   ].sort();
+}
+
+// A Product as a row: platform, region, format, storefront, variant, date, creator, and its Releases (game/Edition/platform)
+async function productsNamed(name: string) {
+  const rows = await prisma.product.findMany({
+    where: { name },
+    include: { platform: true, releases: { include: { platform: true, edition: { include: { game: true } } } } },
+  });
+  return rows
+    .map((row) =>
+      [
+        row.name,
+        row.platform.slug,
+        row.region,
+        row.format,
+        row.storefront ?? "",
+        row.variant ?? "",
+        row.releaseDate ? day(row.releaseDate) : "",
+        row.createdByUserId ?? "",
+        row.releases.map((release) => `${release.edition.game.slug}/${release.edition.name}/${release.platform.slug}`).sort().join(" "),
+      ].join(" | ")
+    )
+    .sort();
 }
 
 const statuses = (result: Awaited<ReturnType<typeof applyCuratedCatalog>>) =>
@@ -337,6 +422,13 @@ check("every entry and plan row gets a status", statuses(first), {
   "relation no-remake REMAKE_OF lost-tale": "unmatched",
   "relation accident-1 REMAKE_OF accident": "unmatched",
   "edition hero-quest / Legends Edition": "unmatched",
+  "pieces Trio Collection": "updated",
+  "compilation Trio Collection": "created",
+  "compilation Retro Pack": "created",
+  "compilation Broken Pack": "unmatched",
+  "compilation Lost Original Pack": "unmatched",
+  "compilation Hero Pack": "created",
+  "compilation Kept Pack": "unmatched",
 });
 check("unmatched entries fail the run", first.failed, true);
 
@@ -385,7 +477,7 @@ check(
 check("a move puts the Release on its platform with the curated date", await releasesOf("moon-fall"), ["Standard (default) | ps4 |  | WORLDWIDE 2024-03-14"]);
 check(
   "a backward-compatibility removal deletes only the Release with no runs, copies or products",
-  [await prisma.release.count({ where: { platform: { slug: "ps5" }, edition: { game: { slug: "hero-quest" } } } }), await prisma.run.count()],
+  [await prisma.release.count({ where: { platform: { slug: "ps5" }, edition: { game: { slug: "hero-quest" } } } }), await prisma.run.count({ where: { release: { edition: { game: { slug: "hero-quest" } } } } })],
   [0, 1]
 );
 check("the Switch 2 plan names a reviewed row: its Edition, Release, date and cover; the Switch Release keeps its cover", await releasesOf("sky-saga"), [
@@ -409,7 +501,7 @@ check(
 const reviewOut = join(dirname(planPath), "elsewhere.csv");
 const planOnly = await applyCuratedCatalog(
   prisma,
-  { games: [], relations: [], dlcs: [], editions: [], releaseFixes: [], merges: [], switch2Editions: fixtureCatalog.switch2Editions.filter((row) => row.game !== "moon-fall") },
+  { compilations: [], games: [], relations: [], dlcs: [], editions: [], releaseFixes: [], merges: [], switch2Editions: fixtureCatalog.switch2Editions.filter((row) => row.game !== "moon-fall") },
   { apply: true, switch2Plan: planPath, switch2ReviewOut: reviewOut }
 );
 check(
@@ -434,7 +526,7 @@ check(
   first.entries.find((entry) => entry.label === "switch-2 moon-fall")?.detail,
   "not in the Switch 2 plan"
 );
-const noPlan = await applyCuratedCatalog(prisma, { games: [], relations: [], dlcs: [], editions: [], releaseFixes: [], merges: [], switch2Editions: fixtureCatalog.switch2Editions }, {});
+const noPlan = await applyCuratedCatalog(prisma, { compilations: [], games: [], relations: [], dlcs: [], editions: [], releaseFixes: [], merges: [], switch2Editions: fixtureCatalog.switch2Editions }, {});
 check(
   "without --switch2-plan every added row is unmatched and skip rows aren't reported",
   [noPlan.failed, noPlan.entries.map((entry) => `${entry.label} ${entry.status}${entry.detail ? ` ${entry.detail}` : ""}`)],
@@ -458,7 +550,7 @@ check(
 );
 const remakeOnly = await applyCuratedCatalog(
   prisma,
-  { games: [], relations: [], dlcs: [], editions: [], releaseFixes: [], switch2Editions: [], merges: fixtureCatalog.merges.filter((merge) => merge.game === "dream-isle") },
+  { compilations: [], games: [], relations: [], dlcs: [], editions: [], releaseFixes: [], switch2Editions: [], merges: fixtureCatalog.merges.filter((merge) => merge.game === "dream-isle") },
   { apply: true }
 );
 check(
@@ -508,6 +600,64 @@ check(
   ["IGDB #9020 on pc is a Release of quest-legends; fold it into hero-quest first", 0]
 );
 
+console.log("task 7");
+const trioRow = (region: string, date: string) =>
+  `Trio Collection | switch | ${region} | CARTRIDGE |  |  | ${date} |  | trio-a/Standard/switch trio-b/Remastered/switch trio-c/Standard/switch`;
+check("a compilation is a Product per region holding its members' Releases", await productsNamed("Trio Collection"), [
+  trioRow("EUROPE", "2021-06-01"),
+  trioRow("NORTH_AMERICA", "2021-05-05"),
+]);
+check(
+  "a member with no Release on the platform gets one inside the compilation, with its cover and date (R24)",
+  (await releasesOf("trio-c")).filter((row) => row.includes("switch")),
+  ["Standard (default) | switch | " + cover("cotrio") + " | NORTH_AMERICA 2021-05-05"]
+);
+check(
+  "a Release only the compilation holds takes its cover and each Product's date",
+  (await releasesOf("trio-a")).filter((row) => row.includes("switch")),
+  ["Standard (default) | switch | " + cover("cotrio") + " | NORTH_AMERICA 2021-05-05, EUROPE 2021-06-01"]
+);
+const piece = await prisma.release.findFirstOrThrow({ where: { igdbId: 9905 }, include: { edition: { include: { game: true } }, products: { select: { region: true } } } });
+check(
+  "a piece the import kept as its own Game is folded under the member's Edition, and that Release is the one the Products hold",
+  [
+    `${piece.edition.game.slug}/${piece.edition.name}`,
+    piece.products.map((product) => product.region).sort(),
+    await prisma.release.count({ where: { platform: { slug: "switch" }, edition: { game: { slug: "trio-b" } } } }),
+    await prisma.game.count({ where: { igdbId: 9905 } }),
+  ],
+  ["trio-b/Remastered", ["EUROPE", "NORTH_AMERICA"], 1, 0]
+);
+check(
+  "a compilation the import made a Game is removed once its Product is built (R25)",
+  [await prisma.game.count({ where: { igdbId: 9910 } }), first.entries.find((entry) => entry.label === "compilation Trio Collection")?.detail?.includes("compilation game trio-collection removed")],
+  [0, true]
+);
+check(
+  "a compilation Game with a run stays and is reported",
+  [await prisma.game.count({ where: { igdbId: 9920 } }), first.entries.find((entry) => entry.label === "compilation Kept Pack")?.detail],
+  [1, "the import made kept-pack of this compilation, and it has user or catalog data"]
+);
+check("emulated originals: the Product on newer hardware holds the original Releases, dated by IGDB, Steam a storefront", await productsNamed("Retro Pack"), [
+  "Retro Pack | pc | WORLDWIDE | DIGITAL | Steam |  | 2020-02-02 |  | retro-hero-2/Standard/snes retro-hero/Standard/nes",
+  "Retro Pack | ps4 | WORLDWIDE | DISC |  |  | 2020-02-02 |  | retro-hero-2/Standard/snes retro-hero/Standard/nes",
+]);
+check(
+  "a member naming no Edition takes the one Release another Edition has on the platform; none is made",
+  [await productsNamed("Hero Pack"), await prisma.release.count({ where: { platform: { slug: "pc" }, edition: { game: { slug: "hero-quest" } } } })],
+  [["Hero Pack | pc | WORLDWIDE | DIGITAL | Steam |  | 2022-02-02 |  | hero-quest/Game of the Year Edition/pc"], 1]
+);
+check(
+  "a missing member Game, or a missing original, fails the entry and makes no Product or Release",
+  [
+    first.entries.find((entry) => entry.label === "compilation Broken Pack")?.detail,
+    first.entries.find((entry) => entry.label === "compilation Lost Original Pack")?.detail,
+    await prisma.product.count({ where: { name: { in: ["Broken Pack", "Lost Original Pack"] } } }),
+    await releasesOf("retro-hero"),
+  ],
+  ["no such game: no-such-member", "no snes Release of retro-hero", 0, ["Standard (default) | nes |  | "]]
+);
+
 console.log("rerun");
 const complete = await snapshot();
 const rerun = await applyCuratedCatalog(prisma, fixtureCatalog, { apply: true, switch2Plan: planPath });
@@ -523,6 +673,23 @@ check(
   { label: "remove gone-game / ps5", status: "absent", detail: "no such game" }
 );
 
+const trimmed = await applyCuratedCatalog(
+  prisma,
+  { ...fixtureCatalog, compilations: fixtureCatalog.compilations.map((entry) => (entry.name === "Trio Collection" ? { ...entry, members: entry.members.filter((member) => member.game !== "trio-c") } : entry)) },
+  { apply: true, switch2Plan: planPath }
+);
+check(
+  "a member the entry no longer names leaves its Products; no Product is added",
+  [statuses(trimmed)["compilation Trio Collection"], (await productsNamed("Trio Collection")).map((row) => row.split(" | ").slice(2).join(" | "))],
+  [
+    "updated",
+    [
+      "EUROPE | CARTRIDGE |  |  | 2021-06-01 |  | trio-a/Standard/switch trio-b/Remastered/switch",
+      "NORTH_AMERICA | CARTRIDGE |  |  | 2021-05-05 |  | trio-a/Standard/switch trio-b/Remastered/switch",
+    ],
+  ]
+);
+
 console.log("real data against an empty catalog");
 await resetDatabase();
 await seedPlatforms(prisma, true);
@@ -530,7 +697,15 @@ const callsBefore = igdbCalls.length;
 const realRun = await applyCuratedCatalog(prisma, real, {});
 // No plan: every reviewed "added" row is reported unmatched
 const entryCount =
-  real.merges.length + real.games.length + real.relations.length + real.dlcs.length + real.editions.length + real.releaseFixes.length + real.switch2Editions.filter((row) => row.decision === "added").length;
+  real.merges.length +
+  real.games.length +
+  real.relations.length +
+  real.dlcs.length +
+  real.editions.length +
+  real.releaseFixes.length +
+  real.switch2Editions.filter((row) => row.decision === "added").length +
+  real.compilations.filter((entry) => entry.members.some((member) => member.pieces?.length)).length +
+  real.compilations.length;
 check(
   "the real data runs to the end, every entry reported, nothing written",
   [realRun.entries.length, await prisma.game.count() === 0, igdbCalls.length > callsBefore],
