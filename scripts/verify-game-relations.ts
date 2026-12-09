@@ -27,7 +27,7 @@ const { setIgdbClock, setIgdbTransport } = await import("../src/lib/igdb.js");
 const { seedPlatforms } = await import("./seed-platforms.js");
 const { importPlatformGames } = await import("./import-platform-games.js");
 const { importGameRelations } = await import("./import-game-relations.js");
-const { editionName, isPhysicalExtrasEdition } = await import("./lib/catalog-import.js");
+const { editionName, isEmulatedReRelease, isPhysicalExtrasEdition } = await import("./lib/catalog-import.js");
 const { findOrCreateDlc } = await import("./lib/dlc.js");
 
 type FixtureGame = { id: number; name: string; platforms: number[]; game_type?: number; version_parent?: number };
@@ -174,15 +174,46 @@ check(
   [goty.edition.slug, goty.coverUrl, goty.releaseDates.map((row) => `${row.region} ${day(row.date)}`)],
   ["game-of-the-year-edition", cover("co5002"), ["NORTH_AMERICA 2019-09-01", "JAPAN 2019-10-01"]]
 );
+const extrasOf = (result: typeof first) => result.extras.filter((row) => row.kind === "physical-extras");
 check(
   "a Collector's Edition child is no Edition; it's listed with its parent",
-  [await prisma.release.count({ where: { igdbId: 5003 } }), first.physicalExtras],
-  [0, [{ parentSlug: "hero-quest", parentIgdbId: 5001, name: "Hero Quest: Collector's Edition", igdbId: 5003 }]]
+  [await prisma.release.count({ where: { igdbId: 5003 } }), extrasOf(first)],
+  [0, [{ kind: "physical-extras", parentSlug: "hero-quest", parentIgdbId: 5001, name: "Hero Quest: Collector's Edition", igdbId: 5003 }]]
 );
 check(
-  "the physical-extras CSV lists it for the curated data",
-  readReviewSheet(extrasOut, ["parent_slug", "parent_igdb_id", "child_name", "child_igdb_id"], []).map((row) => row.values),
-  [{ parent_slug: "hero-quest", parent_igdb_id: "5001", child_name: "Hero Quest: Collector's Edition", child_igdb_id: "5003" }]
+  "an emulated re-release, a version child or a port, is no Edition and no Release; it's listed with its parent (R32)",
+  [
+    await prisma.release.count({ where: { igdbId: { in: [5005, 5044] } } }),
+    await prisma.edition.count({ where: { slug: { in: ["arcade-archives", "aca-neo-geo-rail-rider"] } } }),
+    first.extras.filter((row) => row.kind === "emulated-re-release"),
+  ],
+  [
+    0,
+    0,
+    [
+      { kind: "emulated-re-release", parentSlug: "rail-rider", parentIgdbId: 5040, name: "ACA Neo Geo: Rail Rider", igdbId: 5044 },
+      { kind: "emulated-re-release", parentSlug: "hero-quest", parentIgdbId: 5001, name: "Hero Quest: Arcade Archives", igdbId: 5005 },
+    ],
+  ]
+);
+check(
+  "the extras CSV lists both kinds for the curated data",
+  readReviewSheet(extrasOut, ["kind", "parent_slug", "parent_igdb_id", "child_name", "child_igdb_id"], []).map((row) => row.values),
+  [
+    { kind: "emulated-re-release", parent_slug: "rail-rider", parent_igdb_id: "5040", child_name: "ACA Neo Geo: Rail Rider", child_igdb_id: "5044" },
+    { kind: "physical-extras", parent_slug: "hero-quest", parent_igdb_id: "5001", child_name: "Hero Quest: Collector's Edition", child_igdb_id: "5003" },
+    { kind: "emulated-re-release", parent_slug: "hero-quest", parent_igdb_id: "5001", child_name: "Hero Quest: Arcade Archives", child_igdb_id: "5005" },
+  ]
+);
+const emulated = (name: string, versionTitle?: string) => isEmulatedReRelease(name, "Rail Rider", versionTitle);
+check(
+  "emulated re-releases are told by their marker, in any case, spacing or place, never by the parent's own name",
+  [
+    ["ACA NeoGeo: Rail Rider", "ACA Neo Geo: Rail Rider", "Rail Rider: aca neogeo", "Arcade Archives: Rail Rider", "SEGA AGES Rail Rider", "Capcom Arcade Stadium: Rail Rider"].map((name) => emulated(name)),
+    emulated("Rail Rider", "Virtual Console"),
+    [emulated("Rail Rider: Arcade Edition"), emulated("Rail Rider: Neo Edition"), isEmulatedReRelease("Arcade Archives Heroes: Deluxe", "Arcade Archives Heroes")],
+  ],
+  [Array(6).fill(true), true, [false, false, false]]
 );
 
 const castles = await prisma.game.findMany({ where: { title: "Castle Night" }, orderBy: { slug: "asc" } });

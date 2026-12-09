@@ -18,6 +18,10 @@
  *   a Release on each platform where they shipped in a Western region. A
  *   child that only adds physical extras (PHYSICAL_EXTRAS_EDITION) is a
  *   Product variant, not an Edition: it's listed in --extras-out instead.
+ *   So is a child, remaster or port that is an emulated store re-release
+ *   (EMULATED_RE_RELEASE: ACA NeoGeo, Arcade Archives, ...), which R32 makes
+ *   a DIGITAL Product holding the original Release. The CSV's kind column
+ *   says which.
  * - DLC and expansions are DLC rows on the Game's Releases on their
  *   platforms. Standalone expansions are Games and aren't followed. Editions
  *   get no included DLC here; that comes from the curated data only.
@@ -62,6 +66,7 @@ import {
 import {
   datesByGame,
   editionName,
+  isEmulatedReRelease,
   isPhysicalExtrasEdition,
   looksNonRetail,
   screenCandidate,
@@ -84,7 +89,9 @@ export interface Skip {
   reason: string;
 }
 
-export interface PhysicalExtras {
+// An IGDB child the curated data turns into a Product, not an Edition: physical extras, or an emulated store re-release (R32)
+export interface Extra {
+  kind: "physical-extras" | "emulated-re-release";
   parentSlug: string;
   parentIgdbId: number;
   name: string;
@@ -263,7 +270,7 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
   const counts: Record<string, number> = {};
   const count = (key: string, n = 1) => void (counts[key] = (counts[key] ?? 0) + n);
   const skipped: Skip[] = [];
-  const physicalExtras: PhysicalExtras[] = [];
+  const extras: Extra[] = [];
   let planned = 0;
   const plannedId = (kind: string) => `planned:${kind}:${++planned}`;
   const transaction = <T>(work: (tx: Prisma.TransactionClient) => Promise<T>) => db.$transaction(work, { timeout: 120_000 });
@@ -482,9 +489,16 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
           if (!found) skip(source.id, source.name, [...reasons].sort().join(", ") || "no-catalog-platform");
         };
 
+        const listExtra = (kind: Extra["kind"], child: { id: number; name: string }) => {
+          if (!probe) extras.push({ kind, parentSlug: game.slug, parentIgdbId: game.igdbId!, name: child.name, igdbId: child.id });
+        };
         for (const child of children.get(game.igdbId!) ?? []) {
           if (isPhysicalExtrasEdition(child.name, game.title, child.version_title)) {
-            if (!probe) physicalExtras.push({ parentSlug: game.slug, parentIgdbId: game.igdbId!, name: child.name, igdbId: child.id });
+            listExtra("physical-extras", child);
+            continue;
+          }
+          if (isEmulatedReRelease(child.name, game.title, child.version_title)) {
+            listExtra("emulated-re-release", child);
             continue;
           }
           await addReleases(child, editionName(child.name, game.title, child.version_title), child.platforms ?? []);
@@ -501,6 +515,8 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
             skip(id, "", "not-on-igdb");
           } else if (looksNonRetail(asCandidate(port))) {
             skip(id, port.name, "non-retail");
+          } else if (isEmulatedReRelease(port.name, game.title, port.version_title)) {
+            listExtra("emulated-re-release", port);
           } else {
             const name = port.version_title?.trim() || (kind === "remaster" ? "Remastered" : editionName(port.name, game.title));
             await addReleases(port, name, port.platforms ?? [], (platform) => screenCandidate(asCandidate(port), platform.slug, false));
@@ -566,17 +582,18 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
   if (options.extrasOut) {
     const csv = (value: string) => (/[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
     const lines = [
-      "decision,parent_slug,parent_igdb_id,child_name,child_igdb_id",
-      ...physicalExtras.map((row) => ["", row.parentSlug, String(row.parentIgdbId), row.name, String(row.igdbId)].map(csv).join(",")),
+      "decision,kind,parent_slug,parent_igdb_id,child_name,child_igdb_id",
+      ...extras.map((row) => ["", row.kind, row.parentSlug, String(row.parentIgdbId), row.name, String(row.igdbId)].map(csv).join(",")),
     ];
     writeFileSync(options.extrasOut, `${lines.join("\n")}\n`);
-    log(`\nWrote ${physicalExtras.length} physical-extras editions to ${options.extrasOut}`);
+    log(`\nWrote ${extras.length} extras to ${options.extrasOut}`);
   }
 
   log(`\n${apply ? "" : "Would have: "}${Object.entries(counts).map(([key, n]) => `${key} ${n}`).join(", ") || "nothing to write"}`);
-  log(`Physical-extras editions skipped: ${physicalExtras.length}`);
+  const ofKind = (kind: Extra["kind"]) => extras.filter((row) => row.kind === kind).length;
+  log(`Extras skipped: ${ofKind("physical-extras")} physical-extras, ${ofKind("emulated-re-release")} emulated re-releases`);
   for (const skip of skipped) log(`  skipped ${skip.reason}: ${skip.name || "?"} #${skip.igdbId} (${skip.game})`);
-  return { counts, skipped, physicalExtras };
+  return { counts, skipped, extras };
 }
 
 function parseArgs(args: string[]): RelationsOptions {

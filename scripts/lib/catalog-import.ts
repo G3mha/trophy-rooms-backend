@@ -141,6 +141,20 @@ export function isPhysicalExtrasEdition(name: string, parentName: string, versio
   return PHYSICAL_EXTRAS_EDITION.test(`${versionTitle ?? ""} ${nameBeyond(name, parentName)}`);
 }
 
+/**
+ * Emulated store re-releases (R32): a DIGITAL Product holding the original
+ * Release, never an Edition or Release of their own. Matched in any case,
+ * ignoring spaces and punctuation, since IGDB writes ACA NeoGeo as "ACA Neo Geo".
+ */
+export const EMULATED_RE_RELEASE = ["ACA NeoGeo", "Arcade Archives", "Virtual Console", "Sega Ages", "Capcom Arcade Stadium"];
+const squash = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+// The parent's name is left out, as for physical extras: Capcom Arcade Stadium's own ports aren't re-releases
+export function isEmulatedReRelease(name: string, parentName: string, versionTitle?: string): boolean {
+  const text = squash(`${versionTitle ?? ""} ${nameBeyond(name, parentName)}`);
+  return EMULATED_RE_RELEASE.some((marker) => text.includes(squash(marker)));
+}
+
 // Developers only: a publisher says little, since licensed games often had a
 // different developer on each platform under one publisher (Sega published
 // both The Lost World: Jurassic Park games of 1997). A game IGDB lists no
