@@ -11,10 +11,10 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import { AchievementSetType, AchievementSetVisibility, Region } from "@prisma/client";
+import { AchievementSetType, AchievementSetVisibility, Region, UserRole } from "@prisma/client";
 import { check, finish, prisma, resetDatabase, run } from "./lib/verify.js";
 
-const { gatingSetsWhere } = await import("../src/lib/trophies.js");
+const { gatingSetsWhere, runProgress, settleReleaseTrophies } = await import("../src/lib/trophies.js");
 const { normalizeForSearch } = await import("../src/lib/normalize-search.js");
 
 await resetDatabase();
@@ -148,5 +148,220 @@ check(
   [{ platform: { slug: "n64" }, method: "OFFICIAL_EMULATION", note: "Nintendo Switch Online" }]
 );
 check("hasReleases false for a device", p.platforms.find((x) => x.slug === deck.slug)?.hasReleases, false);
+
+console.log("curation mutations");
+type Res = { success: boolean; id: string | null; error: { code: string; field: string | null } | null };
+const gql = async (user: Awaited<ReturnType<typeof prisma.user.create>> | null, source: string, variables?: Record<string, unknown>) => {
+  const data = await run<Record<string, Res>>(user, source, variables);
+  return Object.values(data)[0];
+};
+const plain = await prisma.user.create({ data: { supabaseId: "cur-user" } });
+const trusted = await prisma.user.create({ data: { supabaseId: "cur-trusted", role: UserRole.TRUSTED } });
+const admin = await prisma.user.create({ data: { supabaseId: "cur-admin", role: UserRole.ADMIN } });
+const code = (r: Res) => r.error?.code ?? null;
+
+const CREATE_GAME = `mutation($input: CreateGameInput!) { createGame(input: $input) { success id error { code field } } }`;
+const denied = await gql(plain, CREATE_GAME, { input: { title: "Hades" } });
+check("a USER can't createGame", [denied.success, code(denied)], [false, "FORBIDDEN"]);
+check("signed out can't createGame", code(await gql(null, CREATE_GAME, { input: { title: "Hades" } })), "UNAUTHORIZED");
+const made = await gql(trusted, CREATE_GAME, { input: { title: "Pokémon Red" } });
+check("TRUSTED createGame", made.success, true);
+const created = await prisma.game.findUniqueOrThrow({ where: { id: made.id! }, include: { editions: true } });
+check("new game: slug and searchTitle", [created.slug, created.searchTitle], ["pokemon-red", "pokemonred"]);
+check(
+  "new game has exactly one Edition, default Standard",
+  created.editions.map((e) => [e.name, e.slug, e.isDefault]),
+  [["Standard", "standard", true]]
+);
+check("duplicate slug is rejected", code(await gql(trusted, CREATE_GAME, { input: { title: "Pokémon Red" } })), "ALREADY_EXISTS");
+await gql(trusted, `mutation($id: ID!, $input: UpdateGameInput!) { updateGame(id: $id, input: $input) { success id error { code } } }`, {
+  id: made.id,
+  input: { title: "Pokémon Blue", developer: "Game Freak" },
+});
+const renamed = await prisma.game.findUniqueOrThrow({ where: { id: made.id! } });
+check("updateGame re-normalizes searchTitle", [renamed.title, renamed.searchTitle, renamed.developer], ["Pokémon Blue", "pokemonblue", "Game Freak"]);
+const other = await gql(trusted, CREATE_GAME, { input: { title: "Pokémon Red Remake", type: "BASE_GAME" } });
+const rel = await gql(
+  trusted,
+  `mutation($f: ID!, $t: ID!) { relateGames(from: $f, to: $t, kind: REMAKE_OF) { success id error { code } } }`,
+  { f: other.id, t: made.id }
+);
+check("relateGames", [rel.success, await prisma.gameRelation.count({ where: { fromGameId: other.id!, toGameId: made.id! } })], [true, 1]);
+check(
+  "relateGames to itself is rejected",
+  code(await gql(trusted, `mutation($f: ID!) { relateGames(from: $f, to: $f, kind: BASED_ON) { success id error { code } } }`, { f: made.id })),
+  "VALIDATION_ERROR"
+);
+
+console.log("editions, releases, DLC, platforms");
+const CREATE_EDITION = `mutation($input: CreateEditionInput!) { createEdition(input: $input) { success id error { code } } }`;
+const UPDATE_EDITION = `mutation($id: ID!, $input: UpdateEditionInput!) { updateEdition(id: $id, input: $input) { success id error { code } } }`;
+const stdEdition = created.editions[0];
+const goty = await gql(trusted, CREATE_EDITION, { input: { gameId: made.id, name: "Game of the Year" } });
+check("createEdition", [goty.success, (await prisma.edition.findUniqueOrThrow({ where: { id: goty.id! } })).slug], [true, "game-of-the-year"]);
+await gql(trusted, UPDATE_EDITION, { id: goty.id, input: { isDefault: true } });
+const defaults = async () => (await prisma.edition.findMany({ where: { gameId: made.id! }, orderBy: { name: "asc" } })).filter((e) => e.isDefault).map((e) => e.name);
+check("making an Edition the default moves the default", await defaults(), ["Game of the Year"]);
+check("the default can't be switched off directly", code(await gql(trusted, UPDATE_EDITION, { id: goty.id, input: { isDefault: false } })), "VALIDATION_ERROR");
+await gql(trusted, UPDATE_EDITION, { id: stdEdition.id, input: { isDefault: true } });
+check("still exactly one default", await defaults(), ["Standard"]);
+
+const gba = await prisma.platform.create({ data: { name: "Game Boy Advance", slug: "gba" } });
+const newPlatform = `mutation($input: CreatePlatformInput!) { createPlatform(input: $input) { success id error { code } } }`;
+check("a TRUSTED user can't createPlatform", code(await gql(trusted, newPlatform, { input: { name: "Wii" } })), "FORBIDDEN");
+const wii = await gql(admin, newPlatform, { input: { name: "Wii", kind: "CONSOLE" } });
+check("ADMIN createPlatform", [wii.success, (await prisma.platform.findUniqueOrThrow({ where: { id: wii.id! } })).slug], [true, "wii"]);
+const SET_COMPAT = `mutation($d: ID!, $p: ID!) { setCompatibility(deviceId: $d, playsId: $p, method: BACKWARD_COMPATIBLE, note: "Wii U") { success id error { code } } }`;
+check("TRUSTED can't setCompatibility", code(await gql(trusted, SET_COMPAT, { d: wii.id, p: gba.id })), "FORBIDDEN");
+await gql(admin, SET_COMPAT, { d: wii.id, p: gba.id });
+await gql(admin, SET_COMPAT, { d: wii.id, p: gba.id });
+check("ADMIN setCompatibility upserts", await prisma.platformCompatibility.count({ where: { deviceId: wii.id! } }), 1);
+
+const CREATE_RELEASE = `mutation($input: CreateReleaseInput!) { createRelease(input: $input) { success id error { code } } }`;
+const relGba = await gql(trusted, CREATE_RELEASE, { input: { editionId: stdEdition.id, platformId: gba.id } });
+check("createRelease", relGba.success, true);
+check("a second release on the same platform is rejected", code(await gql(trusted, CREATE_RELEASE, { input: { editionId: stdEdition.id, platformId: gba.id } })), "ALREADY_EXISTS");
+const deviceOnly = await prisma.platform.create({ data: { name: "Analogue Pocket", slug: "pocket", hasReleases: false } });
+check("a device-only platform can't hold releases", code(await gql(trusted, CREATE_RELEASE, { input: { editionId: stdEdition.id, platformId: deviceOnly.id } })), "VALIDATION_ERROR");
+await gql(trusted, `mutation($id: ID!, $input: UpdateReleaseInput!) { updateRelease(id: $id, input: $input) { success id error { code } } }`, { id: relGba.id, input: { coverUrl: "https://x/gba.jpg" } });
+check("updateRelease", (await prisma.release.findUniqueOrThrow({ where: { id: relGba.id! } })).coverUrl, "https://x/gba.jpg");
+const SET_DATE = `mutation($r: ID!, $d: DateTime!) { setReleaseDate(releaseId: $r, region: JAPAN, date: $d) { success id error { code } } }`;
+await gql(trusted, SET_DATE, { r: relGba.id, d: "1996-02-27T00:00:00.000Z" });
+await gql(trusted, SET_DATE, { r: relGba.id, d: "1996-03-01T00:00:00.000Z" });
+check(
+  "setReleaseDate upserts per region",
+  (await prisma.releaseDate.findMany({ where: { releaseId: relGba.id! } })).map((d) => [d.region, d.date.toISOString()]),
+  [["JAPAN", "1996-03-01T00:00:00.000Z"]]
+);
+
+const CREATE_DLC = `mutation($input: CreateDlcInput!) { createDlc(input: $input) { success id error { code } } }`;
+const dlcMade = await gql(trusted, CREATE_DLC, { input: { gameId: made.id, name: "Cerulean Cave", releaseIds: [relGba.id] } });
+check("createDlc links releases", [dlcMade.success, await prisma.release.count({ where: { dlcs: { some: { id: dlcMade.id! } } } })], [true, 1]);
+await gql(trusted, `mutation($id: ID!, $input: UpdateDlcInput!) { updateDlc(id: $id, input: $input) { success id error { code } } }`, { id: dlcMade.id, input: { description: "A cave" } });
+check("updateDlc", (await prisma.dLC.findUniqueOrThrow({ where: { id: dlcMade.id! } })).description, "A cave");
+check("USER can't createDlc", code(await gql(plain, CREATE_DLC, { input: { gameId: made.id, name: "Nope" } })), "FORBIDDEN");
+
+console.log("achievement lists");
+const CREATE_SET = `mutation($input: CreateAchievementSetInput!) { createAchievementSet(input: $input) { success id error { code field } } }`;
+const mine = await gql(plain, CREATE_SET, { input: { gameId: made.id, title: "My checklist", type: "CUSTOM", visibility: "PRIVATE", releaseIds: [relGba.id] } });
+const mineRow = await prisma.achievementSet.findUniqueOrThrow({ where: { id: mine.id! } });
+check("a USER can create a PRIVATE CUSTOM list", [mine.success, mineRow.type, mineRow.visibility, mineRow.createdByUserId], [true, "CUSTOM", "PRIVATE", plain.id]);
+check("a USER can't create an OFFICIAL list", code(await gql(plain, CREATE_SET, { input: { gameId: made.id, title: "Trophies", type: "OFFICIAL", releaseIds: [relGba.id] } })), "FORBIDDEN");
+const wiiGame = await gql(trusted, CREATE_GAME, { input: { title: "Elsewhere" } });
+const elsewhereRelease = await prisma.release.create({
+  data: { platformId: gba.id, editionId: (await prisma.edition.findFirstOrThrow({ where: { gameId: wiiGame.id! } })).id },
+});
+check(
+  "linking a list to a release of another game is rejected",
+  code(await gql(trusted, CREATE_SET, { input: { gameId: made.id, title: "Cross", type: "OFFICIAL", releaseIds: [elsewhereRelease.id] } })),
+  "VALIDATION_ERROR"
+);
+const CREATE_ACH = `mutation($input: CreateAchievementInput!) { createAchievement(input: $input) { success id error { code } } }`;
+check(
+  "another user can't edit a CUSTOM list",
+  code(await gql(await prisma.user.create({ data: { supabaseId: "cur-other" } }), CREATE_ACH, { input: { achievementSetId: mine.id, title: "x" } })),
+  "NOT_FOUND"
+);
+check("the creator adds to their CUSTOM list", (await gql(plain, CREATE_ACH, { input: { achievementSetId: mine.id, title: "Catch 'em" } })).success, true);
+
+// A game with releases and runs to watch settling
+const fixture = async (label: string) => {
+  const g = await prisma.game.create({ data: { title: `Settle ${label}`, slug: `settle-${label}` } });
+  const ed = await prisma.edition.create({ data: { gameId: g.id, name: "Standard", slug: "standard", isDefault: true } });
+  const release = await prisma.release.create({ data: { editionId: ed.id, platformId: gba.id } });
+  const player = await prisma.user.create({ data: { supabaseId: `cur-player-${label}` } });
+  const newRun = (userId = player.id) => prisma.run.create({ data: { userId, releaseId: release.id, status: "PLAYING" } });
+  const list = (title: string, data: Record<string, unknown> = {}) =>
+    prisma.achievementSet.create({ data: { title, gameId: g.id, releases: { connect: { id: release.id } }, ...data } });
+  const ach = (setId: string, title: string) => prisma.achievement.create({ data: { title, achievementSetId: setId } });
+  const tick = (runId: string, achievementId: string) => prisma.runAchievement.create({ data: { runId, achievementId } });
+  return { g, ed, release, player, newRun, list, ach, tick };
+};
+
+// Flipping countsTowardTrophy off (by script) completes a run that only lacked that list
+const f1 = await fixture("flag");
+const main = await f1.list("Main");
+const restating = await f1.list("Restating");
+const m1 = await f1.ach(main.id, "m1");
+await f1.ach(restating.id, "r1");
+const run1 = await f1.newRun();
+await f1.tick(run1.id, m1.id);
+await settleReleaseTrophies(prisma, f1.release.id);
+check("a run lacking a list isn't complete", (await prisma.run.findUniqueOrThrow({ where: { id: run1.id } })).completedAt, null);
+await prisma.achievementSet.update({ where: { id: restating.id }, data: { countsTowardTrophy: false } });
+await settleReleaseTrophies(prisma, f1.release.id);
+check(
+  "countsTowardTrophy off completes the run and awards the trophy",
+  [(await prisma.run.findUniqueOrThrow({ where: { id: run1.id } })).completedAt !== null, await prisma.trophy.count({ where: { runId: run1.id } })],
+  [true, 1]
+);
+
+// Deleting the one achievement a run lacked completes it
+const f2 = await fixture("delete");
+const list2 = await f2.list("Main");
+const d1 = await f2.ach(list2.id, "d1");
+const d2 = await f2.ach(list2.id, "d2");
+const run2 = await f2.newRun();
+await f2.tick(run2.id, d1.id);
+check("a run lacking an achievement isn't complete", (await runProgress(prisma, run2.id)).total, 2);
+const DEL_ACH = `mutation($id: ID!) { deleteAchievement(id: $id) { success id error { code } } }`;
+check("a USER can't delete from an OFFICIAL list", code(await gql(plain, DEL_ACH, { id: d2.id })), "FORBIDDEN");
+check("TRUSTED deleteAchievement", (await gql(trusted, DEL_ACH, { id: d2.id })).success, true);
+check(
+  "deleting the lacked achievement completes the run",
+  [(await prisma.run.findUniqueOrThrow({ where: { id: run2.id } })).completedAt !== null, await prisma.trophy.count({ where: { runId: run2.id } })],
+  [true, 1]
+);
+
+// Deleting a whole list settles too
+const f3 = await fixture("dellist");
+const keep = await f3.list("Keep");
+const drop = await f3.list("Drop");
+const k1 = await f3.ach(keep.id, "k1");
+await f3.ach(drop.id, "x1");
+const run3 = await f3.newRun();
+await f3.tick(run3.id, k1.id);
+check("TRUSTED deleteAchievementSet", (await gql(trusted, `mutation($id: ID!) { deleteAchievementSet(id: $id) { success id error { code } } }`, { id: drop.id })).success, true);
+check("deleting a list completes a run that lacked only it", (await prisma.run.findUniqueOrThrow({ where: { id: run3.id } })).completedAt !== null, true);
+
+// A raised bar never takes a trophy away
+const f4 = await fixture("dlcbar");
+const base = await f4.list("Main");
+const b1 = await f4.ach(base.id, "b1");
+const dlc4 = await prisma.dLC.create({ data: { gameId: f4.g.id, name: "Expansion", slug: "expansion" } });
+const dlcList = await f4.list("Expansion list", { dlcId: dlc4.id });
+await f4.ach(dlcList.id, "e1");
+const holder = await f4.newRun();
+await f4.tick(holder.id, b1.id);
+await settleReleaseTrophies(prisma, f4.release.id);
+const heldAt = (await prisma.run.findUniqueOrThrow({ where: { id: holder.id } })).completedAt;
+const fresh = await f4.newRun((await prisma.user.create({ data: { supabaseId: "cur-player-dlcbar-2" } })).id);
+check("the holder is complete before the DLC is included", heldAt !== null, true);
+const include = await gql(trusted, UPDATE_EDITION, { id: f4.ed.id, input: { includedDlcIds: [dlc4.id] } });
+check("updateEdition includedDlcIds", [include.success, await prisma.edition.count({ where: { id: f4.ed.id, includedDlcs: { some: { id: dlc4.id } } } })], [true, 1]);
+const after = await prisma.run.findUniqueOrThrow({ where: { id: holder.id } });
+check("a raised bar keeps the holder's completedAt and Trophy", [after.completedAt?.getTime(), await prisma.trophy.count({ where: { runId: holder.id } })], [heldAt?.getTime(), 1]);
+check("a run that wasn't complete now counts the DLC list", await runProgress(prisma, fresh.id), { ticked: 0, total: 2 });
+// Lowering the bar again settles: the run lacking only the DLC list completes
+await f4.tick(fresh.id, b1.id);
+await gql(trusted, UPDATE_EDITION, { id: f4.ed.id, input: { includedDlcIds: [] } });
+check("removing the DLC lowers the bar and completes the run lacking it", (await prisma.run.findUniqueOrThrow({ where: { id: fresh.id } })).completedAt !== null, true);
+
+// Changing a list's releases settles the ones it left
+const f5 = await fixture("unlink");
+const extra = await f5.list("Extra");
+const extraAch = await f5.ach(extra.id, "x");
+const base5 = await f5.list("Base");
+const b5 = await f5.ach(base5.id, "b");
+const run5 = await f5.newRun();
+await f5.tick(run5.id, b5.id);
+check("lacking the extra list, not complete", (await runProgress(prisma, run5.id)).total, 2);
+await gql(trusted, `mutation($id: ID!, $input: UpdateAchievementSetInput!) { updateAchievementSet(id: $id, input: $input) { success id error { code } } }`, {
+  id: extra.id,
+  input: { releaseIds: [] },
+});
+check("unlinking a list from a release completes the run lacking it", (await prisma.run.findUniqueOrThrow({ where: { id: run5.id } })).completedAt !== null, true);
+void extraAch;
+check("updateAchievementSet takes no countsTowardTrophy", code(await gql(trusted, `mutation($id: ID!) { updateAchievementSet(id: $id, input: { countsTowardTrophy: false }) { success id error { code } } }`, { id: extra.id }).catch(() => ({ success: false, id: null, error: { code: "REJECTED", field: null } }))), "REJECTED");
 
 await finish();
