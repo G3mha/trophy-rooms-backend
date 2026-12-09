@@ -419,13 +419,8 @@ export const games: CuratedGame[] = [
   { game: "dark-souls", title: "Dark Souls", igdbSlug: "dark-souls", releases: [{ platform: "ps3", date: "2011-10-04" }, { platform: "xbox-360", date: "2011-10-04" }] },
   // 11b: IGDB's slug is divinity-original-sin-ii (#11800, fetched 2026-12-09); the guessed one made a second Game
   { game: "divinity-original-sin-2", igdbId: 11800, title: "Divinity: Original Sin 2", igdbSlug: "divinity-original-sin-ii", releases: [{ platform: "steam", date: "2017-09-14" }] },
-  // Its slug was gta-the-trilogy-definitive-edition; a Game created here takes IGDB's
-  {
-    game: "grand-theft-auto-the-trilogy-the-definitive-edition",
-    title: "Grand Theft Auto: The Trilogy - The Definitive Edition",
-    igdbSlug: "grand-theft-auto-the-trilogy-the-definitive-edition",
-    releases: ["switch", "ps4", "ps5", "xbox-one", "xbox-series"].map((platform) => ({ platform, date: "2021-11-11" })),
-  },
+  // grand-theft-auto-the-trilogy-the-definitive-edition: dropped (R34). It's a compilation, so a Product holding the three
+  // Definitive Editions (compilations), not a Game
 
   // import-switch2-special-editions.ts: a family it created, Switch Releases it added, dates it set
   {
@@ -1969,6 +1964,24 @@ export const editions: CuratedEdition[] = [
       { platform: "switch", igdbId: 158980, date: "2023-04-19" },
     ],
   },
+  // R34: the GTA Definitive Editions, remasters of each original (IGDB, fetched 2026-12-09: III #178123, Vice City #178125,
+  // San Andreas #178126) that import-game-relations.ts names Remastered. PC, PS4, PS5, Switch, Xbox One and Xbox Series
+  // 2021-11-11, iOS and Android 2023-12-14; IGDB has Vice City's Xbox Series release as a next-gen patch, not a release
+  ...(
+    [
+      ["grand-theft-auto-iii", 730, 178123, true],
+      ["grand-theft-auto-vice-city", 733, 178125, false],
+      ["grand-theft-auto-san-andreas", 732, 178126, true],
+    ] as const
+  ).map(([game, igdbId, remaster, series]) => ({
+    game,
+    igdbId,
+    name: "Definitive Edition",
+    releases: [
+      ...["pc", "ps4", "ps5", "switch", "xbox-one", ...(series ? ["xbox-series"] : [])].map((platform) => ({ platform, igdbId: remaster, date: "2021-11-11" })),
+      ...["ios", "android"].map((platform) => ({ platform, igdbId: remaster, date: "2023-12-14" })),
+    ],
+  })),
   // R19 (11b): the Pixel Remasters of II to VI as an Edition of each original, as FF I's. IGDB ids and dates as IGDB has them
   // (fetched 2026-12-09): PC, iOS and Android first, PS4 and Switch 2023-04-19, Xbox Series 2024-09-26. V's and VI's were
   // the import's Remastered Editions, renamed
@@ -2921,6 +2934,19 @@ export const compilations: CuratedCompilation[] = [
     ],
     products: [physical("ps4"), physical("switch")],
     note: "the Pixel Remasters are sold alone too",
+  },
+  // R34: was a games entry. IGDB's bundle (#53070, fetched 2026-12-09) holds the three Definitive Editions, on Switch, PS4,
+  // PS5, Xbox One, Xbox Series and PC; Vice City's Xbox Series Release is made here, as IGDB has none (R24)
+  {
+    name: "Grand Theft Auto: The Trilogy - The Definitive Edition",
+    igdbSlugs: ["grand-theft-auto-the-trilogy-the-definitive-edition--1"],
+    members: [
+      { game: "grand-theft-auto-iii", igdbId: 730, edition: "Definitive Edition" },
+      { game: "grand-theft-auto-vice-city", igdbId: 733, edition: "Definitive Edition" },
+      { game: "grand-theft-auto-san-andreas", igdbId: 732, edition: "Definitive Edition" },
+    ],
+    products: [...["switch", "ps4", "ps5", "xbox-one", "xbox-series"].map((platform) => physical(platform)), { platform: "pc", format: "DIGITAL" }],
+    note: "remaster collection",
   },
   // Castlevania Double Pack: no script in scripts/ holds its data, so it's left out (R22)
 ];
