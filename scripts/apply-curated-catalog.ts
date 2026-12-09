@@ -449,6 +449,12 @@ async function applyEdition(ctx: Context, game: Game, spec: EditionSpec, out: Ou
         out.create(`${what} created`);
       }
     }
+    if (curated.igdbId !== undefined && release.igdbId === null) {
+      // Made before the entry named its IGDB entry (an expanded game no import makes): the restore finds it by this id
+      await tx.release.update({ where: { id: release.id }, data: { igdbId: curated.igdbId } });
+      release.igdbId = curated.igdbId;
+      out.update(`${what} IGDB id set`);
+    }
     await setDate(tx, release, curated, out, what);
     await setCover(tx, release, url, out, what);
   }

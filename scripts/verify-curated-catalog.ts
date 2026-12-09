@@ -912,6 +912,22 @@ check(
   ]
 );
 
+console.log("task 11c");
+// An editions entry made Kart's Deluxe Switch Release without an IGDB id (an IGDB expanded game no import makes); naming the
+// id later sets it on that Release, so a cached copy of it is found
+await resetDatabase();
+await seedPlatforms(prisma, true);
+const kart = await game("kart", "Kart", 9950);
+await release(kart.editions[0]!.id, "wii-u", 9950);
+const deluxe = (igdbId?: number): Catalog => ({ ...empty, editions: [{ game: "kart", name: "Deluxe", releases: [{ platform: "switch", igdbId, date: "2017-04-28" }] }] });
+const deluxeRuns = [await applyCuratedCatalog(prisma, deluxe(), { apply: true })];
+deluxeRuns.push(await applyCuratedCatalog(prisma, deluxe(9951), { apply: true }), await applyCuratedCatalog(prisma, deluxe(9951), { apply: true }));
+check(
+  "a curated Release's IGDB id is set on the Release that lacks one, once",
+  [deluxeRuns.map(statuses), (await prisma.release.findMany({ where: { edition: { gameId: kart.id } }, orderBy: { igdbId: "asc" } })).map((row) => row.igdbId)],
+  [[{ "edition kart / Deluxe": "created" }, { "edition kart / Deluxe": "updated" }, { "edition kart / Deluxe": "unchanged" }], [9950, 9951]]
+);
+
 console.log("real data against an empty catalog");
 await resetDatabase();
 await seedPlatforms(prisma, true);

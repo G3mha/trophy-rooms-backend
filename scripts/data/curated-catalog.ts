@@ -28,7 +28,8 @@ export type Cover = { url: string } | { igdbSlugs: string[] };
 export interface CuratedRelease {
   platform: string;
   // The IGDB entry this Release is: an existing Release of the Game with this
-  // id on the platform, under another Edition, is moved to this one
+  // id on the platform, under another Edition, is moved to this one, and the
+  // Release found without an IGDB id takes it
   igdbId?: number;
   // The Release's date. Without `region` it's the old catalog's one date per
   // release: when none of its ReleaseDates is on this day, they're replaced by
