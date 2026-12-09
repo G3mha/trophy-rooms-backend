@@ -39,10 +39,11 @@ import { DLCType, GameType, PrismaClient, Region, type Prisma } from "@prisma/cl
 import { getCoverUrl, igdb } from "../src/lib/igdb.js";
 import { normalizeForSearch } from "../src/lib/normalize-search.js";
 import { settleReleaseTrophies } from "../src/lib/trophies.js";
-import { editionName, slugify } from "./lib/catalog-import.js";
+import { editionName, gameSlug, slugify } from "./lib/catalog-import.js";
 import { dlcName, findOrCreateDlc } from "./lib/dlc.js";
 import { readReviewSheet } from "./lib/review-sheet.js";
-import type { Cover, CuratedCatalog, CuratedRelease, GameRef } from "./data/curated-catalog.js";
+import { foldBlocker, foldInto, gamesWithData } from "./import-game-relations.js";
+import type { Cover, CuratedCatalog, CuratedGame, CuratedRelease, GameRef, Switch2Edition } from "./data/curated-catalog.js";
 
 // "needs review": a Switch 2 plan row nobody has reviewed yet, written to the review CSV; it doesn't fail the run
 export type Status = "created" | "updated" | "removed" | "unchanged" | "absent" | "unmatched" | "needs review";
@@ -102,8 +103,17 @@ export function validateCatalog(catalog: CuratedCatalog, platforms: ReadonlySet<
       platform(label, release.platform);
       date(label, release.date);
       cover(label, release.cover);
+      for (const [region, value] of Object.entries(release.dates ?? {})) {
+        if (!(region in Region)) problems.push(`${label}: unknown region ${region}`);
+        date(label, value);
+      }
     }
   };
+  for (const merge of catalog.merges) {
+    const label = `merge ${merge.game}`;
+    once(label);
+    if (merge.sources.length === 0 || merge.sources.includes(merge.target)) problems.push(`${label}: needs sources other than its target`);
+  }
   for (const entry of catalog.games) {
     const label = `game ${entry.game}`;
     releases(label, entry.releases);
@@ -122,6 +132,7 @@ export function validateCatalog(catalog: CuratedCatalog, platforms: ReadonlySet<
     const label = fix.kind === "move" ? `move ${fix.game} ${fix.from} -> ${fix.to}` : `remove ${fix.game} / ${fix.platform}`;
     once(label);
     if (fix.kind === "move") {
+      if (fix.igdbSlug && !IGDB_SLUG.test(fix.igdbSlug)) problems.push(`${label}: bad IGDB slug`);
       platform(label, fix.from);
       platform(label, fix.to);
       date(label, fix.date);
@@ -184,15 +195,26 @@ class Outcome {
   }
 }
 
+// The Game with this IGDB id, else the one Game holding a Release with it
+async function gameByIgdbId(tx: Tx, igdbId: number) {
+  const own = await tx.game.findUnique({ where: { igdbId } });
+  if (own) return own;
+  const owners = await tx.game.findMany({ where: { editions: { some: { releases: { some: { igdbId } } } } }, take: 2 });
+  return owners.length === 1 ? owners[0]! : null;
+}
+
+const holds = async (tx: Tx, game: { id: string; igdbId: number | null }, igdbId: number) =>
+  game.igdbId === igdbId || (await tx.release.count({ where: { igdbId, edition: { gameId: game.id } } })) > 0;
+
 async function findGame(tx: Tx, ref: GameRef) {
   const bySlug = await tx.game.findUnique({ where: { slug: ref.game } });
-  if (bySlug) return bySlug;
   if (ref.igdbId !== undefined) {
-    const own = await tx.game.findUnique({ where: { igdbId: ref.igdbId } });
-    if (own) return own;
-    const owners = await tx.game.findMany({ where: { editions: { some: { releases: { some: { igdbId: ref.igdbId } } } } }, take: 2 });
-    if (owners.length === 1) return owners[0]!;
+    // Old slugs with collision suffixes (3d-minigolf-1) followed import order, so in this
+    // catalog the slug can be another game's: the IGDB id decides
+    if (bySlug && (await holds(tx, bySlug, ref.igdbId))) return bySlug;
+    return gameByIgdbId(tx, ref.igdbId);
   }
+  if (bySlug) return bySlug;
   if (ref.title) {
     const titled = await tx.game.findMany({ where: { title: { equals: ref.title, mode: "insensitive" } }, take: 2 });
     if (titled.length === 1) return titled[0]!;
@@ -217,13 +239,29 @@ function coverUrl(ctx: Context, cover: Cover, out: Outcome): string | null {
   return url ?? null;
 }
 
-// The curated date, unless the Release already has a ReleaseDate on that day
-async function setDate(tx: Tx, release: Release, curated: { date?: string; region?: Region }, out: Outcome, what: string) {
-  if (!curated.date || release.releaseDates.some((row) => day(row.date) === curated.date)) return;
-  await tx.releaseDate.deleteMany({ where: { releaseId: release.id } });
-  const row = await tx.releaseDate.create({ data: { releaseId: release.id, region: curated.region ?? Region.WORLDWIDE, date: utc(curated.date) } });
-  release.releaseDates = [row];
-  out.update(`${what} dated ${curated.date}`);
+/**
+ * A `date` without a region is the old catalog's one date: unless a ReleaseDate is already on
+ * that day, it replaces them all with a WORLDWIDE row. A date with its region (`date` +
+ * `region`, or `dates`) is only that region's row; the other regions stay as they are.
+ */
+async function setDate(tx: Tx, release: Release, curated: Pick<CuratedRelease, "date" | "region" | "dates">, out: Outcome, what: string) {
+  if (curated.date && !curated.region && !release.releaseDates.some((row) => day(row.date) === curated.date)) {
+    await tx.releaseDate.deleteMany({ where: { releaseId: release.id } });
+    release.releaseDates = [await tx.releaseDate.create({ data: { releaseId: release.id, region: Region.WORLDWIDE, date: utc(curated.date) } })];
+    out.update(`${what} dated ${curated.date}`);
+  }
+  const regional = { ...(curated.date && curated.region ? { [curated.region]: curated.date } : {}), ...curated.dates };
+  for (const [region, date] of Object.entries(regional) as Array<[Region, string]>) {
+    const row = release.releaseDates.find((existing) => existing.region === region);
+    if (row && day(row.date) === date) continue;
+    const saved = await tx.releaseDate.upsert({
+      where: { releaseId_region: { releaseId: release.id, region } },
+      create: { releaseId: release.id, region, date: utc(date) },
+      update: { date: utc(date) },
+    });
+    release.releaseDates = [...release.releaseDates.filter((existing) => existing.region !== region), saved];
+    out.update(`${what} dated ${date} in ${region}`);
+  }
 }
 
 async function setCover(tx: Tx, release: Release, url: string | null, out: Outcome, what: string) {
@@ -343,7 +381,6 @@ async function applyEdition(ctx: Context, game: Game, spec: EditionSpec, out: Ou
             platformId: id,
             igdbId: curated.igdbId ?? null,
             coverUrl: url,
-            releaseDates: curated.date ? { create: { region: curated.region ?? Region.WORLDWIDE, date: utc(curated.date) } } : undefined,
           },
           include: { releaseDates: true },
         });
@@ -369,6 +406,47 @@ async function applyEdition(ctx: Context, game: Game, spec: EditionSpec, out: Ou
     dlcChanged = true;
   }
   if (dlcChanged) for (const release of target.releases) out.settle.add(release.id);
+}
+
+/** A games entry: the Game found (fields set, releases made sure of) or created from its title and releases. */
+async function applyGame(ctx: Context, entry: CuratedGame, out: Outcome) {
+  const { tx } = ctx;
+  const fromIgdb = entry.igdbSlug ? ctx.igdbGames.get(entry.igdbSlug) : undefined;
+  const igdbId = entry.igdbId ?? fromIgdb?.id;
+  let game = await findGame(tx, { ...entry, igdbId });
+  const cover = entry.cover ? coverUrl(ctx, entry.cover, out) : null;
+  if (!game) {
+    if (!entry.title || !entry.releases?.length) return out.problem("not in the catalog, and a title and a release are needed to create it");
+    const first = entry.firstReleaseDate ?? entry.releases.map((release) => release.date).filter((date): date is string => !!date).sort()[0];
+    // The global rule: IGDB's slug without its UUID, -1, -2 while taken
+    const igdbGame = { id: igdbId ?? 0, slug: entry.igdbSlug ?? entry.game };
+    const base = gameSlug(igdbGame, entry.title, new Set());
+    const taken = new Set((await tx.game.findMany({ where: { slug: { startsWith: base } }, select: { slug: true } })).map((row) => row.slug));
+    game = await tx.game.create({
+      data: {
+        title: entry.title,
+        slug: gameSlug(igdbGame, entry.title, taken),
+        searchTitle: normalizeForSearch(entry.title),
+        igdbId: igdbId ?? null,
+        description: entry.description ?? fromIgdb?.summary ?? null,
+        coverUrl: cover ?? fromIgdb?.cover ?? null,
+        firstReleaseDate: first ? utc(first) : null,
+        type: GameType.BASE_GAME,
+        editions: { create: { name: "Standard", slug: STANDARD, isDefault: true } },
+      },
+    });
+    out.create(`Game ${game.slug} created`);
+  } else {
+    const data: Prisma.GameUpdateInput = {};
+    if (entry.firstReleaseDate && (game.firstReleaseDate && day(game.firstReleaseDate)) !== entry.firstReleaseDate) data.firstReleaseDate = utc(entry.firstReleaseDate);
+    if (entry.description !== undefined && game.description !== entry.description) data.description = entry.description;
+    if (cover && game.coverUrl !== cover) data.coverUrl = cover;
+    if (Object.keys(data).length > 0) {
+      game = await tx.game.update({ where: { id: game.id }, data });
+      out.update(`set ${Object.keys(data).join(", ")}`);
+    }
+  }
+  if (entry.releases?.length) await applyEdition(ctx, game, { name: "Standard", releases: entry.releases, anyEdition: true }, out);
 }
 
 // A Game the import kept apart that is this Edition of `game` ("Mario Kart 8 Deluxe" for
@@ -427,43 +505,48 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
       if (result.status !== "unchanged") log(`  ${result.status.padEnd(9)} ${label}${result.detail ? `: ${result.detail}` : ""}`);
     };
 
-    log("\nGames");
-    for (const entry of catalog.games) {
-      await record(`game ${entry.game}`, async (out) => {
-        const fromIgdb = entry.igdbSlug ? igdbGames.get(entry.igdbSlug) : undefined;
-        const igdbId = entry.igdbId ?? fromIgdb?.id;
-        let game = await findGame(tx, { ...entry, igdbId });
-        const cover = entry.cover ? coverUrl(ctx, entry.cover, out) : null;
-        if (!game) {
-          if (!entry.title || !entry.releases?.length) return out.problem("not in the catalog, and a title and a release are needed to create it");
-          const first = entry.firstReleaseDate ?? entry.releases.map((release) => release.date).filter((date): date is string => !!date).sort()[0];
-          game = await tx.game.create({
-            data: {
-              title: entry.title,
-              slug: entry.game,
-              searchTitle: normalizeForSearch(entry.title),
-              igdbId: igdbId ?? null,
-              description: entry.description ?? fromIgdb?.summary ?? null,
-              coverUrl: cover ?? fromIgdb?.cover ?? null,
-              firstReleaseDate: first ? utc(first) : null,
-              type: GameType.BASE_GAME,
-              editions: { create: { name: "Standard", slug: STANDARD, isDefault: true } },
-            },
-          });
-          out.create("Game created");
-        } else {
-          const data: Prisma.GameUpdateInput = {};
-          if (entry.firstReleaseDate && (game.firstReleaseDate && day(game.firstReleaseDate)) !== entry.firstReleaseDate) data.firstReleaseDate = utc(entry.firstReleaseDate);
-          if (entry.description !== undefined && game.description !== entry.description) data.description = entry.description;
-          if (cover && game.coverUrl !== cover) data.coverUrl = cover;
-          if (Object.keys(data).length > 0) {
-            game = await tx.game.update({ where: { id: game.id }, data });
-            out.update(`set ${Object.keys(data).join(", ")}`);
+    // First, so the entries below find the folded Games
+    log("\nMerges");
+    for (const merge of catalog.merges) {
+      await record(`merge ${merge.game}`, async (out) => {
+        const original = await gameByIgdbId(tx, merge.target);
+        if (!original) return out.problem(`no Game for IGDB #${merge.target}`);
+        let folded = false;
+        for (const id of merge.sources) {
+          const source = await tx.game.findUnique({ where: { igdbId: id } });
+          if (!source || source.id === original.id) {
+            // Folded already or never made a Game: absent. A Release of a third Game isn't
+            const owner = source ? null : await gameByIgdbId(tx, id);
+            if (owner && owner.id !== original.id) out.problem(`IGDB #${id} is a Release of ${owner.slug}`);
+            continue;
           }
+          // Task 5's rule for a port: Standard when the titles match, else the name past the target's
+          const name = editionName(source.title, original.title);
+          const editions = await editionsOf(tx, original.id);
+          const fold = {
+            source: { ...source, first: source.firstReleaseDate },
+            original: { ...original, first: original.firstReleaseDate },
+            name,
+            target: name ? editions.find((row) => row.slug === slugify(name)) : editions.find((row) => row.isDefault),
+            moving: await tx.release.findMany({ where: { edition: { gameId: source.id } }, select: { id: true, platformId: true, coverUrl: true } }),
+            hasData: (await gamesWithData(tx, [source.id])).size > 0,
+          };
+          const blocker = foldBlocker(fold);
+          if (blocker) {
+            out.problem(`IGDB #${id} (${source.slug}): ${blocker}`);
+            continue;
+          }
+          await foldInto(tx, fold);
+          for (const release of fold.moving) out.settle.add(release.id);
+          out.update(`folded ${source.slug} (${name || "Standard"})`);
+          folded = true;
         }
-        if (entry.releases?.length) await applyEdition(ctx, game, { name: "Standard", releases: entry.releases, anyEdition: true }, out);
+        if (!folded && !out.failed) return { label: `merge ${merge.game}`, status: "absent" };
       });
     }
+
+    log("\nGames");
+    for (const entry of catalog.games) await record(`game ${entry.game}`, (out) => applyGame(ctx, entry, out));
 
     log("\nDLC");
     for (const entry of catalog.dlcs) {
@@ -487,11 +570,14 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
     for (const fix of catalog.releaseFixes) {
       if (fix.kind === "move") {
         await record(`move ${fix.game} ${fix.from} -> ${fix.to}`, async (out) => {
+          // The import drops a release IGDB has undated, so the moved one may be on neither platform
+          const target: CuratedRelease = { platform: fix.to, igdbId: fix.igdbId, date: fix.date };
           const game = await findGame(tx, fix);
-          if (!game) return out.problem("no such game");
+          if (!game) return applyGame(ctx, { game: fix.game, igdbId: fix.igdbId, igdbSlug: fix.igdbSlug, title: fix.title, releases: [target] }, out);
           const [from, to] = await Promise.all([fix.from, fix.to].map((slug) => releasesOn(tx, game.id, ctx.platformIds.get(platformSlug(slug))!)));
           if (from!.length === 0) {
-            if (to!.length !== 1) return out.problem(to!.length ? `${to!.length} Releases on ${fix.to}` : `no Release on ${fix.from} or ${fix.to}`);
+            if (to!.length === 0) return applyEdition(ctx, game, { name: "Standard", releases: [target] }, out);
+            if (to!.length > 1) return out.problem(`${to!.length} Releases on ${fix.to}`);
             return setDate(tx, to![0]!, fix, out, `${fix.to} Release`);
           }
           const release = from![0]!;
@@ -530,13 +616,18 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
 
     if (options.switch2Plan) log(`\nSwitch 2 plan (${plan.length} rows to name)`);
     const switch2 = ctx.platformIds.get("switch-2")!;
+    const named = new Set<Switch2Edition>();
     for (const { values } of plan) {
       await record(`switch-2 ${values.family_slug}`, async (out) => {
         const igdbId = Number(/#(\d+)/.exec(values.igdb_game)?.[1]) || undefined;
+        // The plan's slug is this catalog's
+        const game = await findGame(tx, { game: values.family_slug });
+        // A reviewed row by IGDB id, else by slug if the Game holds its IGDB id: an old slug can be another game's now
+        const bySlug = catalog.switch2Editions.find((row) => row.game === values.family_slug);
         const reviewed =
-          catalog.switch2Editions.find((row) => row.game === values.family_slug) ??
-          (igdbId !== undefined ? catalog.switch2Editions.find((row) => row.igdbId === igdbId) : undefined);
-        const game = await findGame(tx, { game: values.family_slug, igdbId, title: values.game });
+          (igdbId !== undefined ? catalog.switch2Editions.find((row) => row.igdbId === igdbId) : undefined) ??
+          (bySlug && (bySlug.igdbId === undefined || (game && (await holds(tx, game, bySlug.igdbId)))) ? bySlug : undefined);
+        if (reviewed) named.add(reviewed);
         const editions = game ? await editionsOf(tx, game.id) : [];
         const holder = editions.find((edition) => edition.releases.some((release) => release.platformId === switch2));
         if (!reviewed) {
@@ -568,6 +659,12 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
           out
         );
       });
+    }
+    // Reviewed rows no plan row names would otherwise never apply
+    if (!options.switch2Plan) log("\nNo --switch2-plan: the reviewed Switch 2 rows can't be applied");
+    for (const row of catalog.switch2Editions) {
+      if (row.decision !== "added" || named.has(row)) continue;
+      await record(`switch-2 ${row.game}`, async (out) => out.problem(options.switch2Plan ? "not in the Switch 2 plan" : "no --switch2-plan given"));
     }
     if (!options.apply) throw ROLLBACK;
   };
