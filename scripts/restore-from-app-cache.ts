@@ -8,7 +8,8 @@
  * - Game: the IGDB cover image id in the cached cover URL, looked up once
  *   (fetchGameByCoverImageId, kept in <recovery>/cover-ids.json), to the Game
  *   holding that IGDB id, or holding a Release with it. A cover two cached
- *   titles share (Super Mario Galaxy and Galaxy 2) is never looked up.
+ *   titles share (Super Mario Galaxy and Galaxy 2) is never looked up: the
+ *   one Game with the cached title is the entry's.
  * - Release: the cached platform (steam is pc) under the Edition the cached
  *   name names. No name is the default Edition, or the Game's only Release on
  *   the platform. A name that only adds physical extras (Sifu's Vengeance
@@ -20,7 +21,9 @@
  *   Switch Release on a Switch 2, backward compatible (a Run's copy must hold
  *   its Release), also when the Game has a Switch 2 Release: then it's listed
  *   as maybe the Switch 2 Edition via upgrade pack. If the cached copy is a
- *   Switch copy that didn't restore, the entry goes to review.
+ *   Switch copy that didn't restore, the entry goes to review. An entry on
+ *   Switch 2 with no cached copy, of a Game with no Switch 2 Release, plays the
+ *   owner's one restored copy holding the Game's Switch Release.
  * - A bundle is the curated compilation Product of that name on the platform
  *   (no creator): the copy's region, else WORLDWIDE. Without one, the owner's
  *   Product of that name, platform and region holding its members' Releases
@@ -204,11 +207,15 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
 
     type CatalogGame = NonNullable<Awaited<ReturnType<typeof loadGame>>>;
     const loadGame = (where: Prisma.GameWhereUniqueInput) => tx.game.findUnique({ where, include: { editions: { include: { releases: true } } } });
-    async function findGame(url: string | null | undefined): Promise<CatalogGame | string> {
+    async function findGame(url: string | null | undefined, title: string | undefined): Promise<CatalogGame | string> {
       const id = coverImageId(url);
       if (!id) return "no IGDB cover";
       const titles = titlesByCover.get(id)!;
-      if (titles.size > 1) return `cover shared by ${[...titles].sort().join(" and ")}`;
+      if (titles.size > 1) {
+        // The cached title tells them apart (Super Mario Galaxy and Galaxy 2 carry their compilation's cover)
+        const titled = await tx.game.findMany({ where: { title: { equals: title ?? "", mode: "insensitive" } }, select: { id: true }, take: 2 });
+        return (titled.length === 1 && (await loadGame({ id: titled[0]!.id }))) || `cover shared by ${[...titles].sort().join(" and ")}`;
+      }
       const igdbId = coverIds[id];
       if (igdbId == null) return `no IGDB game has cover ${id}`;
       const game = await loadGame({ igdbId });
@@ -272,7 +279,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
           let problem = !platformId ? `unknown platform ${item.platform.slug}` : members.length === 0 ? "no compilation Product, and no members cached" : undefined;
           const releaseIds: string[] = [];
           for (const member of problem ? [] : members) {
-            const game = await findGame(member.coverUrl);
+            const game = await findGame(member.coverUrl, member.title);
             const found = typeof game === "string" ? game : findRelease(game, null, item.platform.slug);
             if (typeof found === "string") {
               problem = `no compilation Product, and member ${member.title}: ${found}`;
@@ -293,7 +300,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
           }
         }
       } else {
-        const game = await findGame(item.game?.coverUrl);
+        const game = await findGame(item.game?.coverUrl, item.game?.title);
         if (typeof game === "string") {
           review.push({ ...row, reason: game });
           continue;
@@ -340,15 +347,22 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
         review.push({ ...row, reason: `unknown status ${entry.status}` });
         continue;
       }
-      const game = await findGame(entry.gameCoverUrl);
+      const game = await findGame(entry.gameCoverUrl, entry.gameTitle);
       if (typeof game === "string") {
         review.push({ ...row, reason: game });
         continue;
       }
-      const copy = copies.get(entry.gameId) ?? entry.bundles.map((bundle) => copies.get(`bundle:${bundle.name}`)).find(Boolean);
       const deviceId = platformIds.get(platformSlug(slug));
-      // A Switch copy played on Switch 2 is the Switch Release, backward compatible: a Run's copy must hold its Release
       const releases = game.editions.flatMap((edition) => edition.releases);
+      // An entry on Switch 2 the cache ties to no copy, of a Game with no Switch 2 Release, plays the owner's one restored
+      // copy holding its Switch Release (the Galaxy runs and their compilation)
+      const held =
+        deviceId === switch2 && !releases.some((row) => row.platformId === switch2)
+          ? [...copies.values()].filter((restored) => releases.some((row) => row.platformId === switch1 && restored.releaseIds.has(row.id)))
+          : [];
+      const copy =
+        copies.get(entry.gameId) ?? entry.bundles.map((bundle) => copies.get(`bundle:${bundle.name}`)).find(Boolean) ?? (held.length === 1 ? held[0] : undefined);
+      // A Switch copy played on Switch 2 is the Switch Release, backward compatible: a Run's copy must hold its Release
       let release = deviceId === switch2 && copy ? releases.find((row) => row.platformId === switch1 && copy.releaseIds.has(row.id)) : undefined;
       let method: PlayMethod = PlayMethod.NATIVE;
       if (release) {
@@ -427,7 +441,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
         }
         target = { productId: product.id };
       } else {
-        const game = await findGame(item.displayCoverUrl);
+        const game = await findGame(item.displayCoverUrl, item.displayTitle);
         const found = typeof game === "string" ? game : findRelease(game, null, slug);
         if (typeof found === "string") {
           review.push({ ...row, reason: found });

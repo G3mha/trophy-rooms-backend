@@ -74,8 +74,8 @@ async function game(title: string, igdbId: number, platforms: string[]) {
 }
 const star = await game("Star Drift", 9001, ["nds", "pc"]);
 const hero = await game("Hero Quest", 9002, ["switch"]);
-await game("Sky Galaxy", 9010, ["switch"]);
-await game("Sky Galaxy 2", 9011, ["switch"]);
+const skyGalaxy = await game("Sky Galaxy", 9010, ["switch"]);
+const skyGalaxy2 = await game("Sky Galaxy 2", 9011, ["switch"]);
 const trio = await game("Trio One", 9003, ["switch", "pc"]);
 const kart = await game("Kart Rush", 9004, ["gba"]);
 const boulder = await game("Boulder Dash", 9005, ["gba"]);
@@ -97,6 +97,16 @@ const trioSwitch = await prisma.product.create({
 });
 const trioSteam = await prisma.product.create({
   data: { name: "Trio Pack", platformId: await platformId("pc"), format: ProductFormat.DIGITAL, storefront: "Steam", region: Region.WORLDWIDE, releases: { connect: { id: trio.releases.get("pc")! } } },
+});
+// The Sky Pack compilation holds both Sky Galaxies, which share its cover in the cache
+const skyPack = await prisma.product.create({
+  data: {
+    name: "Sky Pack",
+    platformId: await platformId("switch"),
+    format: ProductFormat.CARTRIDGE,
+    region: Region.WORLDWIDE,
+    releases: { connect: [{ id: skyGalaxy.releases.get("switch")! }, { id: skyGalaxy2.releases.get("switch")! }] },
+  },
 });
 // Kart Rush's list grew from three to four since the cache, and was renamed
 await prisma.achievementSet.create({
@@ -139,7 +149,7 @@ const tables = async () => ({
 });
 const reviewRows = () => readFileSync(join(recoveryDir, "review.csv"), "utf8").trim().split("\n").slice(1);
 const reasonFor = (title: string) => reviewRows().filter((row) => row.includes(title));
-const expected = { users: 1, products: 6, copies: 7, runs: 8, ticks: 4, trophies: 1, buylistItems: 2 };
+const expected = { users: 1, products: 6, copies: 8, runs: 10, ticks: 4, trophies: 1, buylistItems: 2 };
 
 console.log("\nArguments");
 // The owner id comes from a file, so it's never in argv, ps or a traced shell's output
@@ -213,8 +223,16 @@ check("is on the Switch Release with its copy even when the Game has a Switch 2 
 check("which is listed as maybe the Switch 2 Edition", reasonFor("Wild Breath").map((row) => row.split(",").pop()), ["may have been the Switch 2 Edition via upgrade pack"]);
 
 console.log("\nShared covers and unmatched entries");
-check("a shared cover makes no Run", await prisma.run.count({ where: { release: { edition: { game: { title: { startsWith: "Sky Galaxy" } } } } } }), 0);
-check("both titles go to the review file", ["Sky Galaxy,", "Sky Galaxy 2,"].map((title) => reasonFor(title).some((row) => row.includes("cover shared"))), [true, true]);
+const skyRuns = await prisma.run.findMany({ where: { release: { edition: { game: { title: { startsWith: "Sky Galaxy" } } } } }, include: { copy: true }, orderBy: { createdAt: "asc" } });
+check("a shared cover's entries are told apart by the cached title, and play the owner's Switch copy holding them on Switch 2", skyRuns.map((row) => [row.releaseId, row.method, row.copy?.productId]), [
+  [skyGalaxy.releases.get("switch")!, PlayMethod.BACKWARD_COMPATIBLE, skyPack.id],
+  [skyGalaxy2.releases.get("switch")!, PlayMethod.BACKWARD_COMPATIBLE, skyPack.id],
+]);
+check("both are listed as Switch copies played on Switch 2", ["run,Sky Galaxy,", "run,Sky Galaxy 2,"].map((title) => reasonFor(title).map((row) => row.split(",").slice(4).join(","))), [
+  ['"Switch copy played on Switch 2: on the Switch Release, backward compatible"'],
+  ['"Switch copy played on Switch 2: on the Switch Release, backward compatible"'],
+]);
+check("a shared cover whose title no one Game has goes to the review file", reasonFor("run,Sky Galaxy 3,").map((row) => row.split(",").slice(4).join(",")), ["cover shared by Sky Galaxy and Sky Galaxy 2 and Sky Galaxy 3"]);
 check("a cover IGDB places outside the catalog goes to the review file", reasonFor("Ghost Title").some((row) => row.includes("isn't in the catalog")), true);
 check("a cover IGDB doesn't know goes to the review file", reasonFor("Nowhere").some((row) => row.includes("no IGDB game")), true);
 check("no Release is made for them", await prisma.release.count(), 16);
