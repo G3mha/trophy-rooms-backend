@@ -604,6 +604,7 @@ async function applyCompilation(ctx: Context, entry: CuratedCompilation, out: Ou
   }
   if (out.failed) return;
 
+  let built = true;
   for (const product of entry.products) {
     const platform = platformSlug(product.platform);
     const platformId = ctx.platformIds.get(platform)!;
@@ -628,7 +629,10 @@ async function applyCompilation(ctx: Context, entry: CuratedCompilation, out: Ou
       releaseIds.add(release.id);
     }
     // A Product missing a member isn't the compilation
-    if (!complete) continue;
+    if (!complete) {
+      built = false;
+      continue;
+    }
 
     const what = `${platform} ${region} Product`;
     const key = { name: entry.name, platformId, region, format: product.format, variant: product.variant ?? null, createdByUserId: null };
@@ -652,8 +656,9 @@ async function applyCompilation(ctx: Context, entry: CuratedCompilation, out: Ou
     out.update(`${what}: ${[...Object.keys(data).filter((field) => field !== "releases"), ...(link.length ? [`${link.length} linked`] : []), ...(unlink.length ? [`${unlink.length} unlinked`] : [])].join(", ")}`);
   }
 
-  // A compilation is a Product, not a Game: one the import made of it goes, unless someone uses it
-  const imported = igdbGame && (await tx.game.findUnique({ where: { igdbId: igdbGame.id } }));
+  // A compilation is a Product, not a Game: one the import made of it goes once the Products are there, unless
+  // someone uses it
+  const imported = built && igdbGame && (await tx.game.findUnique({ where: { igdbId: igdbGame.id } }));
   if (!imported) return;
   if (games.some((game) => game.id === imported.id)) return out.problem(`IGDB #${igdbGame.id} is the member ${imported.slug}, not the compilation`);
   if ((await gamesWithData(tx, [imported.id])).size > 0) return out.problem(`the import made ${imported.slug} of this compilation, and it has user or catalog data`);

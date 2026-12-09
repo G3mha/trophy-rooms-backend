@@ -37,6 +37,7 @@ const IGDB_GAMES = [
   { id: 9910, slug: "trio-collection", cover: { image_id: "cotrio" } },
   { id: 9930, slug: "retro-pack", first_release_date: 1580601600 },
   { id: 9920, slug: "kept-pack" },
+  { id: 9940, slug: "lost-original-pack" },
 ];
 const igdbCalls: string[] = [];
 setIgdbClock(fakeClock());
@@ -172,6 +173,8 @@ async function seedCatalog() {
   const kept = await game("kept-pack", "Kept Pack", 9920);
   const keptRelease = await release(kept.editions[0]!.id, "switch", 9920);
   await prisma.run.create({ data: { userId: user.id, releaseId: keptRelease.id, status: RunStatus.PLAYING } });
+  // A compilation imported as a Game whose Product can't be built
+  await game("lost-original-pack", "Lost Original Pack", 9940);
 }
 
 const fixtureCatalog: Catalog = {
@@ -269,7 +272,7 @@ const fixtureCatalog: Catalog = {
       note: "emulated originals; dated by IGDB",
     },
     { name: "Broken Pack", date: "2020-01-01", members: [{ game: "no-such-member" }, { game: "retro-hero", platform: "nes" }], products: [{ platform: "ps4", format: "DISC" }], note: "a missing member" },
-    { name: "Lost Original Pack", members: [{ game: "retro-hero", platform: "snes" }], products: [{ platform: "ps4", format: "DISC" }], note: "no such original" },
+    { name: "Lost Original Pack", igdbSlugs: ["lost-original-pack"], members: [{ game: "retro-hero", platform: "snes" }], products: [{ platform: "ps4", format: "DISC" }], note: "no such original" },
     // hero-quest's pc Release is under its Game of the Year Edition
     { name: "Hero Pack", date: "2022-02-02", members: [{ game: "hero-quest" }], products: [{ platform: "steam", format: "DIGITAL", storefront: "Steam" }], note: "another Edition's Release" },
     { name: "Kept Pack", igdbSlugs: ["kept-pack"], members: [{ game: "retro-hero", platform: "nes" }], products: [{ platform: "switch", format: "CARTRIDGE" }], note: "its Game has a run" },
@@ -654,8 +657,10 @@ check(
     first.entries.find((entry) => entry.label === "compilation Lost Original Pack")?.detail,
     await prisma.product.count({ where: { name: { in: ["Broken Pack", "Lost Original Pack"] } } }),
     await releasesOf("retro-hero"),
+    // Its Game stays until the Product can be built
+    await prisma.game.count({ where: { igdbId: 9940 } }),
   ],
-  ["no such game: no-such-member", "no snes Release of retro-hero", 0, ["Standard (default) | nes |  | "]]
+  ["no such game: no-such-member", "no snes Release of retro-hero", 0, ["Standard (default) | nes |  | "], 1]
 );
 
 console.log("rerun");
