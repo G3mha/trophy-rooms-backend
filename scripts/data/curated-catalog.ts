@@ -3065,4 +3065,17 @@ export const compilations: CuratedCompilation[] = [
     products: [physical("gba")],
     note: "SMB2's GBA version is sold only in it",
   },
+  // The Legend of Zelda: A Link to the Past & Four Swords (#77336, a bundle) holds A Link to the Past's GBA version (#229416,
+  // an expanded game of #1026 the import never makes, so its Release is made here, R24) and Four Swords (#163572)
+  {
+    name: "The Legend of Zelda: A Link to the Past & Four Swords",
+    igdbSlugs: ["the-legend-of-zelda-a-link-to-the-past-and-four-swords"],
+    date: "2002-12-02",
+    members: [
+      { game: "the-legend-of-zelda-a-link-to-the-past", igdbId: 1026, only: ["gba"] },
+      { game: "the-legend-of-zelda-four-swords", igdbId: 163572, only: ["gba"] },
+    ],
+    products: [physical("gba")],
+    note: "neither game is sold alone on GBA",
+  },
 ];
