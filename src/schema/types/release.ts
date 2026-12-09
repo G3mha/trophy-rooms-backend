@@ -32,6 +32,8 @@ builder.prismaObject("Release", {
       nullable: true,
       resolve: (release) => release.description ?? release.edition.game.description,
     }),
+    // Things that were sold holding this release
+    products: t.relation("products", { query: { orderBy: { name: "asc" } } }),
     releaseDates: t.relation("releaseDates", { query: { orderBy: { date: "asc" } } }),
     // Every list the viewer can see, including ones that don't gate the trophy
     achievementSets: t.relation("achievementSets", {

@@ -7,4 +7,5 @@ export * from "./achievement.js";
 export * from "./achievement-set.js";
 export * from "./edition.js";
 export * from "./release.js";
+export * from "./product.js";
 export * from "./game.js";

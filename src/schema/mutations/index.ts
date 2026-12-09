@@ -6,6 +6,7 @@ import "./games.js";
 import "./editions.js";
 import "./releases.js";
 import "./dlcs.js";
+import "./products.js";
 import "./platforms.js";
 import "./achievement-sets.js";
 import "./achievements.js";

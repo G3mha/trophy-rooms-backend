@@ -3,4 +3,5 @@ import "./user.js";
 import "./users.js";
 import "./games.js";
 import "./releases.js";
+import "./products.js";
 import "./platforms.js";
