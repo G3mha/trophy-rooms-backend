@@ -137,7 +137,7 @@ RetroAchievements calls are spaced 500 ms apart and retried twice (1 s, then 2 s
 
 It needs the whole catalog, so it only runs when every step before it exited 0. It prints what it created and a count of `review.csv` rows by reason.
 
-`review.csv` columns: `kind, title, platform, edition, reason`. Each row is a cached library, collection or buylist entry that didn't match one Release or Product, or a guess worth a look (a Switch copy played on Switch 2, a run put on a Game's only Edition). Hand it to the owner. Nothing in it was written.
+`review.csv` columns: `kind, title, platform, edition, reason`. Each row is a cached library, collection or buylist entry that didn't match one Release or Product, and wasn't written, or a guess that was restored and is worth a look (a Switch copy played on Switch 2, an entry put on a Game's only Edition, or on another Edition's Release when the cached one has none on the platform). Hand it to the owner.
 
 `cover-ids.json` caches IGDB's answer for each cover image id, misses included. Never run the restore with a broken IGDB connection, because a cached miss is never retried. Delete an entry to look it up again.
 
