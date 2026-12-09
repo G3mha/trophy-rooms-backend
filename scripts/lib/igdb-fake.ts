@@ -16,11 +16,25 @@ export function fixture<T = unknown>(name: string): T {
 export function fakeClock(): IgdbClock & { elapsed(): number } {
   let t = 1_000_000;
   const start = t;
+  const waiters: { wake: number; resolve: () => void }[] = [];
+  // Runs once everything else is idle (setImmediate), then wakes sleepers in time order,
+  // so concurrent sleeps overlap instead of adding up.
+  const pump = () =>
+    setImmediate(() => {
+      waiters.sort((a, b) => a.wake - b.wake);
+      const next = waiters.shift();
+      if (!next) return;
+      t = Math.max(t, next.wake);
+      next.resolve();
+      if (waiters.length) pump();
+    });
   return {
     now: () => t,
-    sleep: async (ms) => {
-      t += ms;
-    },
+    sleep: (ms) =>
+      new Promise<void>((resolve) => {
+        waiters.push({ wake: t + ms, resolve });
+        pump();
+      }),
     elapsed: () => t - start,
   };
 }

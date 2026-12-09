@@ -14,6 +14,7 @@ import {
   fetchPlatformGames,
   fetchPlatformVersions,
   fetchRelatedGames,
+  getIGDBToken,
   fetchReleaseDates,
   igdb,
   igdbRequest,
@@ -87,13 +88,45 @@ await check("20 calls take at least 4.75 s through the limiter", async () => {
 await check("20 concurrent calls are limited too", async () => {
   const { clock } = setup();
   await Promise.all(Array.from({ length: 20 }, () => igdb.request("games", "fields id;")));
-  assert.ok(clock.elapsed() >= 4750, `elapsed ${clock.elapsed()}`);
+  assert.ok(clock.elapsed() >= 4750 && clock.elapsed() <= 5000, `elapsed ${clock.elapsed()}`);
 });
 
 await check("the token is fetched once for many calls", async () => {
   const { fake } = setup();
   for (let i = 0; i < 10; i++) await igdb.request("games", "fields id;");
   assert.equal(fake.tokenFetches(), 1);
+});
+
+await check("concurrent first calls fetch the token once; a failed fetch is retried", async () => {
+  const { fake } = setup();
+  await Promise.all(Array.from({ length: 10 }, () => igdb.request("games", "fields id;")));
+  assert.equal(fake.tokenFetches(), 1);
+
+  const bad = fakeTransport();
+  let first = true;
+  setIgdbTransport({
+    ...bad.transport,
+    async fetchToken() {
+      if (first) {
+        first = false;
+        throw new Error("twitch down");
+      }
+      return bad.transport.fetchToken();
+    },
+  });
+  await assert.rejects(getIGDBToken(), /twitch down/);
+  assert.equal(await getIGDBToken(), "fake-token");
+});
+
+await check("a 401 drops the token and the retry succeeds; repeated 401s fail", async () => {
+  const { fake } = setup();
+  fake.failNext(401);
+  await igdb.request("games", "fields id;");
+  assert.equal(fake.tokenFetches(), 2);
+  assert.equal(fake.calls.length, 2);
+
+  fake.failNext(401, 401, 401);
+  await assert.rejects(igdb.request("games", "fields id;"), /games.*failed after 3 tries: 401/);
 });
 
 await check("an expired token is fetched again", async () => {

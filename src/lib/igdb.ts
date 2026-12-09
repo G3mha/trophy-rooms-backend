@@ -314,6 +314,7 @@ let nextSlotAt = 0;
 export function setIgdbTransport(next: IgdbTransport | null): void {
   transport = next ?? defaultTransport;
   cachedToken = null;
+  pendingToken = null;
 }
 
 /** Swap the clock and sleep (tests). Pass null to restore the real ones. Resets the limiter. */
@@ -322,16 +323,26 @@ export function setIgdbClock(next: IgdbClock | null): void {
   nextSlotAt = 0;
 }
 
+let pendingToken: Promise<string> | null = null;
+
 export async function getIGDBToken(): Promise<string> {
   if (cachedToken && clock.now() < cachedToken.expiresAt) {
     return cachedToken.token;
   }
-  const data = await transport.fetchToken();
-  cachedToken = {
-    token: data.access_token,
-    expiresAt: clock.now() + (data.expires_in - 60) * 1000,
-  };
-  return cachedToken.token;
+  // Concurrent first callers share one fetch; a failed fetch is dropped so the next call retries.
+  pendingToken ??= transport
+    .fetchToken()
+    .then((data) => {
+      cachedToken = {
+        token: data.access_token,
+        expiresAt: clock.now() + (data.expires_in - 60) * 1000,
+      };
+      return cachedToken.token;
+    })
+    .finally(() => {
+      pendingToken = null;
+    });
+  return pendingToken;
 }
 
 // Reserves the next 250 ms slot synchronously, so concurrent callers queue up.
@@ -353,8 +364,9 @@ async function request<T>(endpoint: string, body: string): Promise<T> {
       if (status >= 200 && status < 300) {
         return JSON.parse(text) as T;
       }
+      // An expired or revoked token: drop it and let the next try fetch a new one.
       if (status === 401) cachedToken = null;
-      if (status !== 429 && status < 500) {
+      if (status !== 429 && status !== 401 && status < 500) {
         throw new IgdbFatalError(`IGDB API error: ${status} - ${text}`);
       }
       lastProblem = `${status} - ${text}`;
