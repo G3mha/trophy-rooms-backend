@@ -1,4 +1,4 @@
-import { AchievementSetType } from "@prisma/client";
+import { AchievementSetType, AchievementSetVisibility } from "@prisma/client";
 import { builder, MutationErrorRef } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { deleteSupabaseUser, pruneAvatars } from "../../lib/supabase.js";
@@ -19,8 +19,8 @@ DeleteMyAccountResult.implement({
   }),
 });
 
-// Permanently deletes the authenticated user's account: all app data via
-// cascading deletes, then the Supabase identity. Required by App Store
+// Permanently deletes the authenticated user's account: all personal data
+// via cascading deletes, then the Supabase identity. Required by App Store
 // guideline 5.1.1(v) (in-app account deletion).
 builder.mutationField("deleteMyAccount", (t) =>
   t.field({
@@ -40,13 +40,19 @@ builder.mutationField("deleteMyAccount", (t) =>
       const { supabaseId } = ctx.user;
 
       // Keyed by supabaseId, not id, so the second pass also catches a row
-      // recreated under a new id. Custom sets are the user's own content but
-      // their creator FK is SET NULL (it also tags catalog sets admins
-      // created), so they're removed here.
+      // recreated under a new id. Everything personal cascades with the user.
+      // Products and sets they created keep existing with no creator (the FK
+      // is SET NULL), and so do their published custom lists, which other
+      // users may have ticked. Private custom lists were only theirs, so
+      // they're removed here.
       const deleteAppData = () =>
         ctx.prisma.$transaction([
           ctx.prisma.achievementSet.deleteMany({
-            where: { type: AchievementSetType.CUSTOM, createdBy: { supabaseId } },
+            where: {
+              type: AchievementSetType.CUSTOM,
+              visibility: AchievementSetVisibility.PRIVATE,
+              createdBy: { supabaseId },
+            },
           }),
           ctx.prisma.user.deleteMany({ where: { supabaseId } }),
         ]);
