@@ -199,17 +199,17 @@ export interface CuratedCatalog {
 
 export const merges: CuratedMerge[] = [
   // scripts/data/ambiguous-families-2026-10-06.csv, rows marked keep: one family over several IGDB games. Target: the earliest
-  // (date, then lowest id); note: the row's editions_by_igdb_game. Left out (R18a): compilations, which Task 7 makes
+  // (date, then lowest id); note: the row's editions_by_igdb_game. Left out (R18a): compilations, which `compilations` makes
   // Products; different games that share a title; the FF III and IV Pixel Remasters, which aren't the DS remakes.
   // Left out in 6b: remakes the series scripts record, which are their own Games (see `relations`)
   { game: "accident", title: "Accident", target: 202774, sources: [97907], note: "accident #97907: PlayStation 4 2022-12-09, Xbox One 2022-12-09 | accident--1 #202774: Nintendo Switch 2022-09-16" },
-  // ace-attorney-investigations-miles-edgeworth: ace-attorney-investigations-miles-edgeworth--2 #384241 is Task 7 (compilation)
+  // ace-attorney-investigations-miles-edgeworth: ace-attorney-investigations-miles-edgeworth--2 #384241 is a piece of the Ace Attorney Investigations Collection compilation, which folds it
   // ace-attorney-investigations-miles-edgeworth: nothing left to merge
   { game: "adventures-of-lolo", title: "Adventures of Lolo", target: 3662, sources: [191467], note: "adventures-of-lolo #3662: Nintendo 3DS 2014-10-16, NES 1989-04-20, Wii 2007-06-08, Wii U 2014-05-15 | adventures-of-lolo--1 #191467: Game Boy 1995-12-31" },
   { game: "alone-in-the-dark-the-new-nightmare", title: "Alone in the Dark: The New Nightmare", target: 1960, sources: [266501], note: "alone-in-the-dark-the-new-nightmare #1960: PlayStation Portable 2010-08-04, PlayStation 2001-05-18, PlayStation 3 2010-08-04 | alone-in-the-dark-the-new-nightmare--2 #266501: PC 2001-06-22" },
   { game: "americas-next-top-model-1", title: "America's Next Top Model", target: 78528, sources: [50613], note: "americas-next-top-model--1 #78528: Nintendo DS 2010-06-01 | americas-next-top-model #50613: Wii 2010-07-23" },
   { game: "animaniacs", title: "Animaniacs", target: 228407, sources: [7756], note: "animaniacs #7756: Super Nintendo 1994-11-01 | animaniacs--2 #228407: Sega Genesis 1994-05-14" },
-  // apollo-justice-ace-attorney: apollo-justice-ace-attorney--1 #253010 is Task 7 (compilation)
+  // apollo-justice-ace-attorney: apollo-justice-ace-attorney--1 #253010 is a piece of the Apollo Justice: Ace Attorney Trilogy compilation, which folds it
   // apollo-justice-ace-attorney: nothing left to merge
   { game: "around-the-world-in-80-days", title: "Around the World in 80 Days", target: 6309, sources: [80445], note: "around-the-world-in-80-days #6309: Game Boy Advance 2004-07-05 | around-the-world-in-80-days--2 #80445: Nintendo DS 2008-12-22" },
   { game: "arthur-and-the-invisibles", title: "Arthur and the Invisibles", target: 21437, sources: [200689], note: "arthur-and-the-invisibles #21437: Game Boy Advance 2007-01-09, PlayStation Portable 2007-01-09, PlayStation 2 2007-02-02 | arthur-and-the-invisibles--1 #200689: Nintendo DS 2007-01-09, Game Boy Color 2007-02-02" },
@@ -248,15 +248,15 @@ export const merges: CuratedMerge[] = [
   { game: "drawn-to-life-the-next-chapter", title: "Drawn to Life: The Next Chapter", target: 4820, sources: [240140], note: "drawn-to-life-the-next-chapter #4820: Nintendo DS 2009-10-08 | drawn-to-life-the-next-chapter--1 #240140: Wii 2009-10-08" },
   // dynasty-warriors-1 (dynasty-warriors #2982, dynasty-warriors--1 #100279): different games, same title
   { game: "ecw-hardcore-revolution-1", title: "ECW Hardcore Revolution", target: 3483, sources: [200887], note: "ecw-hardcore-revolution--1 #200887: Game Boy Color 2000-01-31 | ecw-hardcore-revolution #3483: PlayStation 2000-01-31, Nintendo 64 2000-01-31, Dreamcast 2000-01-31" },
-  // final-fantasy: final-fantasy--7 #380632 is Task 7 (compilation)
+  // final-fantasy: final-fantasy--7 #380632 is a piece of the Final Fantasy Origins compilation, which folds it
   { game: "final-fantasy", title: "Final Fantasy", target: 385, sources: [158980], note: "final-fantasy #385: NES 1990-07-12, Wii 2009-10-05 | final-fantasy--7 #380632: PlayStation 2003-04-08 | final-fantasy--3 #158980: Steam 2021-07-28, PlayStation 4 2023-04-19, Nintendo Switch 2023-04-19" },
-  // final-fantasy-ii: final-fantasy-ii--7 #380633 is Task 7 (compilation)
+  // final-fantasy-ii: final-fantasy-ii--7 #380633 is a piece of the Final Fantasy Origins compilation, which folds it
   // final-fantasy-ii: nothing left to merge
   // final-fantasy-iii: the Pixel Remaster (final-fantasy-iii--3 #158982) isn't the DS remake (#393); not merged
   // final-fantasy-iv: the Pixel Remaster (final-fantasy-iv--2 #158983) isn't the DS remake (#399); not merged
-  // final-fantasy-v: final-fantasy-v--3 #288349 is Task 7 (compilation)
+  // final-fantasy-v: final-fantasy-v--3 #288349 is a piece of the Final Fantasy Anthology compilation, which folds it
   // final-fantasy-v: nothing left to merge
-  // final-fantasy-vi: final-fantasy-vi--4 #288348 is Task 7 (compilation)
+  // final-fantasy-vi: final-fantasy-vi--4 #288348 is a piece of the Final Fantasy Anthology compilation, which folds it
   // final-fantasy-vi: nothing left to merge
   { game: "final-fantasy-vii", title: "Final Fantasy VII", target: 427, sources: [207026], note: "final-fantasy-vii #427: PlayStation 1997-09-07 | final-fantasy-vii--6 #207026: PlayStation 4 2015-12-05, Nintendo Switch 2019-03-26, Xbox One 2019-03-26" },
   { game: "from-shadows", title: "From Shadows", target: 29680, sources: [147675], note: "from-shadows #29680: PlayStation 4 2021-05-26, Nintendo Switch 2021-03-24 | from-shadows--1 #147675: Xbox One 2021-03-24" },
@@ -289,8 +289,9 @@ export const merges: CuratedMerge[] = [
   { game: "mario-tennis-1", title: "Mario Tennis", target: 3406, sources: [128874], note: "mario-tennis--1 #128874: Nintendo 3DS 2013-12-26, Game Boy Color 2001-01-16 | mario-tennis #3406: Nintendo 64 2000-08-28, Wii 2010-06-18, Wii U 2015-07-09" },
   // mario-vs-donkey-kong: mario-vs-donkey-kong--1 #266674 is the 2024 remake (import-donkey-kong-pass.ts), its own Game
   { game: "marvel-ultimate-alliance-2-1", title: "Marvel: Ultimate Alliance 2", target: 568, sources: [200963], note: "marvel-ultimate-alliance-2--1 #200963: Nintendo DS 2009-09-15 | marvel-ultimate-alliance-2 #568: PlayStation Portable 2009-09-22, PlayStation 2 2009-09-15, Xbox 360 2009-09-15, PlayStation 4 2016-07-26, Wii 2009-09-15, PlayStation 3 2009-09-15, Xbox One 2016-07-28" },
-  // metal-slug-x: metal-slug-x--1 #191478 is Task 7 (compilation)
-  // metal-slug-x: nothing left to merge
+  // metal-slug-x: R18a took #191478 out as a compilation piece, but it's the PlayStation port, in no compilation: back
+  // as a merge (R27), under Standard
+  { game: "metal-slug-x", title: "Metal Slug X", target: 18840, sources: [191478], note: "metal-slug-x #18840: Neo Geo 1999-05-27 | metal-slug-x--1 #191478: PlayStation 2001-05-15" },
   { game: "midnight-club-street-racing", title: "Midnight Club: Street Racing", target: 6509, sources: [194265], note: "midnight-club-street-racing--1 #194265: Game Boy Advance 2001-11-14 | midnight-club-street-racing #6509: PlayStation 2 2000-10-26, PlayStation 3 2013-05-06" },
   { game: "mighty-morphin-power-rangers-fa4e8d30-d1cf-46cb-8c9c-e8dd087abaa8", title: "Mighty Morphin Power Rangers", target: 3324, sources: [75974, 75979], note: "mighty-morphin-power-rangers-fa4e8d30-d1cf-46cb-8c9c-e8dd087abaa8 #3324: Super Nintendo 1994-11-23 | mighty-morphin-power-rangers--1 #75974: Sega Genesis 1994-11-23 | mighty-morphin-power-rangers--3 #75979: Game Gear 1994-12-31" },
   { game: "mighty-morphin-power-rangers-the-movie", title: "Mighty Morphin Power Rangers: The Movie", target: 3288, sources: [75980, 75982], note: "mighty-morphin-power-rangers-the-movie #3288: Super Nintendo 1995-06-30 | mighty-morphin-power-rangers-the-movie--1 #75980: Sega Genesis 1995-09-01 | mighty-morphin-power-rangers-the-movie--3 #75982: Game Gear 1995-12-31" },
@@ -303,13 +304,13 @@ export const merges: CuratedMerge[] = [
   // paper-mario-the-thousand-year-door: paper-mario-the-thousand-year-door--1 #266690 is the 2024 remake (import-paper-mario-pass.ts), its own Game
   { game: "perfect-dark-2", title: "Perfect Dark", target: 1463, sources: [1464], note: "perfect-dark--2 #1464: Game Boy Color 2000-08-28 | perfect-dark #1463: Nintendo 64 2000-05-22" },
   { game: "petanque-pro-1", title: "Petanque Pro", target: 362493, sources: [92622], note: "petanque-pro--1 #362493: PlayStation 2 2007-03-23 | petanque-pro #92622: Wii 2009-09-06" },
-  // phoenix-wright-ace-attorney: phoenix-wright-ace-attorney--3 #221285 is Task 7 (compilation)
+  // phoenix-wright-ace-attorney: phoenix-wright-ace-attorney--3 #221285 is a piece of the Phoenix Wright: Ace Attorney Trilogy compilation, which folds it
   // phoenix-wright-ace-attorney: nothing left to merge
-  // phoenix-wright-ace-attorney-dual-destinies: phoenix-wright-ace-attorney-dual-destinies--1 #253012 is Task 7 (compilation)
+  // phoenix-wright-ace-attorney-dual-destinies: phoenix-wright-ace-attorney-dual-destinies--1 #253012 is a piece of the Apollo Justice: Ace Attorney Trilogy compilation, which folds it
   // phoenix-wright-ace-attorney-dual-destinies: nothing left to merge
-  // phoenix-wright-ace-attorney-spirit-of-justice: phoenix-wright-ace-attorney-spirit-of-justice--1 #253014 is Task 7 (compilation)
+  // phoenix-wright-ace-attorney-spirit-of-justice: phoenix-wright-ace-attorney-spirit-of-justice--1 #253014 is a piece of the Apollo Justice: Ace Attorney Trilogy compilation, which folds it
   // phoenix-wright-ace-attorney-spirit-of-justice: nothing left to merge
-  // phoenix-wright-ace-attorney-trials-and-tribulations: phoenix-wright-ace-attorney-trials-and-tribulations--1 #221287 is Task 7 (compilation)
+  // phoenix-wright-ace-attorney-trials-and-tribulations: phoenix-wright-ace-attorney-trials-and-tribulations--1 #221287 is a piece of the Phoenix Wright: Ace Attorney Trilogy compilation, which folds it
   // phoenix-wright-ace-attorney-trials-and-tribulations: nothing left to merge
   { game: "pixel-paint-1", title: "Pixel Paint", target: 84818, sources: [85592, 223521], note: "pixel-paint--1 #85592: Nintendo 3DS 2016-08-25 | pixel-paint--2 #223521: Nintendo Switch 2022-10-31 | pixel-paint #84818: Wii U 2014-10-30" },
   { game: "popn-twinbee-2", title: "Pop'n TwinBee", target: 51948, sources: [144657], note: "popn-twinbee--2 #144657: Game Boy 1994-09-01 | popn-twinbee #51948: Super Nintendo 1993-11-01, Wii U 2014-10-07" },
@@ -317,10 +318,10 @@ export const merges: CuratedMerge[] = [
   { game: "power-rangers-lightspeed-rescue-1", title: "Power Rangers: Lightspeed Rescue", target: 248766, sources: [3290, 275179], note: "power-rangers-lightspeed-rescue--1 #248766: Game Boy Color 2000-06-26 | power-rangers-lightspeed-rescue--2 #275179: PlayStation 2000-09-27 | power-rangers-lightspeed-rescue #3290: Nintendo 64 2000-09-28" },
   { game: "power-strike-ii", title: "Power Strike II", target: 46337, sources: [80837], note: "power-strike-ii #46337: Master System 1993-09-01 | power-strike-ii--1 #80837: Game Gear 1993-12-31" },
   { game: "rambo-iii-2", title: "Rambo III", target: 18145, sources: [136726], note: "rambo-iii--2 #136726: Sega Genesis 1989-12-01 | rambo-iii--1 #18145: Master System 1988-12-01" },
-  // resident-evil: resident-evil--3 #8254 is Task 7 (compilation)
+  // resident-evil: resident-evil--3 #8254 is a piece of the Resident Evil Origins Collection compilation, which folds it into the 2002 remake (resident-evil--1 #24869) as its HD Remaster Edition
   // resident-evil: resident-evil--1 #24869 is the 2002 GameCube remake (import-resident-evil-pass.ts), its own Game
   { game: "resident-evil", title: "Resident Evil", target: 424, sources: [288943], note: "resident-evil--1 #24869: GameCube 2002-04-30 | resident-evil #424: PlayStation 1996-03-30 | resident-evil--3 #8254: PlayStation 3 2015-01-20, Xbox 360 2015-01-20, PlayStation 4 2015-01-20, Xbox One 2015-01-20, Nintendo Switch 2019-05-21 | resident-evil--4 #288943: Sega Saturn 1997-08-31" },
-  // resident-evil-4: resident-evil-4--3 #20065 is Task 7 (compilation)
+  // resident-evil-4: resident-evil-4--3 #20065 is a piece of the Resident Evil Triple Pack compilation, which folds it
   { game: "resident-evil-4", title: "Resident Evil 4", target: 974, sources: [145191], note: "resident-evil-4 #974: GameCube 2005-01-11 | resident-evil-4--2 #145191: PlayStation 2 2005-10-25 | resident-evil-4--3 #20065: PlayStation 3 2011-09-20, Xbox 360 2011-09-20, Xbox One 2016-08-30, Nintendo Switch 2019-05-21" },
   { game: "rio-1", title: "Rio", target: 94083, sources: [209217], note: "rio--1 #209217: Nintendo DS 2011-04-07 | rio #94083: Xbox 360 2011-04-07, Wii 2011-04-07, PlayStation 3 2011-04-07" },
   { game: "risk", title: "Risk", target: 16458, sources: [82434], note: "risk #16458: PlayStation 4 2015-02-03 | risk--4 #82434: Nintendo Switch 2018-10-30, Xbox One 2015-02-03" },
@@ -330,9 +331,9 @@ export const merges: CuratedMerge[] = [
   { game: "shanghai-ii-dragon-s-eye", title: "Shanghai II: Dragon's Eye", target: 406086, sources: [406087], note: "shanghai-ii-dragons-eye--1 #406086: Super Nintendo 1993-02-01 | shanghai-ii-dragons-eye--2 #406087: Wii 2009-11-01, Sega Genesis 1994-03-01" },
   { game: "shooting-gallery-6", title: "Shooting Gallery", target: 79985, sources: [245091], note: "shooting-gallery--6 #245091: NES 1991-09-01 | shooting-gallery--3 #79985: Master System 1987-12-31" },
   { game: "shrek-the-third-1", title: "Shrek the Third", target: 200881, sources: [3669], note: "shrek-the-third--1 #200881: Game Boy Advance 2007-05-15, Nintendo DS 2007-05-08 | shrek-the-third #3669: PlayStation Portable 2007-05-15, PlayStation 2 2007-05-15, Xbox 360 2007-05-15, Wii 2007-05-15" },
-  // silent-hill-2: silent-hill-2--2 #222485 is Task 7 (compilation)
+  // silent-hill-2: silent-hill-2--2 #222485 is a piece of the Silent Hill HD Collection compilation, which folds it
   // silent-hill-2: nothing left to merge
-  // silent-hill-3: silent-hill-3--1 #222486 is Task 7 (compilation)
+  // silent-hill-3: silent-hill-3--1 #222486 is a piece of the Silent Hill HD Collection compilation, which folds it
   // silent-hill-3: nothing left to merge
   { game: "slalom", title: "Slalom", target: 14589, sources: [245138], note: "slalom #14589: NES 1987-08-01 | slalom--1 #245138: Sega Genesis 1993-05-28" },
   { game: "sled-storm-1", title: "Sled Storm", target: 81484, sources: [8264], note: "sled-storm--1 #81484: PlayStation 1999-07-31 | sled-storm #8264: PlayStation 2 2002-03-11" },
@@ -350,9 +351,9 @@ export const merges: CuratedMerge[] = [
   { game: "street-fighter-6", title: "Street Fighter 6", target: 191692, sources: [343673], note: "street-fighter-6 #191692: PlayStation 5 2023-06-02, Xbox Series X|S 2023-06-02 | street-fighter-6--1 #343673: Nintendo Switch 2 2025-06-05" },
   { game: "stuart-little-2", title: "Stuart Little 2", target: 121606, sources: [49218], note: "stuart-little-2 #49218: Game Boy Advance 2002-08-12 | stuart-little-2--1 #121606: PlayStation 2002-07-17" },
   { game: "super-black-bass", title: "Super Black Bass", target: 207214, sources: [49085], note: "super-black-bass #49085: Game Boy 1998-12-01 | super-black-bass--1 #207214: Super Nintendo 1993-12-31" },
-  // super-mario-3d-world: super-mario-3d-world--1 #229339 is Task 7 (compilation)
+  // super-mario-3d-world: super-mario-3d-world--1 #229339 is a piece of the Super Mario 3D World + Bowser's Fury compilation, which folds it
   // super-mario-3d-world: nothing left to merge
-  // super-mario-galaxy-2: super-mario-galaxy-2--1 #366900 is Task 7 (compilation)
+  // super-mario-galaxy-2: super-mario-galaxy-2--1 #366900 is a piece of the Super Mario Galaxy + Super Mario Galaxy 2 compilation, which folds it
   // super-mario-galaxy-2: nothing left to merge
   { game: "table-football-1", title: "Table Football", target: 85421, sources: [88895], note: "table-football--1 #88895: PlayStation Vita 2012-12-31 | table-football #85421: Wii 2008-08-15" },
   { game: "taxi-3-1", title: "Taxi 3", target: 282673, sources: [138156], note: "taxi-3--1 #282673: Game Boy Color 2003-01-30 | taxi-3 #138156: PlayStation 2 2003-02-23, GameCube 2003-02-23" },
@@ -859,7 +860,8 @@ export const games: CuratedGame[] = [
   // id (from the old scripts/data files, 8979e21) or an IGDB slug the script names anchors it; a date the old date
   // check (release-dates-*.json) later replaced with IGDB's is left out, or given as IGDB's on a created family with the
   // script's value in the note; a date the script tags with a region sets only that region. Releases that IGDB games
-  // R18a gave to Task 7 hold (RE HD Remaster #8254, RE4 HD #20065, Metal Slug X PS1 #191478) are left to Task 7.
+  // R18a took out of the merges hold (RE HD Remaster #8254, RE4 HD #20065, Metal Slug X PS1 #191478) come in through
+  // the compilations' pieces and the restored metal-slug-x merge (R27).
 
   // import-resident-evil-pass.ts: the 2002 GameCube remake as its own Game (IGDB id and slug from
   // ambiguous-families-2026-10-06.csv), port dates, the remakes it created (IGDB ids and slugs from
@@ -1018,7 +1020,7 @@ export const games: CuratedGame[] = [
 
   // import-ace-attorney-pass.ts: the Japan-only 3DS originals of The Great Ace Attorney games, which the import's
   // Western-release rule leaves out, and the NA dates it fixed (IGDB ids from ambiguous-families-2026-10-06.csv and
-  // release-dates-2026-10-06.json). Its collections are Task 7's
+  // release-dates-2026-10-06.json). Its collections are in `compilations`
   { game: "the-great-ace-attorney-adventures", title: "The Great Ace Attorney: Adventures", releases: [{ platform: "3ds", dates: { JAPAN: "2015-07-09" } }] },
   {
     game: "the-great-ace-attorney-2-resolve",
@@ -1056,7 +1058,7 @@ export const games: CuratedGame[] = [
   // year-title-duplicates-2026-10-08.json), Releases it added and dates it fixed. Dawn of Sorrow's NA date (2005-10-04)
   // became IGDB's 2005-09-29 in release-dates-leftovers-2026-10-07.json. The Adventure ReBirth and Lords of Shadow 2 were
   // made from IGDB name searches with no id recorded and come from the import. The Rondo of Blood PSP entry is
-  // The Dracula X Chronicles, and Symphony of the Night's PSP Release is inside it (Task 7)
+  // The Dracula X Chronicles, and Symphony of the Night's PSP Release is inside it (`compilations`)
   {
     game: "castlevania-dracula-x",
     igdbId: 16476,
@@ -1086,7 +1088,7 @@ export const games: CuratedGame[] = [
     releases: [{ platform: "ps1", dates: { NORTH_AMERICA: "1997-10-02" } }, { platform: "psp", date: "2007-10-23" }, { platform: "xbox-360", date: "2007-03-21" }],
   },
   // import-missing-castlevania.ts made these from the IGDB slugs it names (linking them to the Anniversary Collection is
-  // Task 7's); Super Castlevania IV's NA date is import-castlevania-pass.ts'. Kid Dracula's Famicom release is Japan-only,
+  // in `compilations`); Super Castlevania IV's NA date is import-castlevania-pass.ts'. Kid Dracula's Famicom release is Japan-only,
   // so the import leaves it out; its date is the family's in ambiguous-families-2026-10-06.csv, which the script took from IGDB
   {
     game: "castlevania-iii-dracula-s-curse",
@@ -1111,7 +1113,7 @@ export const games: CuratedGame[] = [
 
   // import-metal-slug-pass.ts: the Neo Geo originals, the ACA NeoGeo Switch and NeoGeo Station releases, the families
   // it created and the dates it fixed (IGDB ids from release-dates-2026-10-06.json). Metal Slug's Neo Geo date
-  // (1996-04-19) became IGDB's 1996-05-24 there. Metal Slug X's PS1 Release is the IGDB game #191478 R18a gave to Task 7
+  // (1996-04-19) became IGDB's 1996-05-24 there. Metal Slug X's PS1 Release is the IGDB game #191478 the metal-slug-x merge folds in
   {
     game: "metal-slug",
     igdbId: 1404,
@@ -1141,7 +1143,7 @@ export const games: CuratedGame[] = [
   // import-cowabunga-collection.ts: families it created (IGDB ids from release-dates-2026-10-06.json), with the dates the
   // old date check set. Teenage Mutant Ninja Turtles II: The Arcade Game was made from an IGDB name search with no id
   // recorded and comes from the import; the Tournament Fighters NES and Genesis Releases are the merge's #48274 and
-  // #134080 with these dates. The collection is Task 7's
+  // #134080 with these dates. The collection is in `compilations`
   {
     game: "teenage-mutant-ninja-turtles-nes",
     igdbId: 322537,
@@ -1206,7 +1208,7 @@ export const games: CuratedGame[] = [
   // release-dates-2026-10-06.json). The Arkham Origins Steam (2013-10-25), Telltale Xbox 360 (2016-09-13) and Batman
   // Forever Genesis (1995-09-07) dates became IGDB's there. The Brave and the Bold DS, the LEGO Batman gaps and Batman
   // Forever Genesis are the merges' IGDB games with these dates (ambiguous-families-2026-10-06.csv). The Arkham Trilogy
-  // Switch and Return to Arkham PS4 and Xbox One Releases exist only in those collections (Task 7)
+  // Switch and Return to Arkham PS4 and Xbox One Releases exist only in those collections (`compilations`)
   {
     game: "batman-arkham-origins",
     igdbId: 2003,
@@ -1786,7 +1788,7 @@ export const editions: CuratedEdition[] = [
   // on the same row gets a Release of its own.
 
   // import-resident-evil-pass.ts: the PlayStation Director's Cut, the Zero HD Remaster, the Gold Editions of RE5 and
-  // the RE4 remake. The HD Remaster of the 2002 remake is the IGDB game #8254 R18a gave to Task 7
+  // the RE4 remake. The HD Remaster of the 2002 remake is the IGDB game #8254: its Edition entry follows the RE4 remake's
   {
     game: "resident-evil",
     igdbId: 424,
@@ -1829,6 +1831,21 @@ export const editions: CuratedEdition[] = [
         date: "2026-10-16",
         cover: { url: "https://images.igdb.com/igdb/image/upload/t_cover_big/cocveq.jpg" },
       },
+    ],
+  },
+  // import-resident-evil-pass.ts' "HD Remaster" version of the Resident Evil family is the IGDB game #8254, a remaster
+  // of the 2002 remake (R27): an Edition of resident-evil--1 #24869, with the script's dates. The Origins Collection's
+  // pieces fold #8254 in under it when the import kept it apart
+  {
+    game: "resident-evil-1",
+    igdbId: 24869,
+    title: "Resident Evil",
+    name: "HD Remaster",
+    // What import-game-relations.ts names a folded remaster without a version title (R11)
+    aliases: ["Remastered"],
+    releases: [
+      ...["ps3", "xbox-360", "ps4", "xbox-one"].map((platform) => ({ platform, igdbId: 8254, date: "2015-01-20" })),
+      { platform: "switch", igdbId: 8254, date: "2019-05-21" },
     ],
   },
   // import-re-remakes-switch2.ts: RE2 on Switch 2 is the Deluxe Edition only
@@ -2275,4 +2292,419 @@ export const switch2Editions: Switch2Edition[] = [
   { game: "yu-gi-oh-tag-force-gx", igdbId: 417178, title: "Yu-Gi-Oh! Tag Force GX", decision: "added", name: "Standard", date: "2027-02-16", note: "https://www.nintendo.com/us/store/products/yu-gi-oh-tag-force-gx-switch-2/" },
 ];
 
-export const compilations: CuratedCompilation[] = [];
+// R26: a compilation is sold as a disc or cartridge by platform; Steam (a pc storefront) and the Wii U eShop sell it
+// as a download
+const CARTRIDGE_PLATFORMS = new Set(["switch", "3ds", "nds"]);
+const physical = (platform: string, more: Partial<CompilationProduct> = {}): CompilationProduct => ({
+  platform,
+  format: CARTRIDGE_PLATFORMS.has(platform) ? "CARTRIDGE" : "DISC",
+  ...more,
+});
+const steam = (more: Partial<CompilationProduct> = {}): CompilationProduct => ({ platform: "pc", format: "DIGITAL", storefront: "Steam", ...more });
+
+export const compilations: CuratedCompilation[] = [
+  // The old scripts' COLLECTION bundles, one Product per platform and region (R26). A region only where the script
+  // names one; dates as the script has them, or IGDB's first release date where the script took it from IGDB (no
+  // `date`). igdbSlugs: the slug the script looked up, or, marked "derived", the IGDB slug of the name it searched
+  // for. Members of remaster collections are on the compilation's platform (R24); `only` marks the script's
+  // carriers, sold only inside it. Retro collections of emulated originals hold the original Releases (R24a):
+  // platforms marked "public" come from the games' own release history, not from the script. `pieces` are the IGDB
+  // games R18a took out of the merges (ambiguous-families-2026-10-06.csv)
+
+  // import-ace-attorney-pass.ts (bundles, members, dates, platforms) and fix-ace-attorney-carriers.ts (carriers: PW
+  // trilogy on 3DS 2014-04-17 JP and on Switch, PS4, Xbox One and Steam 2019-04-09; the Apollo trilogy and Miles
+  // Edgeworth on Switch, PS4, Xbox One and Steam; the Great Ace Attorney games on Steam). Both searched IGDB by name
+  {
+    name: "Phoenix Wright: Ace Attorney Trilogy",
+    igdbSlugs: ["phoenix-wright-ace-attorney-trilogy"], // derived
+    date: "2014-04-17",
+    members: [
+      { game: "phoenix-wright-ace-attorney", igdbId: 1426, pieces: [221285], only: ["3ds", "switch", "ps4", "xbox-one", "pc"] },
+      { game: "phoenix-wright-ace-attorney-justice-for-all", igdbId: 1427, only: ["3ds", "switch", "ps4", "xbox-one", "pc"] },
+      { game: "phoenix-wright-ace-attorney-trials-and-tribulations", igdbId: 1428, pieces: [221287], only: ["3ds", "switch", "ps4", "xbox-one", "pc"] },
+    ],
+    products: [
+      physical("3ds", { region: "JAPAN" }),
+      ...["switch", "ps4", "xbox-one"].map((platform) => physical(platform, { date: "2019-04-09" })),
+      steam({ date: "2019-04-09" }),
+    ],
+    note: "JP 3DS 2014-04-17, then the 2019 console wave",
+  },
+  {
+    name: "Apollo Justice: Ace Attorney Trilogy",
+    igdbSlugs: ["apollo-justice-ace-attorney-trilogy"], // derived
+    date: "2024-01-25",
+    members: [
+      { game: "apollo-justice-ace-attorney", igdbId: 1429, pieces: [253010], only: ["switch", "ps4", "xbox-one", "pc"] },
+      { game: "phoenix-wright-ace-attorney-dual-destinies", igdbId: 1432, pieces: [253012], only: ["switch", "ps4", "xbox-one", "pc"] },
+      { game: "phoenix-wright-ace-attorney-spirit-of-justice", igdbId: 12077, pieces: [253014], only: ["switch", "ps4", "xbox-one", "pc"] },
+    ],
+    products: [physical("switch"), physical("ps4"), physical("xbox-one"), steam()],
+    note: "created by import-ace-attorney-pass.ts",
+  },
+  {
+    name: "Ace Attorney Investigations Collection",
+    igdbSlugs: ["ace-attorney-investigations-collection"], // derived
+    date: "2024-09-06",
+    members: [
+      { game: "ace-attorney-investigations-miles-edgeworth", igdbId: 1430, pieces: [384241], only: ["switch", "ps4", "xbox-one", "pc"] },
+      // No carrier in the script
+      { game: "ace-attorney-investigations-2-prosecutors-gambit", title: "Ace Attorney Investigations 2: Prosecutor's Gambit" },
+    ],
+    products: [physical("switch"), physical("ps4"), physical("xbox-one"), steam()],
+    note: "created by import-ace-attorney-pass.ts",
+  },
+  {
+    name: "The Great Ace Attorney Chronicles",
+    igdbSlugs: ["the-great-ace-attorney-chronicles"], // derived
+    date: "2021-07-27",
+    members: [
+      { game: "the-great-ace-attorney-adventures", title: "The Great Ace Attorney: Adventures", only: ["pc"] },
+      { game: "the-great-ace-attorney-2-resolve", igdbId: 146081, only: ["pc"] },
+    ],
+    products: [physical("switch"), physical("ps4"), steam()],
+    note: "a compilation family import-ace-attorney-pass.ts turned into a bundle",
+  },
+  // After the trilogies, whose entries fold and date these Releases. The Xbox Series package holds the Xbox One games
+  {
+    name: "Ace Attorney Anthology",
+    igdbSlugs: ["ace-attorney-anthology"], // derived
+    date: "2024-06-06",
+    members: [
+      { game: "phoenix-wright-ace-attorney", igdbId: 1426 },
+      { game: "phoenix-wright-ace-attorney-justice-for-all", igdbId: 1427 },
+      { game: "phoenix-wright-ace-attorney-trials-and-tribulations", igdbId: 1428 },
+      { game: "apollo-justice-ace-attorney", igdbId: 1429 },
+      { game: "phoenix-wright-ace-attorney-dual-destinies", igdbId: 1432 },
+      { game: "phoenix-wright-ace-attorney-spirit-of-justice", igdbId: 12077 },
+    ],
+    products: [physical("switch"), physical("ps4"), physical("xbox-one"), physical("xbox-series", { releasesOn: "xbox-one" }), steam()],
+    note: "2024 physical, both trilogies",
+  },
+
+  // import-castlevania-collections.ts (IGDB slugs, platforms, members; name, cover and date from IGDB) and
+  // import-missing-castlevania.ts (CV3 on NES, Super Castlevania IV on SNES, the Famicom Kid Dracula, linked to the
+  // Anniversary Collection)
+  {
+    name: "Castlevania Anniversary Collection",
+    igdbSlugs: ["castlevania-anniversary-collection"],
+    members: [
+      { game: "castlevania", igdbId: 1114, platform: "nes" }, // public
+      { game: "castlevania-ii-simon-s-quest", title: "Castlevania II: Simon's Quest", platform: "nes" }, // public
+      { game: "castlevania-iii-dracula-s-curse", title: "Castlevania III: Dracula's Curse", platform: "nes" },
+      { game: "super-castlevania-iv", igdbId: 1124, platform: "snes" },
+      { game: "castlevania-the-adventure", igdbId: 1118, platform: "game-boy" }, // public
+      { game: "castlevania-ii-belmont-s-revenge", title: "Castlevania II: Belmont's Revenge", platform: "game-boy" }, // public
+      { game: "castlevania-bloodlines", title: "Castlevania: Bloodlines", platform: "genesis" }, // public
+      // The Famicom Kid Dracula (kid-dracula--1), not the Game Boy one
+      { game: "kid-dracula-1", title: "Kid Dracula", platform: "nes" },
+    ],
+    products: [physical("switch"), physical("ps4"), physical("xbox-one")],
+    note: "retro collection",
+  },
+  {
+    name: "Castlevania Advance Collection",
+    igdbSlugs: ["castlevania-advance-collection"],
+    members: [
+      { game: "castlevania-circle-of-the-moon", title: "Castlevania: Circle of the Moon", platform: "gba" }, // public
+      { game: "castlevania-harmony-of-dissonance", title: "Castlevania: Harmony of Dissonance", platform: "gba" }, // public
+      { game: "castlevania-aria-of-sorrow", title: "Castlevania: Aria of Sorrow", platform: "gba" }, // public
+      // The script names "Castlevania: Rondo of Blood" with the comment "Dracula X": the SNES game, its own Game now
+      { game: "castlevania-dracula-x", igdbId: 16476, platform: "snes" }, // public
+    ],
+    products: [physical("switch"), physical("ps4"), physical("xbox-one")],
+    note: "retro collection",
+  },
+  {
+    name: "Castlevania Dominus Collection",
+    igdbSlugs: ["castlevania-dominus-collection"],
+    members: [
+      { game: "castlevania-dawn-of-sorrow", igdbId: 1136, platform: "nds" }, // public
+      { game: "castlevania-portrait-of-ruin", title: "Castlevania: Portrait of Ruin", platform: "nds" }, // public
+      { game: "castlevania-order-of-ecclesia", title: "Castlevania: Order of Ecclesia", platform: "nds" }, // public
+    ],
+    products: [physical("switch"), physical("ps5"), physical("xbox-series")],
+    note: "retro collection; no PS4, next-gen only",
+  },
+  // import-castlevania-requiem.ts: PS4, its IGDB slug (name, cover and date from IGDB)
+  {
+    name: "Castlevania Requiem: Symphony of the Night & Rondo of Blood",
+    igdbSlugs: ["castlevania-requiem-symphony-of-the-night-and-rondo-of-blood"],
+    members: [
+      { game: "castlevania-symphony-of-the-night", igdbId: 1128, platform: "ps1" }, // public
+      { game: "castlevania-rondo-of-blood", title: "Castlevania: Rondo of Blood", platform: "turbografx-16" }, // public
+    ],
+    products: [physical("ps4")],
+    note: "retro collection",
+  },
+  // import-castlevania-pass.ts: "the PSP entry [of Rondo of Blood] is Dracula X Chronicles", and Symphony of the
+  // Night's PSP Release is "in DXC, 2007-10-23". Not a remake there, so no Game of its own (R27); no IGDB entry named
+  // and none removed
+  {
+    name: "Castlevania: The Dracula X Chronicles",
+    date: "2007-10-23",
+    members: [
+      { game: "castlevania-rondo-of-blood", title: "Castlevania: Rondo of Blood" },
+      { game: "castlevania-symphony-of-the-night", igdbId: 1128 },
+    ],
+    products: [physical("psp")],
+    note: "Rondo of Blood's PSP Release, with Symphony of the Night inside",
+  },
+
+  // import-kirby-pass.ts (bundle-only: no member Releases on Wii). Dream Land 2 and Super Star are the families it
+  // created (Game Boy, SNES), Dream Land 3 and Kirby 64 the Releases it dated (SNES, N64)
+  {
+    name: "Kirby's Dream Collection: Special Edition",
+    igdbSlugs: ["kirby-s-dream-collection-special-edition"], // derived
+    date: "2012-09-16",
+    members: [
+      { game: "kirby-s-dream-land", title: "Kirby's Dream Land", platform: "game-boy" }, // public
+      { game: "kirby-s-adventure", title: "Kirby's Adventure", platform: "nes" }, // public
+      { game: "kirby-s-dream-land-2", title: "Kirby's Dream Land 2", platform: "game-boy" },
+      { game: "kirby-super-star", igdbId: 3719, platform: "snes" },
+      { game: "kirby-s-dream-land-3", title: "Kirby's Dream Land 3", platform: "snes" },
+      { game: "kirby-64-the-crystal-shards", title: "Kirby 64: The Crystal Shards", platform: "n64" },
+    ],
+    products: [physical("wii")],
+    note: "retro collection",
+  },
+
+  // import-lunar-remastered.ts (platforms, IGDB slug; name, cover and date from IGDB) and import-lunar-games.ts (the
+  // members' IGDB slugs). The script linked every family with "Lunar" in its title; the collection holds the two
+  // Complete games (R27)
+  {
+    name: "Lunar Remastered Collection",
+    igdbSlugs: ["lunar-remastered-collection"],
+    members: [
+      { game: "lunar-silver-star-story-complete", title: "Lunar: Silver Star Story Complete" },
+      { game: "lunar-2-eternal-blue-complete", title: "Lunar 2: Eternal Blue Complete" },
+    ],
+    products: ["switch", "ps5", "ps4", "xbox-series", "xbox-one"].map((platform) => physical(platform)),
+    note: "remaster collection",
+  },
+  // import-suikoden-remaster.ts: the members by IGDB slug (ids from release-dates-2026-10-06.json), the bundle by IGDB
+  // name search (name, cover and date from IGDB); its fallback slug was suikoden-i-ii-hd-remaster
+  {
+    name: "Suikoden I & II HD Remaster: Gate Rune and Dunan Unification Wars",
+    igdbSlugs: ["suikoden-i-and-ii-hd-remaster-gate-rune-and-dunan-unification-wars", "suikoden-i-ii-hd-remaster"], // derived
+    members: [
+      { game: "suikoden", igdbId: 1447 },
+      { game: "suikoden-ii", igdbId: 1454 },
+    ],
+    products: ["switch", "ps5", "ps4", "xbox-series", "xbox-one"].map((platform) => physical(platform)),
+    note: "remaster collection",
+  },
+
+  // import-mario-galaxy-collection.ts and import-mario-3d-world-bowsers-fury.ts: Switch carriers with the compilation's
+  // box art (Bowser's Fury had its own Switch family)
+  {
+    name: "Super Mario Galaxy + Super Mario Galaxy 2",
+    igdbSlugs: ["super-mario-galaxy-plus-super-mario-galaxy-2"],
+    date: "2025-10-02",
+    members: [
+      { game: "super-mario-galaxy", igdbId: 1077, only: ["switch"] },
+      { game: "super-mario-galaxy-2", igdbId: 1078, pieces: [366900], only: ["switch"] },
+    ],
+    products: [physical("switch")],
+    note: "neither game is sold alone on Switch",
+  },
+  {
+    name: "Super Mario 3D World + Bowser's Fury",
+    igdbSlugs: ["super-mario-3d-world-plus-bowsers-fury"],
+    date: "2021-02-12",
+    members: [
+      { game: "super-mario-3d-world", igdbId: 2180, pieces: [229339], only: ["switch"] },
+      { game: "bowser-s-fury", title: "Bowser's Fury" },
+    ],
+    products: [physical("switch")],
+    note: "3D World is sold on Switch only in the compilation",
+  },
+  // import-metroid-full-pass.ts: Wii retail 2009-08-24 and Wii U eShop 2015-01-29, with compilation-only Prime and
+  // Prime 2 on both and Prime 3 on Wii U, carrying the Trilogy's cover. The Wii Prime and Prime 2 pieces are the
+  // non-western #134257 and #134258 (ambiguous-families-2026-10-06.csv)
+  {
+    name: "Metroid Prime Trilogy",
+    igdbSlugs: ["metroid-prime-trilogy"],
+    date: "2009-08-24",
+    members: [
+      { game: "metroid-prime", igdbId: 1105, pieces: [134257], only: ["wii", "wii-u"] },
+      { game: "metroid-prime-2-echoes", igdbId: 1108, pieces: [134258], only: ["wii", "wii-u"] },
+      { game: "metroid-prime-3-corruption", title: "Metroid Prime 3: Corruption", only: ["wii-u"] },
+    ],
+    products: [physical("wii"), { platform: "wii-u", format: "DIGITAL", storefront: "Nintendo eShop", date: "2015-01-29" }],
+    note: "Prime 3 is sold alone on Wii",
+  },
+
+  // fix-batman-platforms.ts: the Trilogy's Switch Releases "only shipped via the Trilogy" (dated 2023-12-01, its box
+  // art as their cover) and Return to Arkham's PS4 and Xbox One carriers (NA 2016-10-18, its box art)
+  {
+    name: "Batman: Arkham Trilogy",
+    igdbSlugs: ["batman-arkham-trilogy"],
+    date: "2023-12-01",
+    members: [
+      { game: "batman-arkham-asylum", title: "Batman: Arkham Asylum", only: ["switch"] },
+      { game: "batman-arkham-city", title: "Batman: Arkham City", only: ["switch"] },
+      { game: "batman-arkham-knight", title: "Batman: Arkham Knight", only: ["switch"] },
+    ],
+    products: [physical("switch")],
+    note: "Includes Batman: Arkham Asylum, Batman: Arkham City, and Batman: Arkham Knight, plus all DLC, on Nintendo Switch.",
+  },
+  {
+    name: "Batman: Return to Arkham",
+    igdbSlugs: ["batman-return-to-arkham"],
+    date: "2016-10-18",
+    members: [
+      { game: "batman-arkham-asylum", title: "Batman: Arkham Asylum", only: ["ps4", "xbox-one"] },
+      { game: "batman-arkham-city", title: "Batman: Arkham City", only: ["ps4", "xbox-one"] },
+    ],
+    products: [physical("ps4", { region: "NORTH_AMERICA" }), physical("xbox-one", { region: "NORTH_AMERICA" })],
+    note: "Remastered versions of Batman: Arkham Asylum and Batman: Arkham City, including all DLC, for PS4 and Xbox One.",
+  },
+
+  // import-resident-evil-pass.ts: RE and RE Zero on PS4 and Xbox One (their HD Remaster Editions; RE's is #8254, R27).
+  // IGDB by name search (2016)
+  {
+    name: "Resident Evil Origins Collection",
+    igdbSlugs: ["resident-evil-origins-collection"], // derived
+    date: "2016-01-19",
+    members: [
+      { game: "resident-evil-1", igdbId: 24869, edition: "HD Remaster", pieces: [8254] },
+      { game: "resident-evil-zero", title: "Resident Evil Zero", edition: "HD Remaster" },
+    ],
+    products: [physical("ps4"), physical("xbox-one")],
+    note: "both games are sold alone too",
+  },
+  // import-horror-passes.ts: the Triple Pack and the Chronicles HD Collection (bundles over existing families, IGDB by
+  // name search), and the Silent Hill HD Collection with compilation-only SH2 and SH3 on PS3 and Xbox 360. RE4's
+  // later ports are the IGDB game #20065 (R27: under RE4's Standard)
+  {
+    name: "Resident Evil Triple Pack",
+    igdbSlugs: ["resident-evil-triple-pack"], // derived
+    date: "2019-10-29",
+    members: [
+      { game: "resident-evil-4", igdbId: 974, pieces: [20065] },
+      { game: "resident-evil-5", title: "Resident Evil 5" },
+      { game: "resident-evil-6", title: "Resident Evil 6" },
+    ],
+    products: [physical("switch")],
+    note: "RE4 on Switch is sold alone too (2019-05-21)",
+  },
+  {
+    name: "Resident Evil: Chronicles HD Collection",
+    igdbSlugs: ["resident-evil-chronicles-hd-collection"], // derived
+    date: "2012-06-26",
+    members: [
+      { game: "resident-evil-the-umbrella-chronicles", igdbId: 975 },
+      { game: "resident-evil-the-darkside-chronicles", igdbId: 497 },
+    ],
+    products: [physical("ps3")],
+    note: "remaster collection",
+  },
+  {
+    name: "Silent Hill HD Collection",
+    igdbSlugs: ["silent-hill-hd-collection"], // derived
+    date: "2012-03-20",
+    members: [
+      { game: "silent-hill-2", igdbId: 481, pieces: [222485], only: ["ps3", "xbox-360"] },
+      { game: "silent-hill-3", igdbId: 482, pieces: [222486], only: ["ps3", "xbox-360"] },
+    ],
+    products: [physical("ps3"), physical("xbox-360")],
+    note: "SH2 and SH3 are sold on PS3 and Xbox 360 only in the collection",
+  },
+
+  // import-metal-slug-pass.ts: Wii, PSP, PS2 and PS4, 2006-12-14, MS1 to 6 and X (bundle-only). The script gives MS1
+  // to 5 and X their Neo Geo originals; Metal Slug 6's original is an arcade board, so its PS2 port
+  {
+    name: "Metal Slug Anthology",
+    igdbSlugs: ["metal-slug-anthology"], // derived
+    date: "2006-12-14",
+    members: [
+      { game: "metal-slug", igdbId: 1404, platform: "neo-geo" },
+      { game: "metal-slug-2", igdbId: 1407, platform: "neo-geo" },
+      { game: "metal-slug-x", igdbId: 18840, platform: "neo-geo" },
+      { game: "metal-slug-3", igdbId: 1408, platform: "neo-geo" },
+      { game: "metal-slug-4", igdbId: 1409, platform: "neo-geo" },
+      { game: "metal-slug-5", igdbId: 1410, platform: "neo-geo" },
+      { game: "metal-slug-6", title: "Metal Slug 6", platform: "ps2" }, // public
+    ],
+    products: ["wii", "psp", "ps2", "ps4"].map((platform) => physical(platform)),
+    note: "retro collection",
+  },
+
+  // import-cowabunga-collection.ts: bundle-only ("no per-family Games on the modern platforms"); it made TMNT and TMNT
+  // II: The Arcade Game on NES and Turtles in Time on SNES, and added Tournament Fighters on NES and Genesis
+  {
+    name: "Teenage Mutant Ninja Turtles: The Cowabunga Collection",
+    igdbSlugs: ["teenage-mutant-ninja-turtles-the-cowabunga-collection"], // derived
+    date: "2022-08-30",
+    members: [
+      { game: "teenage-mutant-ninja-turtles-nes", igdbId: 322537, platform: "nes" },
+      { game: "teenage-mutant-ninja-turtles-ii-the-arcade-game", title: "Teenage Mutant Ninja Turtles II: The Arcade Game", platform: "nes" },
+      { game: "teenage-mutant-ninja-turtles-iii-the-manhattan-project", title: "Teenage Mutant Ninja Turtles III: The Manhattan Project", platform: "nes" }, // public
+      { game: "teenage-mutant-ninja-turtles-tournament-fighters-1", igdbId: 134079, platform: "snes" }, // public
+      { game: "teenage-mutant-ninja-turtles-tournament-fighters-1", igdbId: 134079, platform: "nes" },
+      { game: "teenage-mutant-ninja-turtles-tournament-fighters-1", igdbId: 134079, platform: "genesis" },
+      { game: "tmnt-iv-turtles-in-time", igdbId: 14697, platform: "snes" },
+      { game: "teenage-mutant-ninja-turtles-the-hyperstone-heist", title: "Teenage Mutant Ninja Turtles: The HyperStone Heist", platform: "genesis" }, // public
+      { game: "teenage-mutant-ninja-turtles-fall-of-the-foot-clan", title: "Teenage Mutant Ninja Turtles: Fall of the Foot Clan", platform: "game-boy" }, // public
+      { game: "teenage-mutant-ninja-turtles-ii-back-from-the-sewers", title: "Teenage Mutant Ninja Turtles II: Back from the Sewers", platform: "game-boy" }, // public
+      { game: "teenage-mutant-ninja-turtles-iii-radical-rescue", title: "Teenage Mutant Ninja Turtles III: Radical Rescue", platform: "game-boy" }, // public
+    ],
+    products: [...["ps4", "ps5", "xbox-one", "xbox-series", "switch"].map((platform) => physical(platform)), steam()],
+    note: "retro collection; the two arcade originals have no tracked platform",
+  },
+
+  // import-ff-collections-pixel-remasters.ts: the NA PS1 collections with their carriers (dated as the bundle), and
+  // the physical I-VI Pixel Remaster Collection (PS4, Switch). FF IV's and Chrono Trigger's PS1 pieces are the
+  // non-western #282725 and #263446. The Pixel Remasters of II to VI are their own Games (6a ruling); FF I's is an Edition
+  {
+    name: "Final Fantasy Anthology",
+    igdbSlugs: ["final-fantasy-anthology"],
+    date: "1999-09-30",
+    members: [
+      { game: "final-fantasy-v", title: "Final Fantasy V", pieces: [288349], only: ["ps1"] },
+      { game: "final-fantasy-vi", title: "Final Fantasy VI", pieces: [288348], only: ["ps1"] },
+    ],
+    products: [physical("ps1", { region: "NORTH_AMERICA" })],
+    note: "FF V and VI",
+  },
+  {
+    name: "Final Fantasy Chronicles",
+    igdbSlugs: ["final-fantasy-chronicles"],
+    date: "2001-06-29",
+    members: [
+      { game: "final-fantasy-iv", igdbId: 399, pieces: [282725], only: ["ps1"] },
+      { game: "chrono-trigger", igdbId: 1802, pieces: [263446], only: ["ps1"] },
+    ],
+    products: [physical("ps1", { region: "NORTH_AMERICA" })],
+    note: "FF IV and Chrono Trigger",
+  },
+  {
+    name: "Final Fantasy Origins",
+    igdbSlugs: ["final-fantasy-origins"],
+    date: "2003-04-08",
+    members: [
+      { game: "final-fantasy", igdbId: 385, pieces: [380632], only: ["ps1"] },
+      { game: "final-fantasy-ii", title: "Final Fantasy II", pieces: [380633], only: ["ps1"] },
+    ],
+    products: [physical("ps1", { region: "NORTH_AMERICA" })],
+    note: "FF I and II",
+  },
+  // Not in Task 7's list; included by R27
+  {
+    name: "Final Fantasy I-VI Pixel Remaster Collection",
+    igdbSlugs: ["final-fantasy-i-vi-pixel-remaster-collection", "final-fantasy-i-vi-bundle"],
+    date: "2023-04-19",
+    members: [
+      { game: "final-fantasy", igdbId: 385, edition: "Pixel Remaster" },
+      { game: "final-fantasy-ii-3", igdbId: 158981 },
+      { game: "final-fantasy-iii-3", igdbId: 158982 },
+      { game: "final-fantasy-iv-2", igdbId: 158983 },
+      { game: "final-fantasy-v-2", igdbId: 158984 },
+      { game: "final-fantasy-vi-2", igdbId: 158985 },
+    ],
+    products: [physical("ps4"), physical("switch")],
+    note: "the Pixel Remasters are sold alone too",
+  },
+  // Castlevania Double Pack: no script in scripts/ holds its data, so it's left out (R22)
+];
