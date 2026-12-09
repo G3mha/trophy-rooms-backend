@@ -122,6 +122,7 @@ export function validateCatalog(catalog: CuratedCatalog, platforms: ReadonlySet<
     const label = `merge ${merge.game}`;
     once(label);
     if (merge.sources.length === 0 || merge.sources.includes(merge.target)) problems.push(`${label}: needs sources other than its target`);
+    for (const slug of merge.sameReleases ?? []) platform(label, slug);
   }
   for (const entry of catalog.games) {
     const label = `game ${entry.game}`;
@@ -549,7 +550,7 @@ async function releasesOn(tx: Tx, gameId: string, platformId: string) {
  * kept apart; a Release of a Game outside `ids`, or a fold Task 5's checks block, is a problem. True when anything was folded
  * or kept apart.
  */
-async function foldGames(tx: Tx, original: Game, ids: number[], edition: (source: Game) => string, out: Outcome) {
+async function foldGames(tx: Tx, original: Game, ids: number[], edition: (source: Game) => string, out: Outcome, sameReleases: Array<{ id: string; slug: string }> = []) {
   let touched = false;
   for (const id of ids) {
     const source = await tx.game.findUnique({ where: { igdbId: id } });
@@ -571,6 +572,16 @@ async function foldGames(tx: Tx, original: Game, ids: number[], edition: (source
     }
     const name = edition(source);
     const editions = await editionsOf(tx, original.id);
+    const kept = (name ? editions.find((row) => row.slug === slugify(name)) : editions.find((row) => row.isDefault))?.releases ?? [];
+    // The target's own Release, which IGDB lists under the source too: the source's copy goes, unless something uses it
+    for (const platform of sameReleases) {
+      if (!kept.some((row) => row.platformId === platform.id)) continue;
+      for (const copy of await tx.release.findMany({ where: { platformId: platform.id, edition: { gameId: source.id } } })) {
+        if ((await usedBy(tx, copy.id)).length > 0) continue;
+        await tx.release.delete({ where: { id: copy.id } });
+        out.update(`duplicate ${platform.slug} Release of ${source.slug} removed`);
+      }
+    }
     const fold = {
       source: { ...source, first: source.firstReleaseDate },
       original: { ...original, first: original.firstReleaseDate },
@@ -751,7 +762,8 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
         const original = await gameByIgdbId(tx, merge.target);
         if (!original) return out.problem(`no Game for IGDB #${merge.target}`);
         // Task 5's rule for a port: Standard when the titles match, else the name past the target's
-        const touched = await foldGames(tx, original, merge.sources, (source) => editionName(source.title, original.title), out);
+        const sameReleases = (merge.sameReleases ?? []).map((slug) => ({ slug, id: ctx.platformIds.get(platformSlug(slug))! }));
+        const touched = await foldGames(tx, original, merge.sources, (source) => editionName(source.title, original.title), out, sameReleases);
         if (!touched && !out.failed) return { label: `merge ${merge.game}`, status: "absent" };
       });
     }

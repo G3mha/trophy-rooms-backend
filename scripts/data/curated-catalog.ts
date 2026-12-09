@@ -127,6 +127,9 @@ export interface CuratedMerge {
   title: string;
   target: number;
   sources: number[];
+  // Platforms where IGDB lists the target's own Release under a source too (the same release, two entries): the source's
+  // copy is deleted before the fold, unless something uses it
+  sameReleases?: string[];
   note: string;
 }
 

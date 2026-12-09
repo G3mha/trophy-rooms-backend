@@ -888,6 +888,30 @@ check(
   ]
 );
 
+// A merge naming a platform where IGDB lists the target's Release under the source too: the source's copy goes, then the
+// rest folds (Gem Smashers: the Switch release under both entries, Xbox One only under the newer one)
+await resetDatabase();
+await seedPlatforms(prisma, true);
+const gems = await game("gems", "Gems", 9930, "2003-07-01");
+await release(gems.editions[0]!.id, "ps4", 9930);
+await release(gems.editions[0]!.id, "switch", 9930, [[Region.NORTH_AMERICA, "2018-03-15"]]);
+const gemsSku = await game("gems-1", "Gems", 9931, "2017-03-06");
+await release(gemsSku.editions[0]!.id, "switch", 9931, [[Region.NORTH_AMERICA, "2018-03-15"]]);
+await release(gemsSku.editions[0]!.id, "xbox-one", 9931);
+const gemsMerge = (sameReleases?: string[]): Catalog => ({ ...empty, merges: [{ game: "gems", title: "Gems", target: 9930, sources: [9931], sameReleases, note: "" }] });
+const blocked = await applyCuratedCatalog(prisma, gemsMerge(), {});
+const gemsFolded = await applyCuratedCatalog(prisma, gemsMerge(["switch"]), { apply: true });
+check(
+  "a merge drops the source's copy of a Release IGDB lists under both entries, then folds; without it the fold is blocked",
+  [blocked.entries[0]?.status, gemsFolded.entries, await releasesOf("gems"), await prisma.game.count()],
+  [
+    "unmatched",
+    [{ label: "merge gems", status: "updated", detail: "duplicate switch Release of gems-1 removed; folded gems-1 (Standard)" }],
+    ["Standard (default) | ps4 |  | ", "Standard (default) | switch |  | NORTH_AMERICA 2018-03-15", "Standard (default) | xbox-one |  | "],
+    1,
+  ]
+);
+
 console.log("real data against an empty catalog");
 await resetDatabase();
 await seedPlatforms(prisma, true);
