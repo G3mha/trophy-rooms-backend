@@ -1,6 +1,7 @@
 import { UserRole } from "@prisma/client";
 import { builder } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
+import { invalidateGameCaches } from "../../lib/cache.js";
 import { normalizeForSearch } from "../../lib/normalize-search.js";
 import { GameRelationKindEnum, GameTypeEnum } from "../types/game.js";
 import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, slugFrom } from "./catalog.js";
@@ -65,6 +66,8 @@ builder.mutationField("createGame", (t) =>
             editions: { create: { name: "Standard", slug: "standard", isDefault: true } },
           },
         });
+        // Searches cache the matching ids and counts for minutes
+        await invalidateGameCaches().catch(() => {});
         return ok(game.id);
       } catch (error) {
         if (isUniqueViolation(error)) {
@@ -83,7 +86,8 @@ builder.mutationField("updateGame", (t) =>
     resolve: async (_root, { id, input }, ctx) => {
       const denied = needRole(ctx.user, UserRole.TRUSTED, "edit games");
       if (denied) return denied;
-      if (!(await ctx.prisma.game.findUnique({ where: { id }, select: { id: true } }))) return notFound("Game");
+      const existing = await ctx.prisma.game.findUnique({ where: { id }, select: { title: true } });
+      if (!existing) return notFound("Game");
 
       const title = input.title?.trim();
       if (input.title != null && !title) return fail(ErrorCode.VALIDATION_ERROR, "Title cannot be empty", "title");
@@ -101,6 +105,8 @@ builder.mutationField("updateGame", (t) =>
           type: input.type ?? undefined,
         },
       });
+      // Only the title is searched, so other edits leave cached results right
+      if (title && title !== existing.title) await invalidateGameCaches().catch(() => {});
       return ok(id);
     },
   })
