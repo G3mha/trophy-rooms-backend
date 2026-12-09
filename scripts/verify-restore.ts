@@ -28,7 +28,7 @@ const FIXTURES = new URL("./fixtures/restore/", import.meta.url);
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(name, FIXTURES), "utf8"));
 
 // IGDB game ids by cover image id; cosky is shared by two titles, so it's never asked
-const COVERS: Record<string, number> = { costar: 9001, cohero: 9002, cotrio: 9003, cokart: 9004, coboulder: 9005, cosifu: 9006, cowild: 9007, costorm: 9008, coghost: 9999, coold: 9001 };
+const COVERS: Record<string, number> = { costar: 9001, cohero: 9002, cotrio: 9003, cokart: 9004, coboulder: 9005, cosifu: 9006, cowild: 9007, costorm: 9008, cotwin: 9009, coghost: 9999, coold: 9001 };
 const asked: string[] = [];
 // Set to make every IGDB call fail this way
 let failure: "network" | 500 | 401 | null = null;
@@ -88,6 +88,10 @@ const wildSwitch2 = await prisma.release.create({ data: { editionId: wildEdition
 const storm = await game("Storm Run", 9008, ["switch"]);
 const stormEdition = await prisma.edition.create({ data: { gameId: storm.id, name: "Nintendo Switch 2 Edition", slug: "nintendo-switch-2-edition" } });
 const stormSwitch2 = await prisma.release.create({ data: { editionId: stormEdition.id, platformId: await platformId("switch-2") } });
+// And Twin Edge, whose Switch copy names a version it lacks
+const twin = await game("Twin Edge", 9009, ["switch"]);
+const twinEdition = await prisma.edition.create({ data: { gameId: twin.id, name: "Nintendo Switch 2 Edition", slug: "nintendo-switch-2-edition" } });
+await prisma.release.create({ data: { editionId: twinEdition.id, platformId: await platformId("switch-2") } });
 const trioSwitch = await prisma.product.create({
   data: { name: "Trio Pack", platformId: await platformId("switch"), format: ProductFormat.CARTRIDGE, region: Region.WORLDWIDE, releases: { connect: { id: trio.releases.get("switch")! } } },
 });
@@ -141,7 +145,7 @@ console.log("\nDry run");
 const dry = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir });
 check("a dry run writes nothing", await tables(), { users: 0, products: 0, copies: 0, runs: 0, ticks: 0, trophies: 0, buylistItems: 0 });
 check("a dry run reports what --apply creates", dry.counts, expected);
-check("IGDB is asked once per cover, never for a shared one", [...asked].sort(), ["coboulder", "cohero", "cokart", "conone", "cosifu", "costar", "costorm", "cotrio", "cowild", "coghost"].sort());
+check("IGDB is asked once per cover, never for a shared one", [...asked].sort(), ["coboulder", "cohero", "cokart", "conone", "cosifu", "costar", "costorm", "cotrio", "cotwin", "cowild", "coghost"].sort());
 check("the lookups are kept in cover-ids.json", JSON.parse(readFileSync(join(recoveryDir, "cover-ids.json"), "utf8")).conone, null);
 
 console.log("\nApply");
@@ -196,7 +200,7 @@ check("a shared cover makes no Run", await prisma.run.count({ where: { release: 
 check("both titles go to the review file", ["Sky Galaxy,", "Sky Galaxy 2,"].map((title) => reasonFor(title).some((row) => row.includes("cover shared"))), [true, true]);
 check("a cover IGDB places outside the catalog goes to the review file", reasonFor("Ghost Title").some((row) => row.includes("isn't in the catalog")), true);
 check("a cover IGDB doesn't know goes to the review file", reasonFor("Nowhere").some((row) => row.includes("no IGDB game")), true);
-check("no Release is made for them", await prisma.release.count(), 14);
+check("no Release is made for them", await prisma.release.count(), 16);
 
 console.log("\nGuessed Releases");
 const runReasons = (title: string) => reviewRows().filter((row) => row.startsWith(`run,${title},`)).map((row) => row.split(",").slice(4).join(",").replace(/^"|"$/g, "").replace(/""/g, '"'));
@@ -204,6 +208,10 @@ check("a run on the Game's only Edition, for a version name it lacks, is listed"
 const stormRun = await prisma.run.findFirstOrThrow({ where: { userId: owner.id, release: { edition: { gameId: storm.id } } } });
 check("a run with no version on the only Release off the default Edition is restored", [stormRun.releaseId === stormSwitch2.id, stormRun.method], [true, PlayMethod.NATIVE]);
 check("and listed", runReasons("Storm Run"), ["no version cached; on the Game's only switch-2 Release, Nintendo Switch 2 Edition"]);
+check("a Switch 2 entry whose Switch copy didn't restore goes to review, not to the Switch 2 Release", [
+  await prisma.run.count({ where: { release: { edition: { gameId: twin.id } } } }),
+  runReasons("Twin Edge"),
+], [0, ["Switch copy played on Switch 2, but the copy wasn't restored on a Switch Release of this Game"]]);
 
 console.log("\nBundles");
 const trioRun = await prisma.run.findFirstOrThrow({ where: { releaseId: trio.releases.get("switch")! }, include: { copy: true } });

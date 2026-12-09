@@ -19,7 +19,8 @@
  * - A library entry on Switch 2 whose copy is a Switch copy is a Run of the
  *   Switch Release on a Switch 2, backward compatible (a Run's copy must hold
  *   its Release), also when the Game has a Switch 2 Release: then it's listed
- *   as maybe the Switch 2 Edition via upgrade pack.
+ *   as maybe the Switch 2 Edition via upgrade pack. If the cached copy is a
+ *   Switch copy that didn't restore, the entry goes to review.
  * - A bundle is the curated compilation Product of that name on the platform
  *   (no creator): the copy's region, else WORLDWIDE. Without one, the owner's
  *   Product of that name, platform and region holding its members' Releases
@@ -327,7 +328,8 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       });
     }
 
-    // Library: Runs, their ticks and trophies
+    // Library: Runs, their ticks and trophies. The cached copy's platform counts even when the copy didn't restore
+    const cachedCopyPlatform = new Map(collection.filter((item) => item.gameId).map((item) => [item.gameId!, item.platform.slug]));
     const switch2 = platformIds.get("switch-2");
     const switch1 = platformIds.get("switch");
     for (const entry of library) {
@@ -356,6 +358,9 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
             ? "may have been the Switch 2 Edition via upgrade pack"
             : "Switch copy played on Switch 2: on the Switch Release, backward compatible",
         });
+      } else if (deviceId === switch2 && cachedCopyPlatform.get(entry.gameId) === "switch") {
+        review.push({ ...row, reason: "Switch copy played on Switch 2, but the copy wasn't restored on a Switch Release of this Game" });
+        continue;
       } else {
         const found = findRelease(game, entry.gameVersionName ?? copy?.edition, slug);
         if (typeof found === "string") {
