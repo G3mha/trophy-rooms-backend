@@ -1,0 +1,179 @@
+/**
+ * Apply the official and completionist achievement lists in
+ * scripts/data/achievement-lists/ (one file per game) through upsertList
+ * (scripts/lib/achievement-lists.ts). Runs after the catalog import and
+ * apply-curated-catalog.ts.
+ *
+ * - A list's Game is found by IGDB id (the Game's own, else one of its
+ *   Releases'), then by slug. A list whose Game isn't there is reported
+ *   "missing game" and makes the run exit non-zero; the others still apply.
+ * - Each list links to every Release of its Game. A DLC's list gets its DLC
+ *   through findOrCreateDlc; whether it gates a Release is the trophy rule's
+ *   call (the Release's Edition must include the DLC), so no Edition is linked
+ *   to a DLC here.
+ * - Every icon URL is checked (HEAD) before anything is written, unless
+ *   --skip-url-check. A dead URL fails the run and nothing is written.
+ *
+ * The run is one transaction; a dry run rolls it back, so it reports exactly
+ * what --apply does. A second --apply changes nothing.
+ *
+ * Usage:
+ *   npx tsx scripts/import-achievement-lists.ts [--skip-url-check] [--apply]
+ */
+
+import { readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { PrismaClient, type Prisma } from "@prisma/client";
+import { upsertList, type ListData } from "./lib/achievement-lists.js";
+
+export type UrlCheck = (url: string) => Promise<boolean>;
+export const headCheck: UrlCheck = async (url) => {
+  try {
+    return (await fetch(url, { method: "HEAD" })).ok;
+  } catch {
+    return false;
+  }
+};
+
+export interface ImportOptions {
+  apply?: boolean;
+  // null skips the check (--skip-url-check)
+  urlCheck: UrlCheck | null;
+  log?: (line: string) => void;
+}
+export interface Entry {
+  label: string;
+  status: "created" | "updated" | "unchanged" | "missing game";
+}
+// lists: lists created or updated; created, updated, deleted: achievements; settled: releases
+export interface Totals {
+  lists: number;
+  created: number;
+  updated: number;
+  deleted: number;
+  settled: number;
+}
+
+const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), "data", "achievement-lists");
+const ROLLBACK = new Error("dry run");
+
+export async function loadLists(): Promise<ListData[]> {
+  const files = readdirSync(DATA_DIR).filter((file) => file.endsWith(".ts")).sort();
+  const lists: ListData[] = [];
+  for (const file of files) lists.push(...((await import(pathToFileURL(join(DATA_DIR, file)).href)) as { lists: ListData[] }).lists);
+  return lists;
+}
+
+/** Throws on a list given twice or an achievement title given twice in one list. */
+export function validateLists(lists: ListData[]): void {
+  const problems: string[] = [];
+  const twice = (values: string[]) => [...new Set(values.filter((value, index) => values.indexOf(value) !== index))];
+  const key = (list: ListData) => `${list.game.slug}: ${list.title} (${list.type})`;
+  for (const dup of twice(lists.map(key))) problems.push(`list given twice: ${dup}`);
+  for (const list of lists) {
+    const titles = list.achievements.map((achievement) => achievement.title);
+    for (const dup of twice(titles)) problems.push(`${key(list)}: "${dup}" given twice`);
+    if (titles.length === 0) problems.push(`${key(list)}: no achievements`);
+  }
+  if (problems.length > 0) throw new Error(`Invalid achievement lists:\n${problems.join("\n")}`);
+}
+
+async function findGame(tx: Prisma.TransactionClient, ref: ListData["game"]) {
+  if (ref.igdbId !== undefined) {
+    const own = await tx.game.findUnique({ where: { igdbId: ref.igdbId } });
+    if (own) return own;
+    const holders = await tx.game.findMany({ where: { editions: { some: { releases: { some: { igdbId: ref.igdbId } } } } }, take: 2 });
+    if (holders.length === 1) return holders[0]!;
+  }
+  return tx.game.findUnique({ where: { slug: ref.slug } });
+}
+
+export async function importAchievementLists(db: PrismaClient, lists: ListData[], options: ImportOptions) {
+  const log = options.log ?? console.log;
+  validateLists(lists);
+  const entries: Entry[] = [];
+  const totals: Totals = { lists: 0, created: 0, updated: 0, deleted: 0, settled: 0 };
+
+  const badUrls: string[] = [];
+  if (options.urlCheck) {
+    const urls = [...new Set(lists.flatMap((list) => list.achievements.flatMap((achievement) => (achievement.iconUrl ? [achievement.iconUrl] : []))))];
+    log(`Checking ${urls.length} icon URLs`);
+    for (const url of urls) if (!(await options.urlCheck(url))) badUrls.push(url);
+    for (const url of badUrls) log(`DEAD URL  ${url}`);
+    if (badUrls.length > 0) return { entries, totals, failed: true, badUrls };
+  } else log("Icon URLs not checked (--skip-url-check)");
+
+  await db
+    .$transaction(
+      async (tx) => {
+        for (const list of lists) {
+          const label = `${list.game.slug}: ${list.title}`;
+          const game = await findGame(tx, list.game);
+          if (!game) {
+            entries.push({ label, status: "missing game" });
+            log(`MISSING   ${label}: no Game with ${list.game.igdbId !== undefined ? `IGDB id ${list.game.igdbId} or ` : ""}slug ${list.game.slug}`);
+            continue;
+          }
+          const releases = (await tx.release.findMany({ where: { edition: { gameId: game.id } }, select: { id: true } })).map((release) => release.id);
+          const result = await upsertList(tx, { ...list, game, releases });
+          entries.push({ label, status: result.list });
+          if (result.list !== "unchanged") totals.lists++;
+          totals.created += result.created;
+          totals.updated += result.updated;
+          totals.deleted += result.deleted;
+          totals.settled += result.settled;
+          log(
+            `${result.list.toUpperCase().padEnd(9)} ${label} (${list.achievements.length} achievements, ${list.countsTowardTrophy ? "gates" : "doesn't gate"}` +
+              `${list.dlc ? `, DLC ${list.dlc.name}` : ""}, ${releases.length} releases): ` +
+              `${result.created} created, ${result.updated} updated, ${result.deleted} deleted, ${result.settled} releases settled`
+          );
+        }
+        if (!options.apply) throw ROLLBACK;
+      },
+      { timeout: 1_800_000, maxWait: 60_000 }
+    )
+    .catch((error) => {
+      if (error !== ROLLBACK) throw error;
+    });
+
+  return { entries, totals, failed: entries.some((entry) => entry.status === "missing game"), badUrls };
+}
+
+export function parseArgs(args: string[]): { apply: boolean; urlCheck: UrlCheck | null } {
+  const options = { apply: false, urlCheck: headCheck as UrlCheck | null };
+  for (const arg of args) {
+    if (arg === "--apply") options.apply = true;
+    else if (arg === "--skip-url-check") options.urlCheck = null;
+    else throw new Error(`Unknown option: ${arg}`);
+  }
+  return options;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const prisma = new PrismaClient();
+  Promise.resolve()
+    .then(async () => {
+      const options = parseArgs(process.argv.slice(2));
+      console.log("=== Import Achievement Lists ===");
+      console.log(`Mode: ${options.apply ? "apply" : "dry run"}`);
+      if (process.env.DATABASE_URL) console.log(`Database host: ${new URL(process.env.DATABASE_URL).host}`);
+      const lists = await loadLists();
+      const { entries, totals, failed } = await importAchievementLists(prisma, lists, options);
+      const count = (status: Entry["status"]) => entries.filter((entry) => entry.status === status).length;
+      console.log(
+        `\nLists: ${count("created")} created, ${count("updated")} updated, ${count("unchanged")} unchanged, ${count("missing game")} missing game` +
+          `\nAchievements: ${totals.created} created, ${totals.updated} updated, ${totals.deleted} deleted; ${totals.settled} releases settled`
+      );
+      if (!options.apply) console.log("[DRY RUN] Nothing was written. Run with --apply to write.");
+      if (failed) {
+        console.log("Missing games or dead icon URLs above: fix the data or the catalog and rerun.");
+        process.exitCode = 1;
+      }
+    })
+    .catch((error) => {
+      console.error(error);
+      process.exitCode = 1;
+    })
+    .finally(() => prisma.$disconnect());
+}
