@@ -145,31 +145,31 @@ builder.mutationField("setProfileShowcase", (t) =>
     type: ProfileMutationResult,
     args: {
       list: t.arg({ type: ShowcaseListEnum, required: true }),
-      gameFamilyIds: t.arg.idList({ required: true }),
+      gameIds: t.arg.idList({ required: true }),
     },
-    resolve: async (_root, { list, gameFamilyIds }, ctx) => {
+    resolve: async (_root, { list, gameIds }, ctx) => {
       if (!ctx.user) return unauthorized();
       const userId = ctx.user.id;
-      const ids = gameFamilyIds.map(String);
+      const ids = gameIds.map(String);
 
       if (ids.length > SHOWCASE_MAX_GAMES) {
-        return fail(ErrorCode.VALIDATION_ERROR, `Pick at most ${SHOWCASE_MAX_GAMES} games`, "gameFamilyIds");
+        return fail(ErrorCode.VALIDATION_ERROR, `Pick at most ${SHOWCASE_MAX_GAMES} games`, "gameIds");
       }
       if (new Set(ids).size !== ids.length) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Each game can appear once", "gameFamilyIds");
+        return fail(ErrorCode.VALIDATION_ERROR, "Each game can appear once", "gameIds");
       }
 
-      const eligible = await ctx.prisma.gameFamily.count({
+      const eligible = await ctx.prisma.game.count({
         where: { id: { in: ids }, ...showcaseEligibleWhere(list, userId) },
       });
       if (eligible !== ids.length) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Some of those games can't go in this list", "gameFamilyIds");
+        return fail(ErrorCode.VALIDATION_ERROR, "Some of those games can't go in this list", "gameIds");
       }
 
       await ctx.prisma.$transaction([
         ctx.prisma.profileShowcaseEntry.deleteMany({ where: { userId, list } }),
         ctx.prisma.profileShowcaseEntry.createMany({
-          data: ids.map((gameFamilyId, position) => ({ userId, list, gameFamilyId, position })),
+          data: ids.map((gameId, position) => ({ userId, list, gameId, position })),
         }),
       ]);
 

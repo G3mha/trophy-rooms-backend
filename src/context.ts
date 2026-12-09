@@ -56,7 +56,8 @@ export async function createContext(request: Request): Promise<Context> {
           user = await prisma.user.create({
             data: {
               supabaseId: identity.id,
-              email: identity.email,
+              // Steam sign-ins have no email; "" would collide on the unique index
+              email: identity.email || null,
               name: identity.name,
             },
           });
