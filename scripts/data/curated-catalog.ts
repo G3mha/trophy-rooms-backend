@@ -254,7 +254,8 @@ export const merges: CuratedMerge[] = [
   // Sabec's 2020 jet game, #196924 katsu entertainment's 2023 shoot-'em-up
   // dogz: dropped (11b), different games. IGDB, fetched 2026-12-09: #131393 is the 1999 Game Boy Color port of Dogz: Your
   // Computer Pet (#22566, PC 1995), #47777 Ubisoft's 2006 GBA and DS Dogz. The port is a Release of #22566 (games)
-  { game: "donkey-kong-country", title: "Donkey Kong Country", target: 1090, sources: [150028], note: "donkey-kong-country #1090: Super Nintendo 1994-11-21, Wii 2006-12-07, Wii U 2014-10-16 | donkey-kong-country--1 #150028: Game Boy Advance 2003-06-09" },
+  // donkey-kong-country: #150028, the GBA version, is an expanded game on IGDB, which the import never makes a Game, so
+  // nothing folds; games gives it a GBA Release instead (R19, 11b)
   { game: "donkey-kong-country-tropical-freeze", title: "Donkey Kong Country: Tropical Freeze", target: 2923, sources: [85576], note: "donkey-kong-country-tropical-freeze #2923: Wii U 2014-02-21 | donkey-kong-country-tropical-freeze--1 #85576: Nintendo Switch 2018-05-04" },
   { game: "donkey-kong-jungle-beat", title: "Donkey Kong Jungle Beat", target: 1097, sources: [84699], note: "donkey-kong-jungle-beat #1097: GameCube 2005-03-14 | donkey-kong-jungle-beat--1 #84699: Wii 2009-05-04" },
   { game: "drawn-to-life-the-next-chapter", title: "Drawn to Life: The Next Chapter", target: 4820, sources: [240140], note: "drawn-to-life-the-next-chapter #4820: Nintendo DS 2009-10-08 | drawn-to-life-the-next-chapter--1 #240140: Wii 2009-10-08" },
@@ -752,18 +753,28 @@ export const games: CuratedGame[] = [
     releases: [{ platform: "nes", date: "1986-06-15" }],
     note: "1986-06-01 in the script; release-dates-2026-10-06.json set IGDB's 1986-06-15",
   },
+  // The GBA ports (R19, 11b): Releases of their SNES originals under Standard, as fix-dkc-gba-merge.ts had them. IGDB lists
+  // each as an expanded game of the original (donkey-kong-country--1 #150028, donkey-kong-country-2 #178237,
+  // donkey-kong-country-3 #132723), which the import never makes a Game, so the Releases carry those ids; NA dates are
+  // IGDB's (fetched 2026-12-09)
+  {
+    game: "donkey-kong-country",
+    igdbId: 1090,
+    title: "Donkey Kong Country",
+    releases: [{ platform: "gba", igdbId: 150028, dates: { NORTH_AMERICA: "2003-06-09" } }],
+  },
   // The GBA port was its own family, Donkey Kong Country 2; fix-dkc-gba-merge.ts moved its Release here with the NA date
   {
     game: "donkey-kong-country-2-diddy-s-kong-quest",
     igdbId: 1092,
     title: "Donkey Kong Country 2: Diddy's Kong Quest",
-    releases: [{ platform: "snes", dates: { NORTH_AMERICA: "1995-11-20" } }, { platform: "gba", dates: { NORTH_AMERICA: "2004-11-15" } }],
+    releases: [{ platform: "snes", dates: { NORTH_AMERICA: "1995-11-20" } }, { platform: "gba", igdbId: 178237, dates: { NORTH_AMERICA: "2004-11-15" } }],
   },
   {
     game: "donkey-kong-country-3-dixie-kong-s-double-trouble",
     igdbId: 1094,
     title: "Donkey Kong Country 3: Dixie Kong's Double Trouble!",
-    releases: [{ platform: "gba", dates: { NORTH_AMERICA: "2005-11-07" } }],
+    releases: [{ platform: "gba", igdbId: 132723, dates: { NORTH_AMERICA: "2005-11-07" } }],
     note: "the GBA port was its own family, Donkey Kong Country 3",
   },
   { game: "donkey-kong-country-tropical-freeze", igdbId: 2923, title: "Donkey Kong Country: Tropical Freeze", releases: [{ platform: "switch", date: "2018-05-04" }] },
@@ -868,38 +879,41 @@ export const games: CuratedGame[] = [
   { game: "super-mario-64-ds", igdbSlug: "super-mario-64-ds", title: "Super Mario 64 DS", releases: [{ platform: "nds" }] },
 
   // fix-final-fantasy-iii.ts and fix-final-fantasy-series.ts: the mainline families they created, with the regions
-  // their comments give. The Japan-only Famicom and Super Famicom originals are left out by the import's
-  // Western-release rule. The DS 3D remakes were "Remake" versions of these families; IGDB lists their DS releases
-  // under final-fantasy-iii #393 and final-fantasy-iv #399 (ambiguous-families-2026-10-06.csv), so they stay there.
-  // The Pixel Remasters of II to VI stay their own Games (6a ruling)
+  // their comments give. R19 (11b; IGDB, fetched 2026-12-09): one Game per original. II's, III's and IV's are Japan-only
+  // (#16474, #77234, #16587), so the import never makes them; IGDB's final-fantasy-ii (#387) is IV's North American SNES
+  // release, which named the old FF II family wrongly. The DS 3D remakes (#393, #399) are their own Games, REMAKE_OF the
+  // originals (relations). The Pixel Remasters are each original's Pixel Remaster Edition (editions), and the PS1 ports
+  // Releases of the original
   {
-    game: "final-fantasy-ii",
-    igdbSlug: "final-fantasy-ii",
+    game: "final-fantasy-ii-1",
+    igdbId: 16474,
+    igdbSlug: "final-fantasy-ii--1",
     title: "Final Fantasy II",
     firstReleaseDate: "1988-12-17",
     releases: [{ platform: "nes", dates: { JAPAN: "1988-12-17" } }],
   },
   {
-    game: "final-fantasy-iii",
-    igdbSlug: "final-fantasy-iii",
+    game: "final-fantasy-iii-1",
+    igdbId: 77234,
+    igdbSlug: "final-fantasy-iii--1",
     title: "Final Fantasy III",
     firstReleaseDate: "1990-04-27",
-    releases: [
-      { platform: "nes", dates: { JAPAN: "1990-04-27" } },
-      { platform: "nds", dates: { NORTH_AMERICA: "2006-11-14" }, cover: { igdbSlugs: ["final-fantasy-iii-3d-remake", "final-fantasy-iii--1"] } },
-    ],
+    releases: [{ platform: "nes", dates: { JAPAN: "1990-04-27" } }],
   },
+  { game: "final-fantasy-iii", igdbId: 393, igdbSlug: "final-fantasy-iii", title: "Final Fantasy III", releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2006-11-14" } }] },
+  // The SNES Release is #387, sold in North America as Final Fantasy II; the PS1 one #282725, in Final Fantasy Chronicles
   {
-    game: "final-fantasy-iv",
-    igdbSlug: "final-fantasy-iv",
+    game: "final-fantasy-iv-1",
+    igdbId: 16587,
+    igdbSlug: "final-fantasy-iv--1",
     title: "Final Fantasy IV",
     firstReleaseDate: "1991-11-23",
     releases: [
-      { platform: "snes", dates: { NORTH_AMERICA: "1991-11-23" } },
-      { platform: "nds", date: "2008-07-22", cover: { igdbSlugs: ["final-fantasy-iv-3d-remake", "final-fantasy-iv--1"] } },
+      { platform: "snes", igdbId: 387, dates: { NORTH_AMERICA: "1991-11-23" } },
+      { platform: "ps1", igdbId: 282725, dates: { NORTH_AMERICA: "2001-06-29" } },
     ],
-    note: "sold in North America as Final Fantasy II",
   },
+  { game: "final-fantasy-iv", igdbId: 399, igdbSlug: "final-fantasy-iv", title: "Final Fantasy IV", releases: [{ platform: "nds", date: "2008-07-22" }] },
   {
     game: "final-fantasy-v",
     igdbSlug: "final-fantasy-v",
@@ -1484,6 +1498,9 @@ export const relations: CuratedRelation[] = [
     of: { game: "mario-luigi-bowser-s-inside-story", igdbId: 3363 },
     note: "import-mario-luigi-pass.ts: the 3DS remake",
   },
+  // R19 (11b): the DS 3D remakes of Final Fantasy III and IV, whose originals IGDB lists them under (fetched 2026-12-09)
+  { game: "final-fantasy-iii", igdbId: 393, kind: "REMAKE_OF", of: { game: "final-fantasy-iii-1", igdbId: 77234 }, note: "the DS 3D remake" },
+  { game: "final-fantasy-iv", igdbId: 399, kind: "REMAKE_OF", of: { game: "final-fantasy-iv-1", igdbId: 16587 }, note: "the DS 3D remake" },
   // 11b: IGDB lists #217565 under #3725's remakes (fetched 2026-12-09)
   {
     game: "kirbys-return-to-dream-land-deluxe",
@@ -1952,6 +1969,27 @@ export const editions: CuratedEdition[] = [
       { platform: "switch", igdbId: 158980, date: "2023-04-19" },
     ],
   },
+  // R19 (11b): the Pixel Remasters of II to VI as an Edition of each original, as FF I's. IGDB ids and dates as IGDB has them
+  // (fetched 2026-12-09): PC, iOS and Android first, PS4 and Switch 2023-04-19, Xbox Series 2024-09-26. V's and VI's were
+  // the import's Remastered Editions, renamed
+  ...(
+    [
+      ["final-fantasy-ii-1", 16474, 158981, "2021-07-28"],
+      ["final-fantasy-iii-1", 77234, 158982, "2021-07-28"],
+      ["final-fantasy-iv-1", 16587, 158983, "2021-09-08"],
+      ["final-fantasy-v", 419, 158984, "2021-11-10"],
+      ["final-fantasy-iii-7", 426, 158985, "2022-02-23"],
+    ] as const
+  ).map(([game, igdbId, remaster, first]) => ({
+    game,
+    igdbId,
+    name: "Pixel Remaster",
+    releases: [
+      ...["steam", "ios", "android"].map((platform) => ({ platform, igdbId: remaster, date: first })),
+      ...["ps4", "switch"].map((platform) => ({ platform, igdbId: remaster, date: "2023-04-19" })),
+      { platform: "xbox-series", igdbId: remaster, date: "2024-09-26" },
+    ],
+  })),
 
   // The remaining series scripts (Task 6c). The covers of the Gold Editions, Director's Cut and Inferno are
   // fix-split-shared-edition-versions.ts', the Anniversary Edition's fix-version-covers.ts' (6a's cover-only entries,
@@ -2833,14 +2871,15 @@ export const compilations: CuratedCompilation[] = [
 
   // import-ff-collections-pixel-remasters.ts: the NA PS1 collections with their carriers (dated as the bundle), and
   // the physical I-VI Pixel Remaster Collection (PS4, Switch). FF IV's and Chrono Trigger's PS1 pieces are the
-  // non-western #282725 and #263446. The Pixel Remasters of II to VI are their own Games (6a ruling); FF I's is an Edition
+  // non-western #282725 and #263446. The members are the originals (R19, 11b): VI is #426, which IGDB names by its North
+  // American SNES title, Final Fantasy III, and each Pixel Remaster is its original's Pixel Remaster Edition
   {
     name: "Final Fantasy Anthology",
     igdbSlugs: ["final-fantasy-anthology"],
     date: "1999-09-30",
     members: [
-      { game: "final-fantasy-v", title: "Final Fantasy V", pieces: [288349], only: ["ps1"] },
-      { game: "final-fantasy-vi", title: "Final Fantasy VI", pieces: [288348], only: ["ps1"] },
+      { game: "final-fantasy-v", igdbId: 419, pieces: [288349], only: ["ps1"] },
+      { game: "final-fantasy-iii-7", igdbId: 426, pieces: [288348], only: ["ps1"] },
     ],
     products: [physical("ps1", { region: "NORTH_AMERICA" })],
     note: "FF V and VI",
@@ -2850,7 +2889,7 @@ export const compilations: CuratedCompilation[] = [
     igdbSlugs: ["final-fantasy-chronicles"],
     date: "2001-06-29",
     members: [
-      { game: "final-fantasy-iv", igdbId: 399, pieces: [282725], only: ["ps1"] },
+      { game: "final-fantasy-iv-1", igdbId: 16587, pieces: [282725], only: ["ps1"] },
       { game: "chrono-trigger", igdbId: 1802, pieces: [263446], only: ["ps1"] },
     ],
     products: [physical("ps1", { region: "NORTH_AMERICA" })],
@@ -2862,7 +2901,7 @@ export const compilations: CuratedCompilation[] = [
     date: "2003-04-08",
     members: [
       { game: "final-fantasy", igdbId: 385, pieces: [380632], only: ["ps1"] },
-      { game: "final-fantasy-ii", title: "Final Fantasy II", pieces: [380633], only: ["ps1"] },
+      { game: "final-fantasy-ii-1", igdbId: 16474, pieces: [380633], only: ["ps1"] },
     ],
     products: [physical("ps1", { region: "NORTH_AMERICA" })],
     note: "FF I and II",
@@ -2870,15 +2909,15 @@ export const compilations: CuratedCompilation[] = [
   // Not in Task 7's list; included by R27
   {
     name: "Final Fantasy I-VI Pixel Remaster Collection",
-    igdbSlugs: ["final-fantasy-i-vi-pixel-remaster-collection", "final-fantasy-i-vi-bundle"],
+    igdbSlugs: ["final-fantasy-pixel-remaster-collection"], // IGDB #159253 (11b, fetched 2026-12-09)
     date: "2023-04-19",
     members: [
       { game: "final-fantasy", igdbId: 385, edition: "Pixel Remaster" },
-      { game: "final-fantasy-ii-3", igdbId: 158981 },
-      { game: "final-fantasy-iii-3", igdbId: 158982 },
-      { game: "final-fantasy-iv-2", igdbId: 158983 },
-      { game: "final-fantasy-v-2", igdbId: 158984 },
-      { game: "final-fantasy-vi-2", igdbId: 158985 },
+      { game: "final-fantasy-ii-1", igdbId: 16474, edition: "Pixel Remaster" },
+      { game: "final-fantasy-iii-1", igdbId: 77234, edition: "Pixel Remaster" },
+      { game: "final-fantasy-iv-1", igdbId: 16587, edition: "Pixel Remaster" },
+      { game: "final-fantasy-v", igdbId: 419, edition: "Pixel Remaster" },
+      { game: "final-fantasy-iii-7", igdbId: 426, edition: "Pixel Remaster" },
     ],
     products: [physical("ps4"), physical("switch")],
     note: "the Pixel Remasters are sold alone too",
