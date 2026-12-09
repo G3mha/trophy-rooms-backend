@@ -661,6 +661,45 @@ try {
     check("deleteRun on the only complete run: trophy gone", [soloDeleted.success, soloDeleted.trophy, await myTrophies(f.user)], [true, null, []]);
   }
 
+  console.log("Unticking outside the gating lists");
+
+  {
+    // A holder whose bar was raised after they earned the trophy unticks items
+    // that don't gate it: their own private list, a list that doesn't count,
+    // and a DLC list their edition doesn't include. Only a gating untick clears.
+    const f = await fixture();
+    const base = await list(f, { count: 1 });
+    const privateList = await list(f, { count: 1, type: AchievementSetType.CUSTOM, visibility: AchievementSetVisibility.PRIVATE });
+    await prisma.achievementSet.update({ where: { id: privateList.set.id }, data: { createdByUserId: f.user.id } });
+    const restating = await list(f, { count: 1, counts: false });
+    const dlc = await prisma.dLC.create({ data: { gameId: f.game.id, name: `Expansion ${n()}`, slug: `expansion-${counter}` } });
+    const excluded = await list(f, { count: 1, dlcId: dlc.id });
+    const holder = (
+      await mutate<RunResult>(f.user, CREATE_RUN, {
+        input: { releaseId: f.release.id, status: "PLAYING", deviceId: f.release.platformId, method: "NATIVE" },
+      })
+    ).run!.id;
+    const extras = [privateList, restating, excluded].map((extra) => extra.achievements[0]);
+    for (const extra of extras) await setTick(f.user, holder, extra.id, true);
+    const earned = await setTick(f.user, holder, base.achievements[0].id, true);
+    check("the holder completes on the gating list alone", [earned.run?.progress, earned.trophy?.run.id], [{ ticked: 1, total: 1 }, holder]);
+    await list(f, { count: 1 });
+    const raised = await prisma.run.findUniqueOrThrow({ where: { id: holder } });
+    check("a new gating list raises the bar without taking the trophy", [raised.completedAt?.toISOString(), (await trophies(f)).length], [earned.run?.completedAt, 1]);
+    const kept = [];
+    for (const extra of extras) {
+      const result = await setTick(f.user, holder, extra.id, false);
+      kept.push([result.success, result.run?.completedAt, result.trophy?.run.id]);
+    }
+    check(
+      "unticking a private, a non-counting and an excluded-DLC item keeps completedAt and the trophy",
+      kept,
+      extras.map(() => [true, earned.run?.completedAt, holder])
+    );
+    const cleared = await setTick(f.user, holder, base.achievements[0].id, false);
+    check("unticking a gating item clears completedAt and the trophy", [cleared.run?.completedAt, cleared.trophy], [null, null]);
+  }
+
   console.log("Trophies on profiles");
 
   {

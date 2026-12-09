@@ -3,7 +3,7 @@ import { builder, MutationErrorRef } from "../builder.js";
 import type { Context } from "../../context.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
-import { settleAfterRunDeleted, settleRun } from "../../lib/trophies.js";
+import { gatingSetsWhere, notPlatinum, settleAfterRunDeleted, settleRun } from "../../lib/trophies.js";
 import { PlayMethodEnum } from "../types/platform.js";
 import { RunObject, RunStatusEnum, SubscriptionEnum } from "../types/run.js";
 import { TrophyObject } from "../types/trophy.js";
@@ -220,10 +220,17 @@ builder.mutationField("setRunAchievement", (t) =>
           await tx.runAchievement.createMany({ data: { runId: run.id, achievementId: achievement.id }, skipDuplicates: true });
           await settleRun(tx, run.id);
         } else {
-          // Only a real untick clears completedAt and can take the trophy. Passing
-          // it for a no-op would revoke a trophy held under a raised bar.
+          // Only removing a tick the trophy asks for clears completedAt and can
+          // take the trophy. A no-op, or an item of a private, non-counting or
+          // excluded-DLC list, would otherwise revoke a trophy held under a
+          // raised bar.
           const { count } = await tx.runAchievement.deleteMany({ where: { runId: run.id, achievementId: achievement.id } });
-          await settleRun(tx, run.id, { unticked: count > 0 });
+          const gating =
+            count > 0 &&
+            (await tx.achievement.count({
+              where: { id: achievement.id, achievementSet: gatingSetsWhere(run.releaseId), ...notPlatinum },
+            })) > 0;
+          await settleRun(tx, run.id, { unticked: gating });
         }
       });
       return done(run.id, run.releaseId);

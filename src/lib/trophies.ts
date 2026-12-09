@@ -132,10 +132,12 @@ async function settleTrophy(db: Db, userId: string, releaseId: string): Promise<
  *
  * completedAt is only cleared when `unticked` is true, so a raised bar (a new
  * list, a longer list, countsTowardTrophy turned on) never takes a trophy
- * away from someone who holds it; only the user unticking can. The untick
- * mutation passes `{ unticked: true }`; every other caller, including
- * settleReleaseTrophies, leaves it off. A release with no gating lists never completes. The run's status is
- * not looked at: COMPLETED means the game was finished, not that every list is.
+ * away from someone who holds it; only the user unticking a gating item can.
+ * The untick mutation passes `{ unticked: true }` only when it removed a tick
+ * from one of the release's gating lists that isn't Platinum-tier; every
+ * other caller, including settleReleaseTrophies, leaves it off. A release
+ * with no gating lists never completes. The run's status is not looked at:
+ * COMPLETED means the game was finished, not that every list is.
  */
 export async function settleRun(db: Db, runId: string, options: { unticked?: boolean } = {}): Promise<void> {
   const run = await db.run.findUnique({
