@@ -69,7 +69,9 @@ const { createContext } = await import("../src/context.js");
 const { storage } = await import("../src/lib/supabase.js");
 
 // The avatars bucket is empty, so pruning it has nothing to delete
-storage.listFolder = async () => [];
+// Product folders also hold a file that was uploaded but never saved
+storage.listFolder = async (_bucket, folder) => (strayFolder && folder === strayFolder ? [`${folder}/stray.jpg`] : []);
+let strayFolder = "";
 const deletedObjects: { bucket: string; paths: string[] }[] = [];
 storage.deleteObjects = async (bucket, paths) => {
   deletedObjects.push({ bucket, paths });
@@ -131,6 +133,7 @@ try {
       releases: { connect: { id: release.id } },
     },
   });
+  strayFolder = product.id;
   const makeSet = (title: string, type: AchievementSetType, visibility: AchievementSetVisibility) =>
     prisma.achievementSet.create({
       data: {
@@ -220,8 +223,8 @@ try {
   assert.equal(keptProduct?.frontImagePath ?? keptProduct?.backImagePath ?? null, null, "the product's image paths are cleared");
   assert.deepEqual(
     deletedObjects.filter((call) => call.bucket === "product-images").flatMap((call) => call.paths).sort(),
-    ["product/back.jpg", "product/front.jpg"],
-    "the product's box art files are deleted"
+    [`${product.id}/stray.jpg`],
+    "an unsaved upload in the product's folder is deleted"
   );
   assert.ok(await prisma.release.findUnique({ where: { id: release.id } }), "the release stays");
   const personal = await Promise.all([
