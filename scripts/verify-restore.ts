@@ -30,10 +30,14 @@ const fixture = (name: string) => JSON.parse(readFileSync(new URL(name, FIXTURES
 // IGDB game ids by cover image id; cosky is shared by two titles, so it's never asked
 const COVERS: Record<string, number> = { costar: 9001, cohero: 9002, cotrio: 9003, cokart: 9004, coboulder: 9005, cosifu: 9006, cowild: 9007, coghost: 9999, coold: 9001 };
 const asked: string[] = [];
+// Set to make every IGDB call fail this way
+let failure: "network" | 500 | 401 | null = null;
 setIgdbClock(fakeClock());
 setIgdbTransport({
   fetchToken: async () => ({ access_token: "t", expires_in: 5_000_000 }),
   post: async (endpoint, body) => {
+    if (failure === "network") throw new Error("fetch failed");
+    if (failure) return { status: failure, text: "failure" };
     const imageId = /image_id = "([^"]+)"/.exec(body)?.[1] ?? "";
     if (endpoint === "covers") asked.push(imageId);
     const rows = endpoint === "covers" && COVERS[imageId] ? [{ image_id: imageId, game: COVERS[imageId] }] : [];
@@ -234,5 +238,23 @@ console.log("\nRerun");
 const again = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir, apply: true });
 check("a second --apply creates nothing", again.counts, { users: 0, products: 0, copies: 0, runs: 0, ticks: 0, trophies: 0, buylistItems: 0 });
 check("and leaves the tables as they were", await tables(), expected);
+
+console.log("\nIGDB failures");
+// A cover not yet looked up, and a cover-ids.json from an earlier run
+const failingDir = mkdtempSync(join(tmpdir(), "verify-restore-fail-"));
+const failingEntry = { ...fixture("library.json").myGamesByStatus[0], gameCoverUrl: "https://images.igdb.com/igdb/image/upload/t_cover_big/cofail.jpg" };
+mkdirSync(join(failingDir, "device", "APICache"), { recursive: true });
+writeFileSync(join(failingDir, "device", "APICache", "library.json"), JSON.stringify({ timestamp: 1, data: Buffer.from(JSON.stringify({ myGamesByStatus: [failingEntry] })).toString("base64") }));
+const earlier = `${JSON.stringify({ costar: 9001 }, null, 2)}\n`;
+writeFileSync(join(failingDir, "cover-ids.json"), earlier);
+for (const mode of ["network", 500, 401] as const) {
+  failure = mode;
+  const outcome = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir: failingDir }).then(
+    () => "finished",
+    (error: Error) => (error.message.includes("failed after 3 tries") ? "threw" : error.message)
+  );
+  check(`a ${mode} failure throws and caches nothing`, [outcome, readFileSync(join(failingDir, "cover-ids.json"), "utf8") === earlier], ["threw", true]);
+}
+failure = null;
 
 await finish();
