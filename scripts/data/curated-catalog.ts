@@ -1465,6 +1465,24 @@ export const games: CuratedGame[] = [
     firstReleaseDate: "2009-03-22",
     releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2009-03-22", EUROPE: "2009-05-22" } }],
   },
+  // Owned Japan-only GBA games: the platform import drops them for having no Western release (IGDB #6557 and #49418,
+  // fetched 2026-12-09, list Japan only)
+  {
+    game: "rhythm-tengoku",
+    igdbId: 6557,
+    igdbSlug: "rhythm-tengoku",
+    title: "Rhythm Tengoku",
+    firstReleaseDate: "2006-08-03",
+    releases: [{ platform: "gba", dates: { JAPAN: "2006-08-03" } }],
+  },
+  {
+    game: "shin-bokura-no-taiyou-gyakushuu-no-sabata",
+    igdbId: 49418,
+    igdbSlug: "shin-bokura-no-taiyou-gyakushuu-no-sabata--1",
+    title: "Shin Bokura no Taiyou: Gyakushuu no Sabata",
+    firstReleaseDate: "2005-08-28",
+    releases: [{ platform: "gba", dates: { JAPAN: "2005-08-28" } }],
+  },
 ];
 
 export const relations: CuratedRelation[] = [
