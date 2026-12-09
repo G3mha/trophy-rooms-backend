@@ -5,3 +5,4 @@ import "./games.js";
 import "./releases.js";
 import "./products.js";
 import "./platforms.js";
+import "./collection.js";

@@ -1,8 +1,9 @@
 /**
  * Check the trophy rule (src/lib/trophies.ts) on the new catalog and play
  * model: which lists gate a release, when a run completes, and how the one
- * Trophy per user and release moves between runs. Prisma fixtures only; the
- * GraphQL checks for ticking and runs are added next to these in a later task.
+ * Trophy per user and release moves between runs. The first half drives
+ * src/lib/trophies.ts with Prisma fixtures; the second half drives the
+ * personal mutations and queries through GraphQL.
  *
  *   scripts/local-db.sh reset
  *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_dev \
@@ -13,8 +14,16 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import { AchievementSetType, AchievementSetVisibility, AchievementTier, RunStatus } from "@prisma/client";
-import { check, finish, prisma, resetDatabase } from "./lib/verify.js";
+import {
+  AchievementSetType,
+  AchievementSetVisibility,
+  AchievementTier,
+  ProductFormat,
+  Region,
+  RunStatus,
+  type User,
+} from "@prisma/client";
+import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
 
 const { runProgress, settleRun, settleReleaseTrophies, settleAfterRunDeleted } = await import("../src/lib/trophies.js");
 
@@ -89,6 +98,35 @@ const trophies = (f: { user: { id: string }; release: { id: string } }) =>
   prisma.trophy.findMany({ where: { userId: f.user.id, releaseId: f.release.id } });
 
 const completedAt = async (runId: string) => (await prisma.run.findUniqueOrThrow({ where: { id: runId } })).completedAt;
+
+// GraphQL: personal mutations answer with the changed object and a typed error
+type Failure = { code: string; field: string | null } | null;
+type CopyNode = { id: string; hasBox: boolean; condition: string | null; purchasePrice: number | null; notes: string | null; product: { id: string } };
+type CopyResult = { success: boolean; error: Failure; copy: CopyNode | null };
+
+const COPY = "id hasBox condition purchasePrice notes product { id }";
+const COPY_RESULT = `success error { code field } copy { ${COPY} }`;
+const ADD_COPY = `mutation($input: AddCopyInput!) { addCopy(input: $input) { ${COPY_RESULT} } }`;
+const UPDATE_COPY = `mutation($id: ID!, $input: UpdateCopyInput!) { updateCopy(id: $id, input: $input) { ${COPY_RESULT} } }`;
+const REMOVE_COPY = `mutation($id: ID!) { removeCopy(id: $id) { ${COPY_RESULT} } }`;
+
+const mutate = async <T extends { success: boolean; error: Failure }>(
+  user: User | null,
+  source: string,
+  variables: Record<string, unknown>
+) => Object.values(await gql<Record<string, T>>(user, source, variables))[0];
+const code = (result: { success: boolean; error: Failure }) => (result.success ? "OK" : result.error?.code);
+const stranger = () => prisma.user.create({ data: { supabaseId: `verify-stranger-${n()}` } });
+const productHolding = (release: { id: string; platformId: string }) =>
+  prisma.product.create({
+    data: {
+      name: `Product ${n()}`,
+      platformId: release.platformId,
+      format: ProductFormat.DISC,
+      region: Region.NORTH_AMERICA,
+      releases: { connect: { id: release.id } },
+    },
+  });
 
 try {
   await resetDatabase();
@@ -337,6 +375,45 @@ try {
     await prisma.run.update({ where: { id: run.id }, data: { status: RunStatus.DROPPED } });
     await settleRun(prisma, run.id);
     check("status change on a complete run keeps its trophy", (await trophies(f)).length, 1);
+  }
+
+  console.log("Copies through GraphQL");
+
+  {
+    const f = await fixture();
+    const other = await stranger();
+    const product = await productHolding(f.release);
+    check("addCopy signed out is refused", code(await mutate(null, ADD_COPY, { input: { productId: product.id } })), "UNAUTHORIZED");
+    check("addCopy with an unknown product is NOT_FOUND", code(await mutate(f.user, ADD_COPY, { input: { productId: "nope" } })), "NOT_FOUND");
+    const added = await mutate<CopyResult>(f.user, ADD_COPY, {
+      input: { productId: product.id, hasBox: true, condition: "GOOD", purchasePrice: 20, notes: " gift " },
+    });
+    check(
+      "addCopy returns the copy",
+      [added.success, added.copy?.product.id, added.copy?.hasBox, added.copy?.condition, added.copy?.purchasePrice, added.copy?.notes],
+      [true, product.id, true, "GOOD", 20, "gift"]
+    );
+    const copyId = added.copy!.id;
+    check(
+      "updateCopy on another user's copy is NOT_FOUND",
+      code(await mutate(other, UPDATE_COPY, { id: copyId, input: { hasBox: false } })),
+      "NOT_FOUND"
+    );
+    const updated = await mutate<CopyResult>(f.user, UPDATE_COPY, { id: copyId, input: { hasBox: false, purchasePrice: null } });
+    check(
+      "updateCopy returns the changed copy, leaving unset fields alone",
+      [updated.copy?.hasBox, updated.copy?.purchasePrice, updated.copy?.condition],
+      [false, null, "GOOD"]
+    );
+    const collection = (user: User | null) => gql<{ myCollection: Array<{ id: string }> }>(user, "{ myCollection { id } }");
+    check("myCollection lists the owner's copies", (await collection(f.user)).myCollection, [{ id: copyId }]);
+    check(
+      "myCollection is empty for another user and signed out",
+      [(await collection(other)).myCollection, (await collection(null)).myCollection],
+      [[], []]
+    );
+    check("removeCopy on another user's copy is NOT_FOUND", code(await mutate(other, REMOVE_COPY, { id: copyId })), "NOT_FOUND");
+    check("the copy is still there", (await prisma.copy.findUnique({ where: { id: copyId } }))?.id, copyId);
   }
 } finally {
   await finish();

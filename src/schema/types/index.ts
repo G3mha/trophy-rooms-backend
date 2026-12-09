@@ -9,3 +9,4 @@ export * from "./edition.js";
 export * from "./release.js";
 export * from "./product.js";
 export * from "./game.js";
+export * from "./copy.js";
