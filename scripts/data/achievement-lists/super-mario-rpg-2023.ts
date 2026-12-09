@@ -125,9 +125,9 @@ const ICONS: Record<string, string> = {
 export const lists: ListData[] = withIcons(
   [
     {
-      // No IGDB id for the remake anywhere in the repo (curated-catalog.ts and the old import-super-mario-rpg.ts
-      // name it by this slug and title only), so the slug finds it
-      game: { slug: "super-mario-rpg-2023" },
+      // IGDB id: the 2023 Switch remake, super-mario-rpg #254327 (IGDB, fetched 2026-12-09). The import names it
+      // super-mario-rpg, so the old slug only stays as the fallback
+      game: { slug: "super-mario-rpg-2023", igdbId: 254327 },
       type: AchievementSetType.COMPLETIONIST,
       title: "Completionist list",
       countsTowardTrophy: true,
