@@ -22,8 +22,8 @@ Without `--apply` every step is a dry run. Each step is idempotent, so a second 
   ```
 
 - `.env` has `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` and `RETROACHIEVEMENTS_API_KEY`. Never print them.
-- `../recovery-2026-12-09/owner-id.txt` holds the owner's Supabase user id on one line. It's outside the repo and never committed. Without it the restore is skipped with a message.
-- On a database that isn't on 127.0.0.1 or localhost, back it up first. The script refuses to start otherwise:
+- `../recovery-2026-12-09/owner-id.txt` holds the owner's Supabase user id on one line. It's outside the repo and never committed. The restore reads it with `--owner-file`, so the id never shows up in a command line. Without it the restore is skipped with a message.
+- Only 127.0.0.1 or localhost on port 5499 counts as local. On any other database, back it up first. The script refuses to start otherwise, and it always refuses a URL with a `host` query parameter, since that parameter picks the server:
 
   ```bash
   ~/.claude/bin/db-backup <path/to/.env> DATABASE_URL
@@ -58,7 +58,7 @@ The script stops at the first step that exits non-zero and names it. Fix the cau
 | 06 | Game relations again | `import-game-relations.ts --extras-out` | The same for the Games step 05 created |
 | 07 | Achievement lists | `import-achievement-lists.ts` | Hand-written and PSN lists |
 | 08 | RetroAchievements lists | `import-retroachievements-lists.ts` | One list per RetroAchievements set, plus its Platinum |
-| 09 | Restore | `restore-from-app-cache.ts --owner` | The owner's runs, copies and buylist |
+| 09 | Restore | `restore-from-app-cache.ts --owner-file` | The owner's runs, copies and buylist |
 
 Every step gets the database URL as `DATABASE_URL` and `DIRECT_URL` in its own command, and prints `Database host:` near the top of its log. Check that line first.
 
