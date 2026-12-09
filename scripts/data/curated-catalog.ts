@@ -290,7 +290,16 @@ export const merges: CuratedMerge[] = [
   // those copies go and its Xbox One release folds in under Standard
   { game: "gem-smashers", title: "Gem Smashers", target: 6419, sources: [92200], sameReleases: ["ps4", "switch"], note: "gem-smashers #6419: Game Boy Advance 2003-07-01, PlayStation Vita 2017-02-24, Nintendo 3DS 2011-10-18, PlayStation 4 2017-02-24, Nintendo Switch 2018-03-15, Wii 2011-10-18 | gem-smashers--1 #92200: Xbox One 2017-03-06" },
   { game: "germanys-next-top-model-1", title: "Germany's Next Top Model", target: 82065, sources: [43377], note: "germanys-next-top-model--1 #82065: Nintendo DS 2009-04-07, PlayStation 2 2009-04-07, Wii 2009-04-07 | germanys-next-top-model #43377: PlayStation 3 2011-04-18" },
-  { game: "glo", title: "Glo", target: 61638, sources: [165591], note: "glo #61638: PlayStation 4 2021-09-08, Nintendo Switch 2021-09-09 | glo--1 #165591: PlayStation 5 2021-09-08" },
+  // glo (11c, R45): one game. IGDB, fetched 2026-12-09: #165591 (Chronik Spartan Games, Eastasiasoft) lists #61638's PS4 and
+  // Switch releases again (2021-09-09), which step 03 now joins to its own Game, so those copies go and its PS5 release folds in
+  {
+    game: "glo",
+    title: "Glo",
+    target: 61638,
+    sources: [165591],
+    sameReleases: ["ps4", "switch"],
+    note: "glo #61638: PlayStation 4 2021-09-08, Nintendo Switch 2021-09-09 | glo--1 #165591: PlayStation 5 2021-09-08",
+  },
   { game: "green-lantern-rise-of-the-manhunters", title: "Green Lantern: Rise of the Manhunters", target: 4896, sources: [196504], note: "green-lantern-rise-of-the-manhunters--1 #196504: Nintendo DS 2011-06-07, Nintendo 3DS 2011-06-07 | green-lantern-rise-of-the-manhunters #4896: PlayStation 3 2011-06-07" },
   { game: "guess-the-word-1", title: "Guess the Word", target: 115339, sources: [277341], note: "guess-the-word--1 #277341: PlayStation 5 2023-11-22 | guess-the-word #115339: Nintendo Switch 2019-02-14" },
   { game: "gunship-2", title: "Gunship", target: 133964, sources: [20295], note: "gunship--2 #20295: PlayStation 1996-12-31 | gunship--3 #133964: Sega Genesis 1994-01-01" },
