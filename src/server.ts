@@ -3,6 +3,7 @@ import { NoSchemaIntrospectionCustomRule } from "graphql";
 import { schema } from "./schema/index.js";
 import { createContext } from "./context.js";
 import { logger } from "./lib/logger.js";
+import { handleSteamBridge } from "./lib/steam-bridge.js";
 
 // Parse CORS origins from environment
 function getCorsOrigins(): string[] {
@@ -25,6 +26,14 @@ const isDevelopment = process.env.NODE_ENV === "development";
 const disableIntrospection: Plugin = {
   onValidate({ addValidationRule }) {
     addValidationRule(NoSchemaIntrospectionCustomRule);
+  },
+};
+
+// Sign in with Steam's OAuth routes for Supabase, outside GraphQL
+const steamBridge: Plugin = {
+  async onRequest({ request, url, endResponse }) {
+    const response = await handleSteamBridge(request, url);
+    if (response) endResponse(response);
   },
 };
 
@@ -110,7 +119,7 @@ export const yoga = createYoga({
   maskedErrors: {
     isDev: isDevelopment,
   },
-  plugins: isDevelopment ? [] : [disableIntrospection],
+  plugins: isDevelopment ? [steamBridge] : [steamBridge, disableIntrospection],
   graphiql: isDevelopment && {
     title: "Trophy Rooms GraphQL API",
     defaultQuery: `# Welcome to Trophy Rooms GraphQL API
