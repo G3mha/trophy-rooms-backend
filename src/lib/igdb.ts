@@ -100,7 +100,7 @@ export const MIN_RATING_COUNT_ON_HIGH_SHOVELWARE_PLATFORMS = 25;
 
 /**
  * The catalog's quality bar, shared by import-platform-region.ts (which skips
- * games below it) and cleanup-shovelware.ts (which removes them): on a
+ * games below it): on a
  * high-shovelware platform a game needs 25+ IGDB ratings; elsewhere it needs a
  * cover or at least one rating.
  */
