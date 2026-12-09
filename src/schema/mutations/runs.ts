@@ -72,7 +72,8 @@ const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "You must be logged in to m
 
 /**
  * Null when a run as it would be saved is valid, else the failure. Notes are
- * capped like profile text (lib/profile.ts). Only a planned run may leave out
+ * capped like profile text (lib/profile.ts). A run can't finish before it
+ * starts. Only a planned run may leave out
  * how it's played. Any platform can be the device:
  * compatibility only suggests. The copy must be the user's own copy of a
  * product holding the run's release.
@@ -86,11 +87,16 @@ async function checkRun(
     deviceId: string | null;
     method: PlayMethod | null;
     copyId: string | null;
+    startedAt: Date | null;
+    finishedAt: Date | null;
     notes: string | null;
   }
 ): Promise<CatalogResult | null> {
   const badNotes = checkNotes(run.notes);
   if (badNotes) return badNotes;
+  if (run.startedAt && run.finishedAt && run.startedAt > run.finishedAt) {
+    return fail(ErrorCode.VALIDATION_ERROR, "A run can't finish before it starts", "finishedAt");
+  }
   if (run.status !== RunStatus.BACKLOG && !run.deviceId) {
     return fail(ErrorCode.VALIDATION_ERROR, "Pick the device you play on", "deviceId");
   }

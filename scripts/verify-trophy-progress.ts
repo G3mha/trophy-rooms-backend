@@ -411,6 +411,16 @@ try {
     const product = await productHolding(f.release);
     check("addCopy signed out is refused", code(await mutate(null, ADD_COPY, { input: { productId: product.id } })), "UNAUTHORIZED");
     check("addCopy with an unknown product is NOT_FOUND", code(await mutate(f.user, ADD_COPY, { input: { productId: "nope" } })), "NOT_FOUND");
+    const refusedAdd = [
+      await mutate(f.user, ADD_COPY, { input: { productId: product.id, purchasePrice: -1 } }),
+      await mutate(f.user, ADD_COPY, { input: { productId: product.id, notes: "x".repeat(2001) } }),
+    ];
+    check(
+      "addCopy rejects a negative price and notes over 2000 characters",
+      refusedAdd.map((result) => [code(result), result.error?.field]),
+      [["VALIDATION_ERROR", "purchasePrice"], ["VALIDATION_ERROR", "notes"]]
+    );
+    check("the refusals added no copy", await prisma.copy.count({ where: { userId: f.user.id } }), 0);
     const added = await mutate<CopyResult>(f.user, ADD_COPY, {
       input: { productId: product.id, hasBox: true, condition: "GOOD", purchasePrice: 20, notes: " gift " },
     });
@@ -424,6 +434,15 @@ try {
       "updateCopy on another user's copy is NOT_FOUND",
       code(await mutate(other, UPDATE_COPY, { id: copyId, input: { hasBox: false } })),
       "NOT_FOUND"
+    );
+    check(
+      "updateCopy rejects a negative price and notes over 2000 characters",
+      [
+        code(await mutate(f.user, UPDATE_COPY, { id: copyId, input: { purchasePrice: -5 } })),
+        code(await mutate(f.user, UPDATE_COPY, { id: copyId, input: { notes: "x".repeat(2001) } })),
+        (await prisma.copy.findUniqueOrThrow({ where: { id: copyId } })).purchasePrice,
+      ],
+      ["VALIDATION_ERROR", "VALIDATION_ERROR", 20]
     );
     const updated = await mutate<CopyResult>(f.user, UPDATE_COPY, { id: copyId, input: { hasBox: false, purchasePrice: null } });
     check(
@@ -461,6 +480,10 @@ try {
     check("a playing run needs a method", code(await mutate(f.user, CREATE_RUN, { input: { ...input, method: null } })), "VALIDATION_ERROR");
     check("an unknown release is NOT_FOUND", code(await mutate(f.user, CREATE_RUN, { input: { ...input, releaseId: "nope" } })), "NOT_FOUND");
     check("an unknown device is NOT_FOUND", code(await mutate(f.user, CREATE_RUN, { input: { ...input, deviceId: "nope" } })), "NOT_FOUND");
+    const backwards = await mutate<RunResult>(f.user, CREATE_RUN, {
+      input: { ...input, startedAt: "2026-03-02T00:00:00.000Z", finishedAt: "2026-03-01T00:00:00.000Z" },
+    });
+    check("a run finishing before it starts fails", [backwards.error?.code, backwards.error?.field], ["VALIDATION_ERROR", "finishedAt"]);
     const mismatch = await mutate<RunResult>(f.user, CREATE_RUN, { input: { ...input, copyId: wrongCopy.id } });
     check("a copy whose product doesn't hold the release fails", [mismatch.error?.code, mismatch.error?.field], ["VALIDATION_ERROR", "copyId"]);
     check("another user's copy is NOT_FOUND", code(await mutate(f.user, CREATE_RUN, { input: { ...input, copyId: theirCopy.id } })), "NOT_FOUND");
@@ -522,6 +545,12 @@ try {
       "starting a planned run with a device, method and copy",
       [started.run?.status, started.run?.device?.id, started.run?.method, started.run?.copy?.id],
       ["PLAYING", f.release.platformId, "NATIVE", myCopy.id]
+    );
+    const dated = await mutate<RunResult>(f.user, UPDATE_RUN, { id: playedId, input: { startedAt: "2026-03-01T00:00:00.000Z" } });
+    check(
+      "updateRun checks the dates the run ends up with",
+      [code(dated), code(await mutate(f.user, UPDATE_RUN, { id: playedId, input: { finishedAt: "2026-02-28T00:00:00.000Z" } }))],
+      ["OK", "VALIDATION_ERROR"]
     );
     const cleared = await mutate<RunResult>(f.user, UPDATE_RUN, { id: playedId, input: { subscription: null, copyId: null } });
     check("null clears the subscription and copy", [cleared.run?.subscription, cleared.run?.copy, cleared.run?.method], [null, null, "EMULATOR"]);

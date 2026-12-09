@@ -2,7 +2,7 @@ import type { ItemCondition } from "@prisma/client";
 import { builder, MutationErrorRef } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { CopyObject, ItemConditionEnum } from "../types/copy.js";
-import { fail, notFound, ok, type CatalogResult } from "./catalog.js";
+import { checkNotes, checkPrice, fail, notFound, ok, type CatalogResult } from "./catalog.js";
 
 // Copy mutations answer with the copy as it now is (null once removed)
 const CopyMutationResult = builder.objectRef<CatalogResult>("CopyMutationResult");
@@ -76,6 +76,7 @@ const details = (input: Details) => ({
 });
 
 const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "You must be logged in to manage your collection");
+const checkDetails = (input: Details) => checkPrice(input.purchasePrice, "purchasePrice") ?? checkNotes(input.notes);
 
 builder.mutationField("addCopy", (t) =>
   t.field({
@@ -83,6 +84,8 @@ builder.mutationField("addCopy", (t) =>
     args: { input: t.arg({ type: AddCopyInput, required: true }) },
     resolve: async (_root, { input }, ctx) => {
       if (!ctx.user) return signedOut();
+      const invalid = checkDetails(input);
+      if (invalid) return invalid;
       const productId = String(input.productId);
       if (!(await ctx.prisma.product.findUnique({ where: { id: productId }, select: { id: true } }))) {
         return notFound("Product", "productId");
@@ -100,6 +103,8 @@ builder.mutationField("updateCopy", (t) =>
     args: { id: t.arg.id({ required: true }), input: t.arg({ type: UpdateCopyInput, required: true }) },
     resolve: async (_root, { id, input }, ctx) => {
       if (!ctx.user) return signedOut();
+      const invalid = checkDetails(input);
+      if (invalid) return invalid;
       const { count } = await ctx.prisma.copy.updateMany({ where: { id, userId: ctx.user.id }, data: details(input) });
       return count ? ok(id) : notFound("Copy");
     },
