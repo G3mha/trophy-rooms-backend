@@ -364,4 +364,23 @@ check("unlinking a list from a release completes the run lacking it", (await pri
 void extraAch;
 check("updateAchievementSet takes no countsTowardTrophy", code(await gql(trusted, `mutation($id: ID!) { updateAchievementSet(id: $id, input: { countsTowardTrophy: false }) { success id error { code } } }`, { id: extra.id }).catch(() => ({ success: false, id: null, error: { code: "REJECTED", field: null } }))), "REJECTED");
 
+console.log("platform seed");
+const { seedPlatforms } = await import("./seed-platforms.js");
+await resetDatabase();
+await seedPlatforms(prisma, true);
+const seededCounts = async () => [await prisma.platform.count(), await prisma.platformCompatibility.count()];
+const afterFirst = await seededCounts();
+const rerun = await seedPlatforms(prisma, true);
+check("seeding twice changes nothing", [await seededCounts(), rerun.created, rerun.updated, rerun.compatibilityCreated], [afterFirst, 0, 0, 0]);
+const seeded = await run<{ platforms: { slug: string; compatibleWith: { platform: { slug: string }; method: string }[] }[] }>(
+  null,
+  `{ platforms { slug compatibleWith { platform { slug } method } } }`
+);
+check("ps2 plays ps1 by backward compatibility", seeded.platforms.find((x) => x.slug === "ps2")?.compatibleWith, [{ platform: { slug: "ps1" }, method: "BACKWARD_COMPATIBLE" }]);
+check(
+  "Steam Deck, Analogue Pocket and MiSTer hold no releases",
+  (await prisma.platform.findMany({ where: { hasReleases: false }, orderBy: { slug: "asc" } })).map((x) => x.slug),
+  ["analogue-pocket", "mister", "steam-deck"]
+);
+
 await finish();
