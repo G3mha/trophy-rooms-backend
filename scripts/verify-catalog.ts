@@ -486,4 +486,62 @@ check(
   ["analogue-pocket", "mister", "steam-deck"]
 );
 
+console.log("platform launch dates");
+const { importPlatformLaunchDates } = await import("./import-platform-release-dates.js");
+const { setIgdbTransport } = await import("../src/lib/igdb.js");
+const day = (human: string, date: string, release_region: number) => ({ human, date: Date.parse(`${date}T00:00:00Z`) / 1000, release_region });
+const igdbPlatforms = [
+  { id: 5, name: "Wii", versions: [
+    { id: 1, name: "Initial version", platform_version_release_dates: [
+      day("Nov 19, 2006", "2006-11-19", 2), day("Dec 08, 2006", "2006-12-08", 1), day("Dec 02, 2006", "2006-12-02", 5),
+      day("Feb 07, 2006", "2006-02-07", 3), day("Dec 07, 2006", "2006-12-07", 4), day("Dec 2006", "2006-12-31", 10),
+    ] },
+    { id: 2, name: "Wii Mini", platform_version_release_dates: [day("Nov 07, 2012", "2012-11-07", 2)] },
+  ] },
+  { id: 48, name: "PlayStation 4", versions: [
+    { id: 3, name: "Initial version", platform_version_release_dates: [
+      day("Nov 15, 2013", "2013-11-15", 2), day("Nov 29, 2013", "2013-11-29", 1), day("Feb 2014", "2014-02-28", 5),
+    ] },
+  ] },
+  { id: 46, name: "PlayStation Vita", versions: [
+    { id: 4, name: "PlayStation Vita", platform_version_release_dates: [day("Feb 15, 2012", "2012-02-15", 2)] },
+    { id: 5, name: "PlayStation TV", platform_version_release_dates: [day("Nov 14, 2013", "2013-11-14", 5)] },
+  ] },
+];
+setIgdbTransport({
+  fetchToken: async () => ({ access_token: "t", expires_in: 5_000_000 }),
+  post: async () => ({ status: 200, text: JSON.stringify(igdbPlatforms) }),
+});
+await resetDatabase();
+await seedPlatforms(prisma, true);
+const dryRun = await importPlatformLaunchDates(prisma, false);
+check("a dry run writes nothing", [dryRun.created, dryRun.planned, await prisma.platformRelease.count()], [0, 14, 0]);
+const applied = await importPlatformLaunchDates(prisma, true);
+const launches = (await prisma.platformRelease.findMany({ include: { platform: true } }))
+  .map((row) => `${row.platform.slug} ${row.region} ${row.releaseDate.toISOString().slice(0, 10)}`)
+  .sort();
+check("one row per platform and region, hand table fixes applied, month-only dates and PlayStation TV skipped", [applied.created, launches], [
+  14,
+  [
+    "android WW 2008-09-23",
+    "ios WW 2007-06-29",
+    "linux WW 1991-09-17",
+    "macos WW 2001-03-24",
+    "pc WW 1985-11-20",
+    "ps4 EU 2013-11-29",
+    "ps4 JP 2014-02-22",
+    "ps4 NA 2013-11-15",
+    "vita NA 2012-02-15",
+    "wii AU 2006-12-07",
+    "wii EU 2006-12-08",
+    "wii JP 2006-12-02",
+    "wii NA 2006-11-19",
+    "wii OTHER 2006-12-07",
+  ],
+]);
+const again = await importPlatformLaunchDates(prisma, true);
+check("a second apply creates nothing", [again.created, again.planned, await prisma.platformRelease.count()], [0, 0, 14]);
+check("platforms without releases get no launch dates", await prisma.platformRelease.count({ where: { platform: { hasReleases: false } } }), 0);
+setIgdbTransport(null);
+
 await finish();
