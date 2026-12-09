@@ -14,6 +14,8 @@
  *   the platform. A name that only adds physical extras (Sifu's Vengeance
  *   Edition) is the default Edition, and the Copy's Product carries the name
  *   as its variant. A name the Game lacks is its only Edition, if it has one.
+ *   Both guesses (the only Edition, a Release off the default Edition) are
+ *   listed in review.csv too.
  * - A library entry on Switch 2 whose copy is a Switch copy is a Run of the
  *   Switch Release on a Switch 2, backward compatible (a Run's copy must hold
  *   its Release), also when the Game has a Switch 2 Release: then it's listed
@@ -223,14 +225,19 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       // A name the Game lacks (the old "Remake" version of what is now its own Game) can only be its one Edition
       const edition = named ?? (name && !variant ? (game.editions.length === 1 ? game.editions[0] : undefined) : game.editions.find((row) => row.isDefault));
       if (!edition) return `no Edition named "${name}"`;
-      let release = edition.releases.find((row) => row.platformId === platformId);
-      if (!release && !name) {
+      const release = edition.releases.find((row) => row.platformId === platformId);
+      if (release) {
+        const guess = name && !variant && !named ? `no Edition by that name; on the Game's only Edition, ${edition.name}` : undefined;
+        return { release, edition, variant, guess };
+      }
+      if (!name) {
+        // No version cached and no default Release here: the Game's one Release on the platform, under another Edition
         const onPlatform = game.editions.flatMap((row) => row.releases).filter((row) => row.platformId === platformId);
         if (onPlatform.length > 1) return `several candidate Releases on ${slug}`;
-        release = onPlatform[0];
+        const other = onPlatform[0] && game.editions.find((row) => row.id === onPlatform[0]!.editionId);
+        if (other) return { release: onPlatform[0]!, edition: other, variant, guess: `no version cached; on the Game's only ${platformSlug(slug)} Release, ${other.name}` };
       }
-      if (!release) return `no ${edition.name} Release on ${platformSlug(slug)}`;
-      return { release, edition, variant, renamed: !!name && !variant && !named };
+      return `no ${edition.name} Release on ${platformSlug(slug)}`;
     }
 
     async function compilationProduct(name: string, slug: string, region: Region | null) {
@@ -269,6 +276,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
               problem = `no compilation Product, and member ${member.title}: ${found}`;
               break;
             }
+            if (found.guess) review.push({ ...row, reason: `member ${member.title}: ${found.guess}` });
             releaseIds.push(found.release.id);
           }
           if (problem || !platformId) {
@@ -293,7 +301,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
           review.push({ ...row, reason: found });
           continue;
         }
-        if (found.renamed) review.push({ ...row, reason: `no Edition by that name; on the Game's only Edition, ${found.edition.name}` });
+        if (found.guess) review.push({ ...row, reason: found.guess });
         // The name is in the key: an owner-made bundle Product holds this Release too
         const name = found.edition.isDefault ? game.title : `${game.title} ${found.edition.name}`;
         const key = { createdByUserId: userId, name, platformId: found.release.platformId, region, format, variant: found.variant };
@@ -354,6 +362,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
           review.push({ ...row, reason: found });
           continue;
         }
+        if (found.guess) review.push({ ...row, reason: found.guess });
         release = found.release;
       }
 
@@ -418,6 +427,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
           review.push({ ...row, reason: found });
           continue;
         }
+        if (found.guess) review.push({ ...row, reason: found.guess });
         target = { releaseId: found.release.id };
       }
       if (await tx.buylistItem.findFirst({ where: { userId, ...target } })) continue;
