@@ -6,14 +6,8 @@ import { getRedis } from "./redis.js";
  */
 export const CachePrefix = {
   GAME_SEARCH: "search:games:",
-  GAME_FAMILY_SEARCH: "search:game-families:",
   ACHIEVEMENT_SEARCH: "search:achievements:",
-  GAME_VERSION_SEARCH: "search:versions:",
-  DLC_SEARCH: "search:dlcs:",
-  BUNDLE_SEARCH: "search:bundles:",
-  GLOBAL_SEARCH: "search:global:",
   AUTOCOMPLETE_GAMES: "autocomplete:games:",
-  AUTOCOMPLETE_ACHIEVEMENTS: "autocomplete:achievements:",
   STORAGE_URL: "storage-url:",
 } as const;
 
@@ -77,20 +71,6 @@ export async function setCache<T>(key: string, value: T, ttlSeconds: number): Pr
 }
 
 /**
- * Delete a specific cache key.
- */
-export async function deleteCache(key: string): Promise<void> {
-  const redis = getRedis();
-  if (!redis) return;
-
-  try {
-    await redis.del(key);
-  } catch (error) {
-    console.error("Cache delete error:", error);
-  }
-}
-
-/**
  * Invalidate all cache keys matching a pattern.
  * Uses SCAN for production-safe iteration (non-blocking).
  *
@@ -146,46 +126,12 @@ export async function invalidateGameCaches(): Promise<void> {
 }
 
 /**
- * Invalidate all achievement-related search caches.
- * Call this when an achievement is created, updated, or deleted.
+ * Invalidate the cached achievement searches (autocomplete loads its rows
+ * per request, so the ids are all that's cached).
+ * Call this when an achievement or a list is created, updated, or deleted.
  */
 export async function invalidateAchievementCaches(): Promise<void> {
-  await Promise.all([
-    invalidateCachePattern(`${CachePrefix.ACHIEVEMENT_SEARCH}*`),
-    invalidateCachePattern(`${CachePrefix.AUTOCOMPLETE_ACHIEVEMENTS}*`),
-  ]);
-}
-
-/**
- * Invalidate all game version search caches.
- * Call this when a game version is created, updated, or deleted.
- */
-export async function invalidateGameVersionCaches(): Promise<void> {
-  await invalidateCachePattern(`${CachePrefix.GAME_VERSION_SEARCH}*`);
-}
-
-/**
- * Invalidate all DLC search caches.
- * Call this when a DLC is created, updated, or deleted.
- */
-export async function invalidateDLCCaches(): Promise<void> {
-  await invalidateCachePattern(`${CachePrefix.DLC_SEARCH}*`);
-}
-
-/**
- * Invalidate all caches.
- * Use sparingly - only for major data migrations or admin operations.
- */
-export async function invalidateAllCaches(): Promise<void> {
-  const redis = getRedis();
-  if (!redis) return;
-
-  try {
-    await redis.flushdb();
-    console.log("All caches invalidated");
-  } catch (error) {
-    console.error("Failed to flush cache:", error);
-  }
+  await invalidateCachePattern(`${CachePrefix.ACHIEVEMENT_SEARCH}*`);
 }
 
 // ============================================
