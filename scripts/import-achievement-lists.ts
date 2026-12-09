@@ -30,13 +30,15 @@ import { PrismaClient, type Prisma } from "@prisma/client";
 import { upsertList, type ListData } from "./lib/achievement-lists.js";
 
 export type UrlCheck = (url: string) => Promise<boolean>;
-export const headCheck: UrlCheck = async (url) => {
+/** A live icon answers a HEAD with an image within the timeout; a CDN's 200 error page isn't one. */
+export async function headCheck(url: string, timeoutMs = 10_000): Promise<boolean> {
   try {
-    return (await fetch(url, { method: "HEAD" })).ok;
+    const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(timeoutMs) });
+    return response.ok && (response.headers.get("content-type") ?? "").startsWith("image/");
   } catch {
     return false;
   }
-};
+}
 
 export interface ImportOptions {
   apply?: boolean;

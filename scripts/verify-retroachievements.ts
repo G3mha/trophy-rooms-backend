@@ -116,33 +116,60 @@ try {
     check("a repeated title gets ' (2)', in id order", star.slice(5, 7).map((item) => item.description), ["The first coin run.", "The second coin run."]);
     check("each achievement's icon is its badge", star.map((item) => item.iconUrl), ["90001", "90002", "90003", "90004", "90005", "90006", "90007", "90008"].map(badge));
 
-    // The real transport: the key goes in the request, never in an error or a log
+    // The real transport through a fake fetch and clock: retries, spacing, and the key only ever in the request
     const secret = "verify-secret-key-0123";
     const savedKey = process.env.RETROACHIEVEMENTS_API_KEY;
     const savedFetch = globalThis.fetch;
     process.env.RETROACHIEVEMENTS_API_KEY = secret;
+    let now = 0;
+    const slept: number[] = [];
+    const fakeClock = { now: () => now, sleep: async (ms: number) => void (slept.push(ms), (now += ms)) };
     const requested: string[] = [];
+    // Each call takes the next answer: a status, or "down" for a network error quoting the URL
+    const answers: Array<number | "down"> = [];
     globalThis.fetch = (async (url: URL | string) => {
       requested.push(String(url));
-      return new Response("busy", { status: 503 });
+      const answer = answers.shift() ?? 200;
+      if (answer === "down") throw new Error(`connect failed for ${url}`);
+      return new Response(answer === 200 ? '{"ID":501}' : "busy", { status: answer });
     }) as typeof fetch;
-    const message = await ra.httpTransport("API_GetGameExtended.php", { i: "501" }).then(
-      () => "no error",
-      (error: Error) => error.message
-    );
-    globalThis.fetch = (async () => {
-      throw new Error(`connect failed for ${requested[0]}`);
-    }) as typeof fetch;
-    const networkMessage = await ra.httpTransport("API_GetGameExtended.php", { i: "501" }).then(
-      () => "no error",
-      (error: Error) => error.message
-    );
+    const call = async (...script: Array<number | "down">) => {
+      ra.setRaClock(fakeClock);
+      answers.splice(0, answers.length, ...script);
+      requested.length = 0;
+      slept.length = 0;
+      const result = await ra.httpTransport("API_GetGameExtended.php", { i: "501" }).then(
+        (value) => value,
+        (error: Error) => error.message
+      );
+      return { result, tries: requested.length, slept: [...slept] };
+    };
+    const busyThenOk = await call(429, 503, 200);
+    const downThenOk = await call("down", 200);
+    const busy = await call(503, 503, 503);
+    const missing = await call(404);
+    const down = await call("down", "down", "down");
+    ra.setRaClock(fakeClock);
+    answers.length = 0;
+    slept.length = 0;
+    for (let i = 0; i < 4; i++) await ra.httpTransport("API_GetGameExtended.php", { i: "501" });
+    const spacing = [...slept];
+    ra.setRaClock(null);
     globalThis.fetch = savedFetch;
     if (savedKey === undefined) delete process.env.RETROACHIEVEMENTS_API_KEY;
     else process.env.RETROACHIEVEMENTS_API_KEY = savedKey;
     check("the key is sent with the request", requested[0]?.includes(`y=${secret}`), true);
-    check("an error names the call and status", message, "RetroAchievements API_GetGameExtended.php?i=501 answered 503");
-    check("and never the key, even when the network error quotes the URL", [message.includes(secret), networkMessage.includes(secret)], [false, false]);
+    check("a 429 and a 5xx are retried, 1 s then 2 s apart", busyThenOk, { result: { ID: 501 }, tries: 3, slept: [1000, 2000] });
+    check("a network error is retried", [downThenOk.result, downThenOk.tries], [{ ID: 501 }, 2]);
+    check("three busy answers fail, naming the call and status", [busy.result, busy.tries], ["RetroAchievements API_GetGameExtended.php?i=501 answered 503 after 3 tries", 3]);
+    check("a 404 isn't retried", [missing.result, missing.tries], ["RetroAchievements API_GetGameExtended.php?i=501 answered 404", 1]);
+    check("three network errors fail", [down.result, down.tries], ["RetroAchievements API_GetGameExtended.php?i=501 failed to connect after 3 tries", 3]);
+    check("calls are spaced 500 ms apart", spacing, [500, 500, 500]);
+    check(
+      "and no error carries the key, even when the network error quotes the URL",
+      [busy, missing, down].map((attempt) => String(attempt.result).includes(secret)),
+      [false, false, false]
+    );
   }
 
   console.log("Finder");

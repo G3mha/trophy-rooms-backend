@@ -73,6 +73,25 @@ export interface RaGame {
 
 export type RaTransport = (endpoint: string, params: Record<string, string>) => Promise<unknown>;
 
+export interface RaClock {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+const realClock: RaClock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
+let clock = realClock;
+let nextSlotAt = 0;
+/** Swap the clock and sleep (checks). Pass null to restore the real ones. Resets the spacing. */
+export function setRaClock(next: RaClock | null): void {
+  clock = next ?? realClock;
+  nextSlotAt = 0;
+}
+
+// RetroAchievements publishes no rate limit; two calls a second is gentle
+const RA_MIN_INTERVAL_MS = 500;
+const RA_MAX_TRIES = 3;
+const RA_BACKOFF_MS = 1000; // waits 1 s, then 2 s between tries
+
+/** One call, spaced from the last, retried on 429, 5xx and network errors like the IGDB client. */
 export const httpTransport: RaTransport = async (endpoint, params) => {
   const key = process.env.RETROACHIEVEMENTS_API_KEY ?? process.env.RA_WEB_API_KEY;
   if (!key) throw new Error("RETROACHIEVEMENTS_API_KEY is required");
@@ -80,11 +99,18 @@ export const httpTransport: RaTransport = async (endpoint, params) => {
   for (const [name, value] of Object.entries({ ...params, y: key })) url.searchParams.set(name, value);
   // The URL carries the key, so an error names the call and its other params only, and drops the network error's text
   const call = `RetroAchievements ${endpoint}?${new URLSearchParams(params)}`;
-  const response = await fetch(url).catch(() => {
-    throw new Error(`${call} failed to connect`);
-  });
-  if (!response.ok) throw new Error(`${call} answered ${response.status}`);
-  return response.json();
+  let problem = "";
+  for (let attempt = 1; attempt <= RA_MAX_TRIES; attempt++) {
+    if (attempt > 1) await clock.sleep(RA_BACKOFF_MS * 2 ** (attempt - 2));
+    const slot = Math.max(clock.now(), nextSlotAt);
+    nextSlotAt = slot + RA_MIN_INTERVAL_MS;
+    if (slot > clock.now()) await clock.sleep(slot - clock.now());
+    const response = await fetch(url).catch(() => null);
+    if (response?.ok) return response.json();
+    if (response && response.status !== 429 && response.status < 500) throw new Error(`${call} answered ${response.status}`);
+    problem = response ? `answered ${response.status}` : "failed to connect";
+  }
+  throw new Error(`${call} ${problem} after ${RA_MAX_TRIES} tries`);
 };
 
 let transport: RaTransport = httpTransport;

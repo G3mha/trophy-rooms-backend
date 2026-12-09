@@ -18,7 +18,7 @@ import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.j
 const { seedPlatforms } = await import("./seed-platforms.js");
 const { runProgress } = await import("../src/lib/trophies.js");
 const { findOrCreateDlc } = await import("./lib/dlc.js");
-const { importAchievementLists, loadLists, parseArgs, validateLists } = await import("./import-achievement-lists.js");
+const { headCheck, importAchievementLists, loadLists, parseArgs, validateLists } = await import("./import-achievement-lists.js");
 type ListData = import("./lib/achievement-lists.js").ListData;
 type AchievementData = import("./lib/achievement-lists.js").AchievementData;
 
@@ -205,6 +205,36 @@ try {
     check("--skip-url-check turns the check off", parseArgs(["--skip-url-check"]).urlCheck, null);
     check("the check is on by default", typeof parseArgs([]).urlCheck, "function");
     check("--apply writes", [parseArgs([]).apply, parseArgs(["--apply"]).apply], [false, true]);
+
+    // The real check through a fake fetch: a HEAD that answers an image in time
+    const savedFetch = globalThis.fetch;
+    const methods: Array<string | undefined> = [];
+    const answer = (status: number, type: string | null, afterMs = 0) =>
+      (async (_url: URL | string, init?: RequestInit) => {
+        methods.push(init?.method);
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, afterMs);
+          init?.signal?.addEventListener("abort", () => (clearTimeout(timer), reject(init.signal!.reason)));
+        });
+        return new Response(null, { status, headers: type ? { "content-type": type } : {} });
+      }) as typeof fetch;
+    const icon = "https://icons.test/hero.webp";
+    globalThis.fetch = answer(200, "image/webp");
+    const image = await headCheck(icon);
+    globalThis.fetch = answer(200, "text/html; charset=utf-8");
+    const page = await headCheck(icon);
+    globalThis.fetch = answer(200, null);
+    const untyped = await headCheck(icon);
+    globalThis.fetch = answer(404, "image/webp");
+    const gone = await headCheck(icon);
+    globalThis.fetch = answer(200, "image/webp", 300);
+    const slow = await headCheck(icon, 50);
+    globalThis.fetch = savedFetch;
+    check("an image answer passes", image, true);
+    check("a 200 that isn't an image fails (a CDN's error page)", [page, untyped], [false, false]);
+    check("a 404 fails", gone, false);
+    check("an answer slower than the timeout fails", slow, false);
+    check("every check is a HEAD", methods, ["HEAD", "HEAD", "HEAD", "HEAD", "HEAD"]);
   }
 
   console.log("Dry run");
