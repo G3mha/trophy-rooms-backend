@@ -16,7 +16,8 @@
  *   junk title, a shipped Western release there).
  * - Version children (IGDB `version_parent`) are Editions of their Game, with
  *   a Release on each platform where they shipped in a Western region. A
- *   child that only adds physical extras (PHYSICAL_EXTRAS_EDITION) is a
+ *   child that only adds physical extras (PHYSICAL_EXTRAS_EDITION, or a
+ *   version, remaster or port the curated physicalExtras names, R43) is a
  *   Product variant, not an Edition: it's listed in --extras-out instead.
  *   So is a child, remaster or port that is an emulated store re-release
  *   (EMULATED_RE_RELEASE: ACA NeoGeo, Arcade Archives, ...), which R32 makes
@@ -67,6 +68,7 @@ import {
   curatedRemovals,
   datesByGame,
   editionName,
+  isCuratedPhysicalExtras,
   isEmulatedReRelease,
   isPhysicalExtrasEdition,
   looksNonRetail,
@@ -504,7 +506,7 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
           if (!probe) extras.push({ kind, parentSlug: game.slug, parentIgdbId: game.igdbId!, name: child.name, igdbId: child.id });
         };
         for (const child of children.get(game.igdbId!) ?? []) {
-          if (isPhysicalExtrasEdition(child.name, game.title, child.version_title)) {
+          if (isPhysicalExtrasEdition(child.name, game.title, child.version_title) || isCuratedPhysicalExtras(child.id)) {
             listExtra("physical-extras", child);
             continue;
           }
@@ -526,6 +528,8 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
             skip(id, "", "not-on-igdb");
           } else if (looksNonRetail(asCandidate(port))) {
             skip(id, port.name, "non-retail");
+          } else if (isCuratedPhysicalExtras(id)) {
+            listExtra("physical-extras", port);
           } else if (isEmulatedReRelease(port.name, game.title, port.version_title)) {
             listExtra("emulated-re-release", port);
           } else {

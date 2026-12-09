@@ -387,6 +387,45 @@ check("a remove entry scoped to Standard blocks only Standard's Release there, s
   { edition: "Remastered", releases: [`ps5 #${daysGoneRemastered}`] },
 ]);
 
+console.log("\ncurated physical extras (R43)");
+// The curated list's Marvel Deluxe Edition is a version child, The Thing's a remaster; names the rule doesn't catch
+const { physicalExtras } = await import("./data/curated-catalog.js");
+const listed = (game: string) => physicalExtras.find((row) => row.game === game)!.igdbId;
+const [cosmic, thing, thingRemaster] = [9_000_010, 9_000_020, 9_000_021];
+games.push(
+  ...([
+    { id: cosmic, name: "Cosmic", slug: "cosmic", game_type: 0, platforms: [167], cover: { id: 6, image_id: "cocosmic" }, rating_count: 10 },
+    { id: listed("marvel-cosmic-invasion"), name: "Cosmic: Deluxe Edition", slug: "cosmic-deluxe-edition", game_type: 0, version_parent: cosmic, version_title: "Deluxe Edition", platforms: [167] },
+    { id: thing, name: "Thing", slug: "thing", game_type: 0, platforms: [48], remasters: [thingRemaster, listed("the-thing-2002")], cover: { id: 7, image_id: "cothing" }, rating_count: 10 },
+    { id: thingRemaster, name: "Thing: Remastered", slug: "thing-remastered", game_type: 9, platforms: [167], cover: { id: 8, image_id: "cothingr" }, rating_count: 10 },
+    { id: listed("the-thing-2002"), name: "Thing: Remastered - Deluxe Edition", slug: "thing-remastered-deluxe-edition", game_type: 9, version_title: "Deluxe Edition", platforms: [167], rating_count: 10 },
+  ] as FixtureGame[])
+);
+releaseDates.push(
+  ...[cosmic, listed("marvel-cosmic-invasion"), thingRemaster, listed("the-thing-2002")].map((game) => ({ game, platform: 167, release_region: 2, date: 1538697600 })),
+  { game: thing, platform: 48, release_region: 2, date: 1538697600 }
+);
+await resetDatabase();
+await seedPlatforms(prisma, true);
+await importPlatformGames(prisma, { platforms: ["ps4", "ps5"], apply: true });
+const curatedExtras = await importGameRelations(prisma, { apply: true });
+check(
+  "a version child or remaster the curated data lists as physical extras is listed for a Product, never made an Edition",
+  [
+    await editionsOf("cosmic"),
+    await editionsOf("thing"),
+    curatedExtras.extras.filter((row) => row.kind === "physical-extras" && [cosmic, thing].includes(row.parentIgdbId)).map((row) => row.igdbId),
+  ],
+  [
+    [{ edition: "Standard (default)", releases: [`ps5 #${cosmic}`] }],
+    [
+      { edition: "Standard (default)", releases: [`ps4 #${thing}`] },
+      { edition: "Remastered", releases: [`ps5 #${thingRemaster}`] },
+    ],
+    [listed("marvel-cosmic-invasion"), listed("the-thing-2002")],
+  ]
+);
+
 setIgdbTransport(null);
 setIgdbClock(null);
 await finish();

@@ -2267,6 +2267,45 @@ export const editions: CuratedEdition[] = [
   },
 ];
 
+/**
+ * IGDB versions that only add physical extras under a name PHYSICAL_EXTRAS_EDITION (scripts/lib/catalog-import.ts) doesn't
+ * catch, by IGDB id (R43). import-game-relations.ts lists them in the extras CSV for Products, as a version child or as a
+ * remaster or port, and never makes them an Edition. The note is the evidence (IGDB and the publisher, fetched 2026-12-09).
+ */
+export interface PhysicalExtras {
+  game: string;
+  igdbId: number;
+  name: string;
+  note: string;
+}
+
+export const physicalExtras: PhysicalExtras[] = [
+  {
+    game: "marvel-cosmic-invasion",
+    igdbId: 432125,
+    name: "Marvel Cosmic Invasion: Deluxe Edition",
+    note: "IGDB: a steelbook, sticker sheet, poster and art cards in a deluxe box; Dotemu's physical editions announcement (Gematsu, 2025-11): the game plus those items, no added content",
+  },
+  {
+    game: "the-thing-2002",
+    igdbId: 383010,
+    name: "The Thing: Remastered - Deluxe Edition",
+    note: "Nightdive Studios' press release (2025-02-19): the game plus a Deluxe box, steelbook, poster, Captain Blake ID card replica and sew-on patches",
+  },
+  {
+    game: "the-legend-of-zelda-links-awakening-1",
+    igdbId: 136334,
+    name: "The Legend of Zelda: Link's Awakening - Dreamer Edition",
+    note: "IGDB: the game and a soft-cover art book in a collector's box; Nintendo's E3 2019 announcement: the game and an art book",
+  },
+  {
+    game: "the-legend-of-zelda-links-awakening-1",
+    igdbId: 136899,
+    name: "The Legend of Zelda: Link's Awakening - Artbook Set",
+    note: "IGDB: the base game (region free) and a Japanese art book",
+  },
+];
+
 export const releaseFixes: ReleaseFix[] = [
   // scripts/data/edition-platform-fixes-2026-10-07.json (applied by fix-edition-platforms.ts); titles from nextgen-editions-review-2026-10-07.csv
   { kind: "move", game: "astebros", igdbId: 250797, igdbSlug: "astebros", title: "Astebros", from: "ps5", to: "ps4", date: "2024-03-14", note: "PlayStation Store https://store.playstation.com/en-us/concept/10009343 sells CUSA45479 (PS4 only), released 2024-03-14" },

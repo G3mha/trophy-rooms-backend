@@ -8,7 +8,7 @@
 
 import { Region } from "@prisma/client";
 import { normalizeForSearch } from "../../src/lib/normalize-search.js";
-import { releaseFixes } from "../data/curated-catalog.js";
+import { physicalExtras, releaseFixes } from "../data/curated-catalog.js";
 import {
   isShippedRelease,
   meetsCatalogQualityBar,
@@ -141,6 +141,10 @@ export const PHYSICAL_EXTRAS_EDITION = /\b(collector|limited|steel\s?book|signat
 export function isPhysicalExtrasEdition(name: string, parentName: string, versionTitle?: string): boolean {
   return PHYSICAL_EXTRAS_EDITION.test(`${versionTitle ?? ""} ${nameBeyond(name, parentName)}`);
 }
+
+// Physical extras under a content-variant name, by IGDB id (R43): the curated data's physicalExtras
+const CURATED_PHYSICAL_EXTRAS = new Set(physicalExtras.map((row) => row.igdbId));
+export const isCuratedPhysicalExtras = (igdbId: number) => CURATED_PHYSICAL_EXTRAS.has(igdbId);
 
 /**
  * Emulated store re-releases (R32): a DIGITAL Product holding the original
