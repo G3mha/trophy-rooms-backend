@@ -1,5 +1,6 @@
 /**
- * Check products: createProduct, updateProduct permissions, productByBarcode,
+ * Check products: createProduct, updateProduct permissions (and that it keeps
+ * releases a run plays from a copy of the product), productByBarcode,
  * products(releaseId), Release.products, setProductImage (path rule, replaced
  * and stray files deleted), mergeProducts, deleteProduct. Storage calls are
  * swapped for recorders, so nothing talks to Supabase.
@@ -113,6 +114,16 @@ check(
   "VALIDATION_ERROR"
 );
 check("releases can change", code(await mutate(creator, UPDATE, { id: product.id, input: { releaseIds: [rGC.id] } })), "OK");
+
+// A run's copy must be a copy of a product holding the run's release
+const ownedCopy = await prisma.copy.create({ data: { userId: stranger.id, productId: product.id } });
+const playedRun = await prisma.run.create({ data: { userId: stranger.id, releaseId: rGC.id, copyId: ownedCopy.id, status: "PLAYING" } });
+const blocked = await mutate(creator, UPDATE, { id: product.id, input: { releaseIds: [rWii.id] } });
+check("dropping a release a run plays from a copy of this product fails", [blocked.error?.code, blocked.error?.field], ["VALIDATION_ERROR", "releaseIds"]);
+check("adding a release while keeping the played one works", code(await mutate(creator, UPDATE, { id: product.id, input: { releaseIds: [rGC.id, rWii.id] } })), "OK");
+check("dropping a release no run uses works", code(await mutate(creator, UPDATE, { id: product.id, input: { releaseIds: [rGC.id] } })), "OK");
+await prisma.run.delete({ where: { id: playedRun.id } });
+await prisma.copy.delete({ where: { id: ownedCopy.id } });
 
 console.log("queries");
 const found = await run<{ productByBarcode: { id: string; region: string; platform: { slug: string }; releases: { id: string }[] } | null }>(

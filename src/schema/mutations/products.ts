@@ -146,6 +146,11 @@ builder.mutationField("updateProduct", (t) =>
         const invalid = await checkContents(ctx, releaseIds, dlcIds);
         if (invalid) return invalid;
       }
+      // A run's copy must be a copy of a product holding the run's release
+      const dropped = product.releases.map((release) => release.id).filter((releaseId) => !releaseIds.includes(releaseId));
+      if (dropped.length && (await ctx.prisma.run.count({ where: { releaseId: { in: dropped }, copy: { productId: id } } }))) {
+        return fail(ErrorCode.VALIDATION_ERROR, "Runs played from copies of this product use a release you're removing", "releaseIds");
+      }
 
       await ctx.prisma.product.update({
         where: { id },
