@@ -338,13 +338,14 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       } else {
         const game = await findGame(item.game?.coverUrl, item.game?.title);
         // A compilation's own IGDB game is no Game: its curated Product, by the cached title (RetroRealms Double Feature)
-        product = typeof game === "string" && item.game ? await compilationProduct(item.game.title, item.platform.slug, region) : undefined;
-        const found = product ? undefined : typeof game === "string" ? game : findRelease(game, item.gameVersion?.name, item.platform.slug, coverIgdbId(item.game?.coverUrl));
-        if (typeof found === "string") {
-          review.push({ ...row, reason: found });
-          continue;
-        }
-        if (found) {
+        const compilation = typeof game === "string" && item.game ? await compilationProduct(item.game.title, item.platform.slug, region) : undefined;
+        if (compilation) product = compilation;
+        else {
+          const found = typeof game === "string" ? game : findRelease(game, item.gameVersion?.name, item.platform.slug, coverIgdbId(item.game?.coverUrl));
+          if (typeof found === "string") {
+            review.push({ ...row, reason: found });
+            continue;
+          }
           if (found.guess) review.push({ ...row, reason: found.guess });
           // The name is in the key: an owner-made bundle Product holds this Release too
           const name = found.edition.isDefault ? found.game.title : `${found.game.title} ${found.edition.name}`;
