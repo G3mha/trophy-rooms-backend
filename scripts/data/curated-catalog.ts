@@ -92,8 +92,11 @@ export type ReleaseFix =
   | (GameRef & { kind: "move"; from: string; to: string; date?: string; igdbSlug?: string; note: string })
   // The Game's Releases on `platform` aren't releases (backward compatibility,
   // a patch, a next-gen listing the stores don't sell). Deleted when nothing
-  // uses them; reported "absent" when there are none.
-  | (GameRef & { kind: "remove"; platform: string; note: string });
+  // uses them; reported "absent" when there are none. With `editions`, only
+  // those Editions' Releases ("Standard" is the default Edition), for when
+  // another Edition has a real release there (R33a). No import makes a Release
+  // the entry covers (R33).
+  | (GameRef & { kind: "remove"; platform: string; editions?: string[]; note: string });
 
 /**
  * A reviewed row of the Switch 2 games the platform import lists as
@@ -1609,6 +1612,15 @@ export const editions: CuratedEdition[] = [
       { platform: "xbox-series", date: "2022-12-14" },
     ],
   },
+  // R33a: Sniper Elite 5 on Xbox Series X|S is native (Microsoft's catalog: 9PP8Q82H79LC optimized for Series X|S). IGDB lists
+  // #116238's Series X|S release 2022-05-26 as a Next-Gen Optimization Patch Release, so no import makes Standard's
+  {
+    game: "sniper-elite-5",
+    igdbId: 116238,
+    title: "Sniper Elite 5",
+    name: "Standard",
+    releases: [{ platform: "xbox-series", igdbId: 116238, date: "2022-05-26" }],
+  },
   // The Switch 2 Remastered (11b), its switch2Editions row's Edition. IGDB has it as an update (#415005, Switch 2 2026-09-29,
   // fetched 2026-12-09), not on #1942's platforms, so the platform import's Switch 2 plan never lists it
   {
@@ -2224,11 +2236,15 @@ export const releaseFixes: ReleaseFix[] = [
   { kind: "remove", game: "super-mario-odyssey", igdbId: 26758, platform: "switch-2", note: "IGDB patch Jun 05, 2025" },
   { kind: "remove", game: "a-hat-in-time", igdbId: 6705, platform: "ps5", note: "IGDB patch Mar 31, 2021" },
   { kind: "remove", game: "amnesia-rebirth", igdbId: 131785, platform: "ps5", note: "IGDB patch Apr 29, 2021" },
+  // R33a audit: full scope. IGDB has #103054 on PS5 as a Next-Gen Optimization Patch Release; PlayStation Store concept 229601
+  // sells only PS4 products (CUSA09311, the Ultimate Edition included)
   { kind: "remove", game: "assassins-creed-odyssey", igdbId: 103054, platform: "ps5", note: "IGDB patch Aug 24, 2021" },
   { kind: "remove", game: "assassins-creed-origins", igdbId: 28540, platform: "ps5", note: "IGDB patch Jun 02, 2022" },
   { kind: "remove", game: "assassins-creed-syndicate", igdbId: 8263, platform: "ps5", note: "IGDB patch Nov 18, 2024" },
   { kind: "remove", game: "call-of-duty-modern-warfare", igdbId: 119177, platform: "ps5", note: "IGDB patch Jun 17, 2021" },
-  { kind: "remove", game: "days-gone", igdbId: 19561, platform: "ps5", note: "IGDB patch Nov 12, 2020" },
+  // R33a audit: Standard only. Days Gone on PS5 is IGDB's Next-Gen Optimization Patch and PlayStation Store's PS4 product
+  // (CUSA08966); Days Gone Remastered (#331206, PS5 2025-04-25) is a PS5 product (PPSA28180) with its own Edition
+  { kind: "remove", game: "days-gone", igdbId: 19561, platform: "ps5", editions: ["Standard"], note: "IGDB patch Nov 12, 2020" },
   { kind: "remove", game: "dreams", igdbId: 11155, platform: "ps5", note: "IGDB patch Jul 08, 2021" },
   { kind: "remove", game: "far-cry-5", igdbId: 28552, platform: "ps5", note: "IGDB patch Mar 16, 2023" },
   { kind: "remove", game: "far-cry-new-dawn", igdbId: 113111, platform: "ps5", note: "IGDB patch Feb 03, 2025" },
@@ -2237,6 +2253,8 @@ export const releaseFixes: ReleaseFix[] = [
   { kind: "remove", game: "generation-zero", igdbId: 65445, platform: "ps5", note: "IGDB patch Feb 13, 2024" },
   { kind: "remove", game: "kingdom-come-deliverance", igdbId: 4843, platform: "ps5", note: "IGDB patch Feb 13, 2026" },
   { kind: "remove", game: "psychonauts-2", igdbId: 14741, platform: "ps5", note: "IGDB patch Nov 03, 2021" },
+  // R33a audit: full scope. IGDB has #105049 on PS5 as a patch; PlayStation Store concept 231129 sells only PS4 products
+  // (CUSA10507, the Complete Edition bundle included)
   { kind: "remove", game: "remnant-from-the-ashes", igdbId: 105049, platform: "ps5", note: "IGDB patch May 13, 2021" },
   { kind: "remove", game: "rocket-league", igdbId: 11198, platform: "ps5", note: "IGDB patch Aug 24, 2021" },
   { kind: "remove", game: "shadow-of-the-tomb-raider", igdbId: 37777, platform: "ps5", note: "IGDB patch Jul 23, 2021" },
@@ -2246,6 +2264,8 @@ export const releaseFixes: ReleaseFix[] = [
   { kind: "remove", game: "war-thunder", igdbId: 2165, platform: "ps5", note: "IGDB patch Nov 12, 2020; Unverified: I recall native current-gen versions; IGDB may be wrong here" },
   { kind: "remove", game: "a-hat-in-time", igdbId: 6705, platform: "xbox-series", note: "IGDB patch Mar 31, 2021" },
   { kind: "remove", game: "access-denied-escape", igdbId: 240807, platform: "xbox-series", note: "IGDB patch Nov 15, 2024" },
+  // R33a audit: full scope. Microsoft's catalog has the game (BW9TWC8L4JCS) and its Ultimate Edition (BRQGNR1PZHP4)
+  // optimized for Xbox One only, compatible with Series X|S
   { kind: "remove", game: "assassins-creed-odyssey", igdbId: 103054, platform: "xbox-series", note: "IGDB patch Aug 24, 2021" },
   { kind: "remove", game: "assassins-creed-origins", igdbId: 28540, platform: "xbox-series", note: "IGDB patch Jun 02, 2022" },
   { kind: "remove", game: "assassins-creed-syndicate", igdbId: 8263, platform: "xbox-series", note: "IGDB patch Nov 18, 2024" },
@@ -2258,10 +2278,14 @@ export const releaseFixes: ReleaseFix[] = [
   { kind: "remove", game: "kingdom-come-deliverance", igdbId: 4843, platform: "xbox-series", note: "IGDB patch Feb 13, 2026" },
   { kind: "remove", game: "pity-pit", igdbId: 132769, platform: "xbox-series", note: "IGDB patch Jun 10, 2020" },
   { kind: "remove", game: "rabio", igdbId: 219169, platform: "xbox-series", note: "IGDB patch Sep 30, 2022; Only edition in this family: deleting it also removes the family" },
+  // R33a audit: full scope. Microsoft's catalog has the game (9PBHXGWZTS2N) and its Complete Edition (9PC09KXKZS1B) optimized
+  // for Xbox One only, compatible with Series X|S
   { kind: "remove", game: "remnant-from-the-ashes", igdbId: 105049, platform: "xbox-series", note: "IGDB patch May 13, 2021" },
   { kind: "remove", game: "rocket-league", igdbId: 11198, platform: "xbox-series", note: "IGDB patch Dec 08, 2020" },
   { kind: "remove", game: "shadow-of-the-tomb-raider", igdbId: 37777, platform: "xbox-series", note: "IGDB patch Jul 23, 2021" },
-  { kind: "remove", game: "sniper-elite-5", igdbId: 116238, platform: "xbox-series", note: "IGDB patch May 26, 2022; Unverified: I recall it launching on Xbox Series; IGDB may be wrong here" },
+  // sniper-elite-5 / xbox-series: dropped (R33a). A native release: Microsoft's catalog has Sniper Elite 5 (9PP8Q82H79LC), its
+  // Deluxe (9P8LMSMZ7KH0) and Complete (9NX6FB6V0L2N) Editions optimized for Xbox Series X|S, and IGDB has the Complete
+  // Edition (#263228) as a Series X|S Full Release; its Standard Release is an editions entry
   { kind: "remove", game: "squad-killer", igdbId: 145190, platform: "xbox-series", note: "IGDB patch Mar 31, 2021" },
   { kind: "remove", game: "star-wars-squadrons", igdbId: 134706, platform: "xbox-series", note: "IGDB patch Nov 25, 2020" },
   { kind: "remove", game: "the-outer-worlds", igdbId: 113114, platform: "xbox-series", note: "IGDB patch Mar 15, 2021" },
@@ -2272,7 +2296,9 @@ export const releaseFixes: ReleaseFix[] = [
   { kind: "remove", game: "dogs-donuts", igdbId: 164155, platform: "ps5", note: "store sells the last-gen version only, which the family already has (PS Store platforms ['PS4'] products ['CUSA'])" },
   { kind: "remove", game: "easy-red-2", igdbId: 166920, platform: "ps5", note: "store sells the last-gen version only, which the family already has (PS Store platforms ['PS4'] products ['CUSA'])" },
   { kind: "remove", game: "fluffy-cubed", igdbId: 152762, platform: "ps5", note: "store sells the last-gen version only, which the family already has (PS Store platforms ['PS4'] products ['CUSA'])" },
-  { kind: "remove", game: "formula-retro-racing-world-tour", igdbId: 219322, platform: "ps5", note: "store sells the last-gen version only, which the family already has (PS Store platforms ['PS4'] products ['CUSA'])" },
+  // R33a audit: Standard only. The Special Edition (#258257, PS5 2023-10-27) is Numskull Games' physical release, sold as a
+  // PlayStation 5 product at retail (GameStop, Target); PlayStation Store concept 10006414 sells only the PS4 game (CUSA38315)
+  { kind: "remove", game: "formula-retro-racing-world-tour", igdbId: 219322, platform: "ps5", editions: ["Standard"], note: "store sells the last-gen version only, which the family already has (PS Store platforms ['PS4'] products ['CUSA'])" },
   { kind: "remove", game: "i-am-an-air-traffic-controller-airport-hero-haneda", igdbId: 99968, platform: "ps5", note: "store sells the last-gen version only, which the family already has (PS Store platforms ['PS4'] products ['CUSA'])" },
   { kind: "remove", game: "king-of-seas", igdbId: 136091, platform: "ps5", note: "store sells the last-gen version only, which the family already has (PS Store platforms ['PS4'] products ['CUSA'])" },
   { kind: "remove", game: "laid-back-camp-virtual-lake-motosu", igdbId: 143719, platform: "ps5", note: "store sells the last-gen version only, which the family already has (PS Store platforms ['PS4'] products ['CUSA'])" },
@@ -2372,14 +2398,9 @@ export const releaseFixes: ReleaseFix[] = [
   { kind: "remove", game: "silent-hill-ds", title: "Silent Hill DS", platform: "nds", note: "never existed" },
   // import-horror-passes.ts moved this seeded row to Xbox 360 (games adds that and the PS3 Release)
   { kind: "remove", game: "dead-space-3", title: "Dead Space 3", platform: "xbox-one", note: "never shipped on Xbox One" },
-  // import-tmnt-shredders-revenge-editions.ts
-  {
-    kind: "remove",
-    game: "teenage-mutant-ninja-turtles-shredders-revenge",
-    title: "Teenage Mutant Ninja Turtles: Shredder's Revenge",
-    platform: "xbox-series",
-    note: "backward compatibility only, no native release",
-  },
+  // import-tmnt-shredders-revenge-editions.ts removed the Xbox Series Release as "backward compatibility only, no native
+  // release". Dropped (R33a): Microsoft's catalog has the game (9NS3673HVH41) and its Ultimate Edition (9NPCKJHS6BPB)
+  // optimized for Xbox Series X|S, and IGDB has #144465 on Series X|S 2022-06-16 with no patch status
 ];
 
 export const switch2Editions: Switch2Edition[] = [
