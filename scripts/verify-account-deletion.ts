@@ -70,10 +70,11 @@ const { prisma } = await import("../src/lib/prisma.js");
 const { createContext } = await import("../src/context.js");
 const { storage } = await import("../src/lib/supabase.js");
 
-// The avatars bucket is empty, so pruning it has nothing to delete
-// Product folders also hold a file that was uploaded but never saved
-storage.listFolder = async (_bucket, folder) => (strayFolder && folder === strayFolder ? [`${folder}/stray.jpg`] : []);
-let strayFolder = "";
+// The avatars bucket is empty, so pruning it has nothing to delete. The
+// user's product folder holds its saved box art and an upload never saved.
+storage.listFolder = async (_bucket, folder) =>
+  productFolder && folder === productFolder ? ["front.jpg", "back.jpg", "stray.jpg"].map((file) => `${folder}/${file}`) : [];
+let productFolder = "";
 const deletedObjects: { bucket: string; paths: string[] }[] = [];
 storage.deleteObjects = async (bucket, paths) => {
   deletedObjects.push({ bucket, paths });
@@ -130,12 +131,14 @@ try {
       format: ProductFormat.DISC,
       region: Region.NORTH_AMERICA,
       createdByUserId: userId,
-      frontImagePath: "product/front.jpg",
-      backImagePath: "product/back.jpg",
       releases: { connect: { id: release.id } },
     },
   });
-  strayFolder = product.id;
+  productFolder = product.id;
+  await prisma.product.update({
+    where: { id: product.id },
+    data: { frontImagePath: `${product.id}/front.jpg`, backImagePath: `${product.id}/back.jpg` },
+  });
   const makeSet = (title: string, type: AchievementSetType, visibility: AchievementSetVisibility) =>
     prisma.achievementSet.create({
       data: {
@@ -225,8 +228,8 @@ try {
   assert.equal(keptProduct?.frontImagePath ?? keptProduct?.backImagePath ?? null, null, "the product's image paths are cleared");
   assert.deepEqual(
     deletedObjects.filter((call) => call.bucket === "product-images").flatMap((call) => call.paths).sort(),
-    [`${product.id}/stray.jpg`],
-    "an unsaved upload in the product's folder is deleted"
+    [`${product.id}/back.jpg`, `${product.id}/front.jpg`, `${product.id}/stray.jpg`],
+    "the saved box art and an unsaved upload in the product's folder are deleted"
   );
   assert.ok(await prisma.release.findUnique({ where: { id: release.id } }), "the release stays");
   const personal = await Promise.all([
