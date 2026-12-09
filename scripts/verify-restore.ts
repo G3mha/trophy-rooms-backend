@@ -1,0 +1,214 @@
+/**
+ * Check restore-from-app-cache.ts offline: trimmed copies of the app's cached
+ * GraphQL payloads (scripts/fixtures/restore/, no personal values) written as
+ * two devices' APICache folders, a small catalog in trophy_test, and IGDB's
+ * cover lookups answered by a fake transport.
+ *
+ *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   npx tsx scripts/verify-restore.ts
+ *
+ * It empties every table first. Exits non-zero if any check fails.
+ */
+
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AchievementSetType, AchievementTier, BuylistPriority, PlayMethod, ProductFormat, Region, RunStatus } from "@prisma/client";
+import { check, finish, prisma, resetDatabase } from "./lib/verify.js";
+import { fakeClock } from "./lib/igdb-fake.js";
+
+const { setIgdbClock, setIgdbTransport } = await import("../src/lib/igdb.js");
+const { seedPlatforms } = await import("./seed-platforms.js");
+const { restoreFromAppCache } = await import("./restore-from-app-cache.js");
+const { runProgress } = await import("../src/lib/trophies.js");
+
+const OWNER = "00000000-0000-4000-8000-000000000001";
+const FIXTURES = new URL("./fixtures/restore/", import.meta.url);
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(name, FIXTURES), "utf8"));
+
+// IGDB game ids by cover image id; cosky is shared by two titles, so it's never asked
+const COVERS: Record<string, number> = { costar: 9001, cohero: 9002, cotrio: 9003, cokart: 9004, coboulder: 9005, cosifu: 9006, coghost: 9999, coold: 9001 };
+const asked: string[] = [];
+setIgdbClock(fakeClock());
+setIgdbTransport({
+  fetchToken: async () => ({ access_token: "t", expires_in: 5_000_000 }),
+  post: async (endpoint, body) => {
+    const imageId = /image_id = "([^"]+)"/.exec(body)?.[1] ?? "";
+    if (endpoint === "covers") asked.push(imageId);
+    const rows = endpoint === "covers" && COVERS[imageId] ? [{ image_id: imageId, game: COVERS[imageId] }] : [];
+    return { status: 200, text: JSON.stringify(rows) };
+  },
+});
+
+// Two devices' caches as the app writes them; the newer one holds every file
+const recoveryDir = mkdtempSync(join(tmpdir(), "verify-restore-"));
+const write = (device: string, name: string, payload: unknown, timestamp: number) => {
+  mkdirSync(join(recoveryDir, device, "APICache"), { recursive: true });
+  const data = Buffer.from(JSON.stringify(payload)).toString("base64");
+  writeFileSync(join(recoveryDir, device, "APICache", name), JSON.stringify({ timestamp, data }));
+};
+write("simulator-old", "library.json", fixture("library-older.json"), 800_000_000);
+for (const name of ["library.json", "collection.json", "buylist.json", "game_old-kart.json", "game_old-boulder.json"]) {
+  write("simulator-new", name, fixture(name), 816_000_000);
+}
+
+// What the catalog import, the curated compilations and the list imports would have left
+await resetDatabase();
+await seedPlatforms(prisma, true);
+const platformId = async (slug: string) => (await prisma.platform.findUniqueOrThrow({ where: { slug } })).id;
+async function game(title: string, igdbId: number, platforms: string[]) {
+  const created = await prisma.game.create({
+    data: { title, slug: title.toLowerCase().replace(/\W+/g, "-"), igdbId, editions: { create: { name: "Standard", slug: "standard", isDefault: true } } },
+    include: { editions: true },
+  });
+  const releases = new Map<string, string>();
+  for (const slug of platforms) {
+    releases.set(slug, (await prisma.release.create({ data: { editionId: created.editions[0]!.id, platformId: await platformId(slug) } })).id);
+  }
+  return { id: created.id, releases };
+}
+const star = await game("Star Drift", 9001, ["nds", "pc"]);
+const hero = await game("Hero Quest", 9002, ["switch"]);
+await game("Sky Galaxy", 9010, ["switch"]);
+await game("Sky Galaxy 2", 9011, ["switch"]);
+const trio = await game("Trio One", 9003, ["switch", "pc"]);
+const kart = await game("Kart Rush", 9004, ["gba"]);
+const boulder = await game("Boulder Dash", 9005, ["gba"]);
+const sifu = await game("Sifu", 9006, ["switch"]);
+const trioSwitch = await prisma.product.create({
+  data: { name: "Trio Pack", platformId: await platformId("switch"), format: ProductFormat.CARTRIDGE, region: Region.WORLDWIDE, releases: { connect: { id: trio.releases.get("switch")! } } },
+});
+const trioSteam = await prisma.product.create({
+  data: { name: "Trio Pack", platformId: await platformId("pc"), format: ProductFormat.DIGITAL, storefront: "Steam", region: Region.WORLDWIDE, releases: { connect: { id: trio.releases.get("pc")! } } },
+});
+// Kart Rush's list grew from three to four since the cache, and was renamed
+await prisma.achievementSet.create({
+  data: {
+    title: "RetroAchievements list",
+    type: AchievementSetType.OFFICIAL,
+    visibility: "PUBLIC",
+    gameId: kart.id,
+    releases: { connect: { id: kart.releases.get("gba")! } },
+    achievements: {
+      create: [
+        { title: "Lap One" },
+        { title: "Lap Two" },
+        { title: "Lap Three" },
+        { title: "Lap Four" },
+        { title: "Kart Master", tier: AchievementTier.PLATINUM },
+      ],
+    },
+  },
+});
+await prisma.achievementSet.create({
+  data: {
+    title: "Official list",
+    type: AchievementSetType.OFFICIAL,
+    visibility: "PUBLIC",
+    gameId: boulder.id,
+    releases: { connect: { id: boulder.releases.get("gba")! } },
+    achievements: { create: [{ title: "Rock One" }, { title: "Rock Two" }] },
+  },
+});
+
+const tables = async () => ({
+  users: await prisma.user.count(),
+  products: await prisma.product.count({ where: { createdByUserId: { not: null } } }),
+  copies: await prisma.copy.count(),
+  runs: await prisma.run.count(),
+  ticks: await prisma.runAchievement.count(),
+  trophies: await prisma.trophy.count(),
+  buylistItems: await prisma.buylistItem.count(),
+});
+const reviewRows = () => readFileSync(join(recoveryDir, "review.csv"), "utf8").trim().split("\n").slice(1);
+const reasonFor = (title: string) => reviewRows().filter((row) => row.includes(title));
+const expected = { users: 1, products: 3, copies: 4, runs: 6, ticks: 4, trophies: 1, buylistItems: 2 };
+
+console.log("\nDry run");
+const dry = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir });
+check("a dry run writes nothing", await tables(), { users: 0, products: 0, copies: 0, runs: 0, ticks: 0, trophies: 0, buylistItems: 0 });
+check("a dry run reports what --apply creates", dry.counts, expected);
+check("IGDB is asked once per cover, never for a shared one", [...asked].sort(), ["coboulder", "cohero", "cokart", "conone", "cosifu", "costar", "cotrio", "coghost"].sort());
+check("the lookups are kept in cover-ids.json", JSON.parse(readFileSync(join(recoveryDir, "cover-ids.json"), "utf8")).conone, null);
+
+console.log("\nApply");
+asked.length = 0;
+const applied = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir, apply: true });
+check("cover-ids.json answers the second run", asked, []);
+check("--apply creates what the dry run said", applied.counts, expected);
+check("the tables hold it", await tables(), expected);
+const owner = await prisma.user.findUniqueOrThrow({ where: { supabaseId: OWNER } });
+check("the owner's User row is made with only the Supabase id", [owner.email, owner.name, owner.role], [null, null, "USER"]);
+check("the newest device's library wins", reasonFor("Old Only").length + (await prisma.run.count({ where: { createdAt: new Date("2025-12-01T10:00:00.000Z") } })), 0);
+
+console.log("\nA plain entry");
+const starRun = await prisma.run.findFirstOrThrow({ where: { releaseId: star.releases.get("nds")! }, include: { copy: { include: { product: { include: { releases: true } } } } } });
+check("restores a Run as cached", [starRun.status, starRun.method, starRun.deviceId, starRun.createdAt.toISOString()], [
+  RunStatus.BACKLOG,
+  PlayMethod.NATIVE,
+  await platformId("nds"),
+  "2026-01-02T10:00:00.000Z",
+]);
+const starProduct = starRun.copy?.product;
+check("with a Copy of a Product made for its Release", [starProduct?.name, starProduct?.format, starProduct?.region, starProduct?.variant, starProduct?.createdByUserId, starProduct?.releases.map((r) => r.id)], [
+  "Star Drift",
+  ProductFormat.CARTRIDGE,
+  Region.NORTH_AMERICA,
+  null,
+  owner.id,
+  [star.releases.get("nds")!],
+]);
+check("the Copy keeps its flags and note", [starRun.copy?.hasDisc, starRun.copy?.hasBox, starRun.copy?.hasManual, starRun.copy?.notes], [true, true, false, "fixture note"]);
+
+console.log("\nA Switch copy played on Switch 2");
+const heroRun = await prisma.run.findFirstOrThrow({ where: { userId: owner.id, release: { edition: { gameId: hero.id } } }, include: { copy: { include: { product: true } } } });
+check("is a Run on the Switch Release, on a Switch 2, backward compatible", [heroRun.releaseId, heroRun.deviceId, heroRun.method, heroRun.copy?.product.region], [
+  hero.releases.get("switch")!,
+  await platformId("switch-2"),
+  PlayMethod.BACKWARD_COMPATIBLE,
+  Region.EUROPE,
+]);
+check("and is listed for a look", reasonFor("Hero Quest").some((row) => row.includes("backward compatible")), true);
+
+console.log("\nShared covers and unmatched entries");
+check("a shared cover makes no Run", await prisma.run.count({ where: { release: { edition: { game: { title: { startsWith: "Sky Galaxy" } } } } } }), 0);
+check("both titles go to the review file", ["Sky Galaxy,", "Sky Galaxy 2,"].map((title) => reasonFor(title).some((row) => row.includes("cover shared"))), [true, true]);
+check("a cover IGDB places outside the catalog goes to the review file", reasonFor("Ghost Title").some((row) => row.includes("isn't in the catalog")), true);
+check("a cover IGDB doesn't know goes to the review file", reasonFor("Nowhere").some((row) => row.includes("no IGDB game")), true);
+check("no Release is made for them", await prisma.release.count(), 10);
+
+console.log("\nBundles");
+const trioRun = await prisma.run.findFirstOrThrow({ where: { releaseId: trio.releases.get("switch")! }, include: { copy: true } });
+check("a bundle item is a Copy of its compilation Product, which the member's Run plays", trioRun.copy?.productId, trioSwitch.id);
+const buylist = await prisma.buylistItem.findMany({ orderBy: { addedAt: "asc" } });
+check("buylist items land on the Release (steam is pc) and the compilation Product, priority kept", buylist.map((item) => [item.releaseId, item.productId, item.priority, item.addedAt.toISOString()]), [
+  [star.releases.get("pc")!, null, BuylistPriority.HIGH, "2026-01-15T10:00:00.000Z"],
+  [null, trioSteam.id, BuylistPriority.LOW, "2026-01-16T10:00:00.000Z"],
+]);
+
+console.log("\nCompletion");
+const kartRun = await prisma.run.findFirstOrThrow({ where: { releaseId: kart.releases.get("gba")! }, include: { achievements: { include: { achievement: true } }, trophies: true } });
+check("ticks are matched by achievement title, across a renamed list", kartRun.achievements.map((tick) => tick.achievement.title).sort(), ["Lap One", "Lap Three", "Lap Two"]);
+check("a run the cache shows complete stays complete on a grown list", [kartRun.completedAt?.toISOString(), await runProgress(prisma, kartRun.id)], ["2026-02-01T12:00:00.000Z", { ticked: 3, total: 4 }]);
+check("and holds the trophy", kartRun.trophies.map((trophy) => trophy.earnedAt.toISOString()), ["2026-02-01T12:00:00.000Z"]);
+check("the report names it", applied.fromCache, ["Kart Rush"]);
+const boulderRun = await prisma.run.findFirstOrThrow({ where: { releaseId: boulder.releases.get("gba")! }, include: { achievements: true, trophies: true } });
+check("a partly ticked run keeps its ticks and no trophy", [boulderRun.achievements.length, boulderRun.completedAt, boulderRun.trophies.length], [1, null, 0]);
+
+console.log("\nPhysical extras");
+const sifuRun = await prisma.run.findFirstOrThrow({ where: { release: { edition: { gameId: sifu.id } } }, include: { copy: { include: { product: { include: { releases: true } } } } } });
+const sifuProduct = sifuRun.copy?.product;
+check("a physical-extras edition is the base Release, the Copy's Product carries it as its variant", [sifuProduct?.name, sifuProduct?.variant, sifuProduct?.releases.map((r) => r.id)], [
+  "Sifu",
+  "Vengeance Edition",
+  [sifu.releases.get("switch")!],
+]);
+check("its Switch 2 Run plays that Release", [sifuRun.releaseId, sifuRun.method], [sifu.releases.get("switch")!, PlayMethod.BACKWARD_COMPATIBLE]);
+
+console.log("\nRerun");
+const again = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir, apply: true });
+check("a second --apply creates nothing", again.counts, { users: 0, products: 0, copies: 0, runs: 0, ticks: 0, trophies: 0, buylistItems: 0 });
+check("and leaves the tables as they were", await tables(), expected);
+
+await finish();

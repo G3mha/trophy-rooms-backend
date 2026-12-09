@@ -1,0 +1,21 @@
+{
+  "game": {
+    "id": "old-kart", "title": "Kart Rush", "type": "BASE_GAME", "description": "Fixture.", "coverUrl": null, "releaseDate": "2005-01-01T00:00:00.000Z",
+    "platform": { "id": "p-gba", "name": "Game Boy Advance", "slug": "gba" },
+    "trophyCount": 1, "versionCount": 1, "dlcCount": 0, "derivedGameFamilyCount": 0,
+    "versions": [{ "id": "v-kart", "name": "Standard", "slug": "standard", "isDefault": true, "dlcCount": 0 }],
+    "defaultVersion": { "id": "v-kart", "name": "Standard", "slug": "standard", "isDefault": true, "dlcCount": 0 },
+    "dlcs": [], "bundles": [], "screenshots": [], "baseGameFamilies": [], "derivedGameFamilies": [],
+    "achievementSets": [
+      {
+        "id": "s-kart", "title": "Completionist list", "type": "COMPLETIONIST", "visibility": "PUBLIC", "countsTowardTrophy": true,
+        "achievements": [
+          { "id": "a1", "achievementSetId": "s-kart", "title": "Lap One", "description": "Fixture.", "tier": "BRONZE", "iconUrl": null, "isCompleted": true },
+          { "id": "a2", "achievementSetId": "s-kart", "title": "Lap Two", "description": "Fixture.", "tier": "SILVER", "iconUrl": null, "isCompleted": true },
+          { "id": "a3", "achievementSetId": "s-kart", "title": "Lap Three", "description": "Fixture.", "tier": "GOLD", "iconUrl": null, "isCompleted": true },
+          { "id": "a4", "achievementSetId": "s-kart", "title": "Kart Master", "description": "Fixture.", "tier": "PLATINUM", "iconUrl": null, "isCompleted": false }
+        ]
+      }
+    ]
+  }
+}

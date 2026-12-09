@@ -17,6 +17,7 @@
     "db:apply-curated-catalog": "tsx scripts/apply-curated-catalog.ts",
     "db:import-achievement-lists": "tsx scripts/import-achievement-lists.ts",
     "db:import-retroachievements-lists": "tsx scripts/import-retroachievements-lists.ts",
+    "db:restore-from-app-cache": "tsx scripts/restore-from-app-cache.ts",
     "postinstall": "node -e \"if (!process.env.PRISMA_SKIP_POSTINSTALL_GENERATE) { require('child_process').execSync('npx prisma generate', { stdio: 'inherit' }); }\"",
     "lint": "eslint ."
   },
