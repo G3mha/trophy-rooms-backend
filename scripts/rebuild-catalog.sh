@@ -13,6 +13,8 @@
 #
 # Each step's output goes to .rebuild/<UTC time>/NN-step.log, with the
 # platform-games plan, the Switch 2 review CSV and the extras CSV next to it.
+# Game relations runs twice: again after the curated data, so the Games it
+# creates get their editions, remakes and DLC in the same run.
 # It stops at the first step that exits non-zero and names it. A URL whose
 # host isn't 127.0.0.1 or localhost is refused unless DB_BACKUP names the
 # backup ~/.claude/bin/db-backup made of it.
@@ -82,19 +84,21 @@ step() {
 step 01-seed-platforms env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/seed-platforms.ts $APPLY
 step 02-launch-dates env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-platform-release-dates.ts $APPLY
 step 03-platform-games env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-platform-games.ts ${PLATFORM_ARGS[@]+"${PLATFORM_ARGS[@]}"} --plan-out "$RUN/platform-games-plan.csv" $APPLY
-step 04-game-relations env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-game-relations.ts --extras-out "$RUN/physical-extras.csv" $APPLY
+step 04-game-relations env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-game-relations.ts --extras-out "$RUN/extras.csv" $APPLY
 step 05-curated-catalog env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/apply-curated-catalog.ts --switch2-plan "$RUN/platform-games-plan.csv" --switch2-review-out "$RUN/switch-2-editions-to-review.csv" $APPLY
-step 06-achievement-lists env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-achievement-lists.ts $APPLY
-step 07-retroachievements-lists env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-retroachievements-lists.ts $APPLY
+# The second run lists every extra, the curated Games' too, so it rewrites the CSV
+step 06-game-relations-again env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-game-relations.ts --extras-out "$RUN/extras.csv" $APPLY
+step 07-achievement-lists env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-achievement-lists.ts $APPLY
+step 08-retroachievements-lists env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-retroachievements-lists.ts $APPLY
 
 if $SKIP_RESTORE; then
-  echo "Skipped 08-restore (--skip-restore)" | tee -a "$SUMMARY"
+  echo "Skipped 09-restore (--skip-restore)" | tee -a "$SUMMARY"
 elif [ -n "$FAILED" ]; then
-  echo "Skipped 08-restore: it needs the whole catalog, and$FAILED reported unmatched entries" | tee -a "$SUMMARY"
+  echo "Skipped 09-restore: it needs the whole catalog, and$FAILED reported unmatched entries" | tee -a "$SUMMARY"
 elif [ ! -s "$OWNER_FILE" ]; then
-  echo "Skipped 08-restore: no owner id in $OWNER_FILE (one line, the owner's Supabase user id)" | tee -a "$SUMMARY"
+  echo "Skipped 09-restore: no owner id in $OWNER_FILE (one line, the owner's Supabase user id)" | tee -a "$SUMMARY"
 else
-  step 08-restore env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/restore-from-app-cache.ts --owner "$(tr -d '[:space:]' <"$OWNER_FILE")" $APPLY
+  step 09-restore env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/restore-from-app-cache.ts --owner "$(tr -d '[:space:]' <"$OWNER_FILE")" $APPLY
 fi
 
 if [ -n "$FAILED" ]; then
