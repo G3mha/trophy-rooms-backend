@@ -125,9 +125,21 @@ export interface CuratedMerge {
   note: string;
 }
 
+/**
+ * A link between two Games that import-game-relations.ts may not make from IGDB:
+ * the entry's Game (the remake, fan game or mod) is `kind` of `of`. Made once;
+ * either Game missing, or both found as one Game, is unmatched.
+ */
+export interface CuratedRelation extends GameRef {
+  kind: "REMAKE_OF" | "BASED_ON";
+  of: GameRef;
+  note: string;
+}
+
 export interface CuratedCatalog {
   merges: CuratedMerge[];
   games: CuratedGame[];
+  relations: CuratedRelation[];
   dlcs: CuratedDlc[];
   editions: CuratedEdition[];
   releaseFixes: ReleaseFix[];
@@ -509,6 +521,8 @@ export const games: CuratedGame[] = [
   { game: "the-chessmaster", firstReleaseDate: "1989-11-01", note: "earliest edition (nes)" },
   { game: "resident-evil", firstReleaseDate: "1996-03-30", note: "no IGDB first Western release; earliest edition is PlayStation" },
 ];
+
+export const relations: CuratedRelation[] = [];
 
 export const dlcs: CuratedDlc[] = [
   // import-switch2-special-editions.ts: the Elden Ring Tarnished Edition's description says it includes this expansion

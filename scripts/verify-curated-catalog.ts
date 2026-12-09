@@ -134,6 +134,12 @@ async function seedCatalog() {
   const dreamIsle = await game("dream-isle", "Dream Isle", 9720, "1993-06-06");
   const dreamRemake = await game("dream-isle-1", "Dream Isle", 9721, "2019-09-20");
   await prisma.gameRelation.create({ data: { fromGameId: dreamRemake.id, toGameId: dreamIsle.id, kind: GameRelationKind.REMAKE_OF } });
+  // A remake pair import-game-relations.ts didn't link
+  await game("lost-tale", "Lost Tale", 9740, "1994-01-01");
+  await game("lost-tale-1", "Lost Tale", 9741, "2022-01-01");
+  // The import kept an IGDB entry as its own Game under another title
+  const legends = await game("quest-legends", "Quest Legends", 9020);
+  await release(legends.editions[0]!.id, "pc", 9020);
   // The import already made the Switch 2 Release of a reviewed row the plan doesn't name
   const kart = await game("kart", "Kart", 9730);
   await release(kart.editions[0]!.id, "switch-2", 9730);
@@ -158,6 +164,13 @@ const fixtureCatalog: Catalog = {
     { game: "missing", title: "Missing", target: 9990, sources: [9991], note: "no target" },
     { game: "dream-isle", title: "Dream Isle", target: 9720, sources: [9721], note: "the 2019 remake" },
   ],
+  relations: [
+    { game: "lost-tale-1", igdbId: 9741, kind: "REMAKE_OF", of: { game: "lost-tale", igdbId: 9740 }, note: "the 2022 remake" },
+    { game: "dream-isle-1", igdbId: 9721, kind: "REMAKE_OF", of: { game: "dream-isle" }, note: "linked by the import already" },
+    { game: "no-remake", kind: "REMAKE_OF", of: { game: "lost-tale" }, note: "no such game" },
+    // The accident merge folded accident-1 into accident
+    { game: "accident-1", igdbId: 9961, kind: "REMAKE_OF", of: { game: "accident", igdbId: 9960 }, note: "folded" },
+  ],
   dlcs: [{ game: "hero-quest", name: "Hero Quest: Lost Lands", type: DLCType.EXPANSION }],
   editions: [
     { game: "hero-quest", name: "Game of the Year Edition", aliases: ["GOTY"], includedDlcs: ["Dragon Pack", "Lost Lands", "Sky Pack"], releases: [{ platform: "pc" }] },
@@ -172,6 +185,7 @@ const fixtureCatalog: Catalog = {
     { game: "no-such-game", name: "Deluxe", releases: [{ platform: "switch" }] },
     { game: "duo", name: "Ultimate Edition", releases: [{ platform: "switch-2", moveFrom: "Standard" }] },
     { game: "hero-quest", name: "Deluxe", releases: [{ platform: "switch" }] },
+    { game: "hero-quest", name: "Legends Edition", releases: [{ platform: "pc", igdbId: 9020 }] },
     {
       game: "regio",
       name: "Standard",
@@ -222,6 +236,7 @@ async function snapshot() {
   });
   const games = await prisma.game.findMany({ orderBy: { slug: "asc" } });
   const dlcs = await prisma.dLC.findMany({ include: { game: true } });
+  const relations = await prisma.gameRelation.findMany({ include: { fromGame: true, toGame: true } });
   return [
     ...games.map((row) => [row.slug, row.title, row.searchTitle, row.igdbId, row.description, row.coverUrl, row.firstReleaseDate && day(row.firstReleaseDate)].join(" | ")),
     ...releases.map((row) =>
@@ -236,6 +251,7 @@ async function snapshot() {
       ].join(" | ")
     ),
     ...dlcs.map((dlc) => [dlc.game.slug, dlc.name, dlc.slug, dlc.type].join(" | ")),
+    ...relations.map((relation) => [relation.fromGame.slug, relation.kind, relation.toGame.slug].join(" | ")),
   ].sort();
 }
 
@@ -316,6 +332,11 @@ check("every entry and plan row gets a status", statuses(first), {
   "move astro ps5 -> ps4": "created",
   "move nothing-here ps5 -> ps4": "unmatched",
   "edition regio / Standard": "updated",
+  "relation lost-tale-1 REMAKE_OF lost-tale": "created",
+  "relation dream-isle-1 REMAKE_OF dream-isle": "unchanged",
+  "relation no-remake REMAKE_OF lost-tale": "unmatched",
+  "relation accident-1 REMAKE_OF accident": "unmatched",
+  "edition hero-quest / Legends Edition": "unmatched",
 });
 check("unmatched entries fail the run", first.failed, true);
 
@@ -388,7 +409,7 @@ check(
 const reviewOut = join(dirname(planPath), "elsewhere.csv");
 const planOnly = await applyCuratedCatalog(
   prisma,
-  { games: [], dlcs: [], editions: [], releaseFixes: [], merges: [], switch2Editions: fixtureCatalog.switch2Editions.filter((row) => row.game !== "moon-fall") },
+  { games: [], relations: [], dlcs: [], editions: [], releaseFixes: [], merges: [], switch2Editions: fixtureCatalog.switch2Editions.filter((row) => row.game !== "moon-fall") },
   { apply: true, switch2Plan: planPath, switch2ReviewOut: reviewOut }
 );
 check(
@@ -413,7 +434,7 @@ check(
   first.entries.find((entry) => entry.label === "switch-2 moon-fall")?.detail,
   "not in the Switch 2 plan"
 );
-const noPlan = await applyCuratedCatalog(prisma, { games: [], dlcs: [], editions: [], releaseFixes: [], merges: [], switch2Editions: fixtureCatalog.switch2Editions }, {});
+const noPlan = await applyCuratedCatalog(prisma, { games: [], relations: [], dlcs: [], editions: [], releaseFixes: [], merges: [], switch2Editions: fixtureCatalog.switch2Editions }, {});
 check(
   "without --switch2-plan every added row is unmatched and skip rows aren't reported",
   [noPlan.failed, noPlan.entries.map((entry) => `${entry.label} ${entry.status}${entry.detail ? ` ${entry.detail}` : ""}`)],
@@ -437,7 +458,7 @@ check(
 );
 const remakeOnly = await applyCuratedCatalog(
   prisma,
-  { games: [], dlcs: [], editions: [], releaseFixes: [], switch2Editions: [], merges: fixtureCatalog.merges.filter((merge) => merge.game === "dream-isle") },
+  { games: [], relations: [], dlcs: [], editions: [], releaseFixes: [], switch2Editions: [], merges: fixtureCatalog.merges.filter((merge) => merge.game === "dream-isle") },
   { apply: true }
 );
 check(
@@ -470,6 +491,23 @@ check("a regional date replaces only its own region's row", await releasesOf("re
   "Standard (default) | switch |  | NORTH_AMERICA 2020-01-15, EUROPE 2020-02-03, JAPAN 2020-01-01",
 ]);
 
+console.log("task 6b");
+check(
+  "a relation links two Games once; one already there is unchanged",
+  (await prisma.gameRelation.findMany({ include: { fromGame: true, toGame: true } })).map((row) => `${row.fromGame.slug} ${row.kind} ${row.toGame.slug}`).sort(),
+  ["dream-isle-1 REMAKE_OF dream-isle", "lost-tale-1 REMAKE_OF lost-tale"]
+);
+check(
+  "a relation naming a missing Game, or two Games a merge folded into one, is reported",
+  ["relation no-remake REMAKE_OF lost-tale", "relation accident-1 REMAKE_OF accident"].map((label) => first.entries.find((entry) => entry.label === label)?.detail),
+  ["no such game: no-remake", "accident-1 and accident are one Game"]
+);
+check(
+  "an Edition Release whose IGDB entry another Game holds is reported, not duplicated",
+  [first.entries.find((entry) => entry.label === "edition hero-quest / Legends Edition")?.detail, await prisma.edition.count({ where: { slug: "legends-edition" } })],
+  ["IGDB #9020 on pc is a Release of quest-legends; fold it into hero-quest first", 0]
+);
+
 console.log("rerun");
 const complete = await snapshot();
 const rerun = await applyCuratedCatalog(prisma, fixtureCatalog, { apply: true, switch2Plan: planPath });
@@ -492,7 +530,7 @@ const callsBefore = igdbCalls.length;
 const realRun = await applyCuratedCatalog(prisma, real, {});
 // No plan: every reviewed "added" row is reported unmatched
 const entryCount =
-  real.merges.length + real.games.length + real.dlcs.length + real.editions.length + real.releaseFixes.length + real.switch2Editions.filter((row) => row.decision === "added").length;
+  real.merges.length + real.games.length + real.relations.length + real.dlcs.length + real.editions.length + real.releaseFixes.length + real.switch2Editions.filter((row) => row.decision === "added").length;
 check(
   "the real data runs to the end, every entry reported, nothing written",
   [realRun.entries.length, await prisma.game.count() === 0, igdbCalls.length > callsBefore],

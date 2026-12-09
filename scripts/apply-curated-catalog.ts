@@ -6,6 +6,7 @@
  * matched; in short:
  *
  * - Games by slug, else IGDB id (the Game's own, else a Release's), else title.
+ * - Relations (REMAKE_OF, BASED_ON) between two Games, made once.
  * - Editions by slug, else alias, else a Release with the entry's IGDB id on
  *   its platform; one found under another name is renamed, never duplicated,
  *   and "Standard" is always the default Edition.
@@ -121,6 +122,7 @@ export function validateCatalog(catalog: CuratedCatalog, platforms: ReadonlySet<
     cover(label, entry.cover);
     if (entry.igdbSlug && !IGDB_SLUG.test(entry.igdbSlug)) problems.push(`${label}: bad IGDB slug`);
   }
+  for (const relation of catalog.relations) once(`relation ${relation.game} ${relation.kind} ${relation.of.game}`);
   for (const entry of catalog.editions) {
     const label = `edition ${entry.game} / ${entry.name}`;
     once(label);
@@ -320,8 +322,15 @@ async function applyEdition(ctx: Context, game: Game, spec: EditionSpec, out: Ou
   // Releases this Edition lacks that another Game holds as this Edition would be made twice
   for (const curated of standard ? [] : releases) {
     const id = platformId(curated.platform);
-    const rival = edition?.releases.some((row) => row.platformId === id) ? undefined : await rivalGame(tx, game, slug, id);
+    if (edition?.releases.some((row) => row.platformId === id)) continue;
+    const rival = await rivalGame(tx, game, slug, id);
     if (rival) out.problem(`the import made ${rival} its own Game with a ${platformSlug(curated.platform)} Release; fold it into ${game.slug} first`);
+    // The IGDB entry this Release is, kept by the import as another Game under any title
+    const holder =
+      curated.igdbId === undefined
+        ? null
+        : await tx.game.findFirst({ where: { id: { not: game.id }, editions: { some: { releases: { some: { igdbId: curated.igdbId, platformId: id } } } } } });
+    if (holder) out.problem(`IGDB #${curated.igdbId} on ${platformSlug(curated.platform)} is a Release of ${holder.slug}; fold it into ${game.slug} first`);
   }
   if (out.failed) return;
   if (!edition) {
@@ -557,6 +566,19 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
 
     log("\nGames");
     for (const entry of catalog.games) await record(`game ${entry.game}`, (out) => applyGame(ctx, entry, out));
+
+    log("\nRelations");
+    for (const relation of catalog.relations) {
+      await record(`relation ${relation.game} ${relation.kind} ${relation.of.game}`, async (out) => {
+        const [from, to] = await Promise.all([findGame(tx, relation), findGame(tx, relation.of)]);
+        if (!from || !to) return out.problem(`no such game: ${[!from && relation.game, !to && relation.of.game].filter(Boolean).join(", ")}`);
+        if (from.id === to.id) return out.problem(`${relation.game} and ${relation.of.game} are one Game`);
+        const link = { fromGameId: from.id, toGameId: to.id, kind: GameRelationKind[relation.kind] };
+        if (await tx.gameRelation.findUnique({ where: { fromGameId_toGameId_kind: link } })) return;
+        await tx.gameRelation.create({ data: link });
+        out.create(`${from.slug} ${relation.kind} ${to.slug}`);
+      });
+    }
 
     log("\nDLC");
     for (const entry of catalog.dlcs) {
