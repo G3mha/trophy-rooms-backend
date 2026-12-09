@@ -806,6 +806,31 @@ check("a remaster's games entry dates the remaster's Release on the platform, an
   "Standard (default) | ps4 |  | WORLDWIDE 2014-01-01",
 ]);
 
+console.log("pre-review fixes");
+// R35: the import folded the SNES game (#9902) into the NES one (#9901) as a port; a merge of both into the Genesis game
+// folds the same whichever source it lists first
+const mergeOrders: unknown[] = [];
+for (const sources of [
+  [9902, 9901],
+  [9901, 9902],
+]) {
+  await resetDatabase();
+  await seedPlatforms(prisma, true);
+  const genesis = await game("returns", "Returns", 9900, "1992-02-19");
+  await release(genesis.editions[0]!.id, "genesis", 9900);
+  const nes = await game("returns-nes", "Returns", 9901, "1993-01-01");
+  await release(nes.editions[0]!.id, "nes", 9901);
+  await release(nes.editions[0]!.id, "snes", 9902);
+  const merged = await applyCuratedCatalog(prisma, { ...empty, merges: [{ game: "returns", title: "Returns", target: 9900, sources, note: "" }] }, { apply: true });
+  mergeOrders.push([merged.entries, await releasesOf("returns"), await prisma.game.count()]);
+}
+const mergedOnce = [
+  [{ label: "merge returns", status: "updated", detail: "folded returns-nes (Standard)" }],
+  ["Standard (default) | genesis |  | ", "Standard (default) | nes |  | ", "Standard (default) | snes |  | "],
+  1,
+];
+check("a merge folds a source held by another source with it, whichever the merge lists first", mergeOrders, [mergedOnce, mergedOnce]);
+
 console.log("real data against an empty catalog");
 await resetDatabase();
 await seedPlatforms(prisma, true);

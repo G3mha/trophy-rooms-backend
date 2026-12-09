@@ -540,7 +540,7 @@ async function releasesOn(tx: Tx, gameId: string, platformId: string) {
 /**
  * Folds the Games of these IGDB ids into `original` the way import-game-relations.ts folds a port, under the Edition
  * `edition` names for each (Standard for ""). A source folded already or never made a Game is skipped and a remake is
- * kept apart; a Release of a third Game, or a fold Task 5's checks block, is a problem. True when anything was folded
+ * kept apart; a Release of a Game outside `ids`, or a fold Task 5's checks block, is a problem. True when anything was folded
  * or kept apart.
  */
 async function foldGames(tx: Tx, original: Game, ids: number[], edition: (source: Game) => string, out: Outcome) {
@@ -548,9 +548,10 @@ async function foldGames(tx: Tx, original: Game, ids: number[], edition: (source
   for (const id of ids) {
     const source = await tx.game.findUnique({ where: { igdbId: id } });
     if (!source || source.id === original.id) {
-      // Folded already or never made a Game: absent. A Release of a third Game isn't
+      // Folded already or never made a Game: absent. A Release of a third Game isn't, unless that Game is another of
+      // these sources, which takes the Release with it whatever the order (R35)
       const owner = source ? null : await gameByIgdbId(tx, id);
-      if (owner && owner.id !== original.id) out.problem(`IGDB #${id} is a Release of ${owner.slug}`);
+      if (owner && owner.id !== original.id && !(owner.igdbId !== null && ids.includes(owner.igdbId))) out.problem(`IGDB #${id} is a Release of ${owner.slug}`);
       continue;
     }
     // import-game-relations.ts linked it from IGDB's remakes: a remake is its own Game
