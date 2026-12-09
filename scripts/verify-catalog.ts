@@ -165,13 +165,37 @@ check(
   [{ platform: { slug: "n64" }, method: "OFFICIAL_EMULATION", note: "Nintendo Switch Online" }]
 );
 check("hasReleases false for a device", p.platforms.find((x) => x.slug === deck.slug)?.hasReleases, false);
+await prisma.platform.update({
+  where: { id: switchP.id },
+  data: {
+    consolePictureUrl: "https://x/switch.png",
+    promotionalPictures: ["https://x/promo-1.jpg", "https://x/promo-2.jpg"],
+    launchDates: {
+      create: [
+        { region: "JP", releaseDate: new Date("2017-03-03T00:00:00Z") },
+        { region: "NA", releaseDate: new Date("2017-03-03T00:00:00Z") },
+        { region: "WW", releaseDate: new Date("2017-03-02T00:00:00Z") },
+      ],
+    },
+  },
+});
 check(
-  "platform(slug)",
-  (await run<{ platform: { name: string; compatibleWith: { platform: { slug: string } }[] } }>(
+  "platform(slug) with its pictures, launch dates (earliest first) and compatibility",
+  (await run<{ platform: Record<string, unknown> }>(
     null,
-    `{ platform(slug: "switch") { name compatibleWith { platform { slug } } } }`
+    `{ platform(slug: "switch") { name consolePictureUrl promotionalPictures launchDates { region date } compatibleWith { platform { slug } } } }`
   )).platform,
-  { name: "Nintendo Switch", compatibleWith: [{ platform: { slug: "n64" } }] }
+  {
+    name: "Nintendo Switch",
+    consolePictureUrl: "https://x/switch.png",
+    promotionalPictures: ["https://x/promo-1.jpg", "https://x/promo-2.jpg"],
+    launchDates: [
+      { region: "WW", date: "2017-03-02T00:00:00.000Z" },
+      { region: "JP", date: "2017-03-03T00:00:00.000Z" },
+      { region: "NA", date: "2017-03-03T00:00:00.000Z" },
+    ],
+    compatibleWith: [{ platform: { slug: "n64" } }],
+  }
 );
 check("unknown platform is null", (await run<{ platform: null }>(null, `{ platform(slug: "nope") { id } }`)).platform, null);
 

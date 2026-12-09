@@ -13,6 +13,14 @@ builder.prismaObject("PlatformCompatibility", {
   }),
 });
 
+// When a platform launched in a region ("NA", "EU", "JP", "AU", "WW", "OTHER")
+builder.prismaObject("PlatformRelease", {
+  fields: (t) => ({
+    region: t.exposeString("region"),
+    date: t.expose("releaseDate", { type: "DateTime" }),
+  }),
+});
+
 builder.prismaObject("Platform", {
   fields: (t) => ({
     id: t.exposeID("id"),
@@ -23,6 +31,8 @@ builder.prismaObject("Platform", {
     hasReleases: t.exposeBoolean("hasReleases"),
     description: t.exposeString("description", { nullable: true }),
     consolePictureUrl: t.exposeString("consolePictureUrl", { nullable: true }),
+    promotionalPictures: t.exposeStringList("promotionalPictures"),
+    launchDates: t.relation("launchDates", { query: { orderBy: [{ releaseDate: "asc" }, { region: "asc" }] } }),
     compatibleWith: t.relation("plays", {
       query: { orderBy: [{ plays: { name: "asc" } }, { method: "asc" }] },
     }),
