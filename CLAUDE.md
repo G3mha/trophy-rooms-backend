@@ -4,7 +4,8 @@ GraphQL API for Trophy Rooms (Node.js, Prisma, Pothos).
 
 ## Databases
 
-On this branch `.env` points at the local database on 127.0.0.1:5499. Start it with `scripts/local-db.sh start`.
+On this branch `.env` points at the local database `trophy_dev` on 127.0.0.1:5499. Start the server with `scripts/local-db.sh start` (`init` creates `trophy_dev` and `trophy_test`).
+The `scripts/verify-*.ts` checks empty every table, so they run against `trophy_test` and refuse any database whose name doesn't end in `_test`. Reset it with `scripts/local-db.sh reset trophy_test`, apply the baseline with `npx prisma migrate deploy`, and pass `DATABASE_URL` and `DIRECT_URL` set to `postgresql://postgres@127.0.0.1:5499/trophy_test` in each command (see `scripts/lib/verify.ts`).
 Production is never touched from this branch until launch. Any command against production needs `~/.claude/bin/db-backup` first and `DB_BACKUP=<path>` in the command (the db-guard hook enforces this).
 
 ## Required Workflow

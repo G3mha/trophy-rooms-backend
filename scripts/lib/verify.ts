@@ -1,10 +1,15 @@
 /**
  * Helpers shared by the scripts/verify-*.ts checks. They write fixtures and
  * empty tables, so importing this refuses any DATABASE_URL that isn't on this
- * machine. Pass the local URL in the command:
+ * machine or whose database name doesn't end in _test. They run against
+ * trophy_test, so the catalog imported into trophy_dev survives them:
  *
- *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_dev \
- *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_dev \
+ *   scripts/local-db.sh reset trophy_test
+ *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   npx prisma migrate deploy
+ *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
  *   npx tsx scripts/verify-<name>.ts
  */
 
@@ -15,14 +20,17 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 function requireLocalDatabase(): void {
   let host = "";
+  let name = "";
   try {
-    host = new URL(process.env.DATABASE_URL ?? "").hostname;
+    const url = new URL(process.env.DATABASE_URL ?? "");
+    host = url.hostname;
+    name = url.pathname.slice(1);
   } catch {
     // not a URL, refused below
   }
-  if (!LOCAL_HOSTS.has(host)) {
+  if (!LOCAL_HOSTS.has(host) || !name.endsWith("_test")) {
     throw new Error(
-      "Set DATABASE_URL to a disposable database on localhost. Verify scripts write fixtures and empty tables."
+      "Set DATABASE_URL to a disposable database on localhost whose name ends in _test (trophy_test). Verify scripts write fixtures and empty tables."
     );
   }
 }

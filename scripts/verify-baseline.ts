@@ -3,9 +3,9 @@
  * grants on every table, the search setup, and the unique rules the trophy
  * and catalog code relies on.
  *
- *   scripts/local-db.sh reset
- *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_dev \
- *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_dev \
+ *   scripts/local-db.sh reset trophy_test
+ *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
  *   npx prisma migrate deploy
  *   DATABASE_URL=… DIRECT_URL=… npx tsx scripts/verify-baseline.ts
  *

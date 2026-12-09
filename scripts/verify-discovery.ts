@@ -3,8 +3,8 @@
  * profile showcases: that they find and rank what they should, and leak
  * nothing private (another user's private custom list, run notes, copies).
  *
- *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_dev \
- *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_dev \
+ *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
  *   npx tsx scripts/verify-discovery.ts
  *
  * It empties every table first. Exits non-zero if any check fails.

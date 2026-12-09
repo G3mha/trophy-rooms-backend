@@ -8,9 +8,11 @@
  * lookup and delete calls. A racing request is fired from inside the delete
  * call, after the first pass removed the row but before the identity is gone.
  *
- * Needs a disposable database on localhost (see verify-trophy-progress.ts
- * for a recipe):
+ * Needs the disposable trophy_test database (see scripts/lib/verify.ts for
+ * the recipe):
  *
+ *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
  *   npx tsx scripts/verify-account-deletion.ts
  *
  * Exits non-zero if any check fails. Fixtures are deleted afterwards, so it
@@ -23,9 +25,9 @@ import { AchievementSetType, AchievementSetVisibility, PlayMethod, ProductFormat
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl || !LOCAL_HOSTS.has(new URL(databaseUrl).hostname)) {
+if (!databaseUrl || !LOCAL_HOSTS.has(new URL(databaseUrl).hostname) || !new URL(databaseUrl).pathname.endsWith("_test")) {
   console.error(
-    "Set DATABASE_URL to a disposable database on localhost. This script creates and deletes users."
+    "Set DATABASE_URL to a disposable database on localhost whose name ends in _test (trophy_test). This script creates and deletes users."
   );
   process.exit(1);
 }

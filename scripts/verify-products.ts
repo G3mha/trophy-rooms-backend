@@ -5,8 +5,8 @@
  * and stray files deleted), mergeProducts, deleteProduct. Storage calls are
  * swapped for recorders, so nothing talks to Supabase.
  *
- *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_dev \
- *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_dev \
+ *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
  *   npx tsx scripts/verify-products.ts
  *
  * It empties every table first. Exits non-zero if any check fails.
