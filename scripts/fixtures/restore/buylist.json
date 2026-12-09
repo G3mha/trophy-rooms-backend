@@ -1,6 +1,7 @@
 {
   "myBuylist": [
     { "id": "buy-star", "itemType": "GAME", "gameId": "old-star-pc", "bundleId": null, "displayTitle": "Star Drift", "displayCoverUrl": "https://images.igdb.com/igdb/image/upload/t_cover_big/costar.jpg", "displayPlatform": { "id": "p-steam", "name": "Steam", "slug": "steam" }, "priority": "HIGH", "addedAt": "2026-01-15T10:00:00.000Z", "updatedAt": "2026-01-15T10:00:00.000Z" },
-    { "id": "buy-trio", "itemType": "BUNDLE", "gameId": null, "bundleId": "b-trio", "displayTitle": "Trio Pack", "displayCoverUrl": "https://images.igdb.com/igdb/image/upload/t_cover_big/cotrio.jpg", "displayPlatform": { "id": "p-steam", "name": "Steam", "slug": "steam" }, "priority": "LOW", "addedAt": "2026-01-16T10:00:00.000Z", "updatedAt": "2026-01-16T10:00:00.000Z" }
+    { "id": "buy-trio", "itemType": "BUNDLE", "gameId": null, "bundleId": "b-trio", "displayTitle": "Trio Pack", "displayCoverUrl": "https://images.igdb.com/igdb/image/upload/t_cover_big/cotrio.jpg", "displayPlatform": { "id": "p-steam", "name": "Steam", "slug": "steam" }, "priority": "LOW", "addedAt": "2026-01-16T10:00:00.000Z", "updatedAt": "2026-01-16T10:00:00.000Z" },
+    { "id": "buy-retro", "itemType": "GAME", "gameId": "old-retro-pc", "bundleId": null, "displayTitle": "Retro Double", "displayCoverUrl": "https://images.igdb.com/igdb/image/upload/t_cover_big/coretro.jpg", "displayPlatform": { "id": "p-sw", "name": "Nintendo Switch", "slug": "switch" }, "priority": "MEDIUM", "addedAt": "2026-01-17T10:00:00.000Z", "updatedAt": "2026-01-17T10:00:00.000Z" }
   ]
 }

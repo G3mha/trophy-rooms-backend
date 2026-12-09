@@ -44,6 +44,9 @@ const COVERS: Record<string, number> = {
   cotale2: 9021,
   cothing: 9041,
   cocosmo: 9050,
+  // Compilations' own IGDB games, not Games in the catalog
+  coretro: 9061,
+  cotripack: 9071,
 };
 const asked: string[] = [];
 // Set to make every IGDB call fail this way
@@ -93,6 +96,7 @@ const hero = await game("Hero Quest", 9002, ["switch"]);
 const skyGalaxy = await game("Sky Galaxy", 9010, ["switch"]);
 const skyGalaxy2 = await game("Sky Galaxy 2", 9011, ["switch"]);
 const trio = await game("Trio One", 9003, ["switch", "pc"]);
+const trioTwo = await game("Trio Two", 9070, ["switch"]);
 const kart = await game("Kart Rush", 9004, ["gba"]);
 const boulder = await game("Boulder Dash", 9005, ["gba"]);
 const sifu = await game("Sifu", 9006, ["switch"]);
@@ -126,7 +130,18 @@ const cosmo = await game("Cosmo Brawl", 9050, ["switch"]);
 const cosmoDeluxe = await prisma.edition.create({ data: { gameId: cosmo.id, name: "Deluxe Edition", slug: "deluxe-edition" } });
 const cosmoSwitch2 = await prisma.release.create({ data: { editionId: cosmoDeluxe.id, platformId: await platformId("switch-2"), igdbId: 9051 } });
 const trioSwitch = await prisma.product.create({
-  data: { name: "Trio Pack", platformId: await platformId("switch"), format: ProductFormat.CARTRIDGE, region: Region.WORLDWIDE, releases: { connect: { id: trio.releases.get("switch")! } } },
+  data: {
+    name: "Trio Pack",
+    platformId: await platformId("switch"),
+    format: ProductFormat.CARTRIDGE,
+    region: Region.WORLDWIDE,
+    releases: { connect: [{ id: trio.releases.get("switch")! }, { id: trioTwo.releases.get("switch")! }] },
+  },
+});
+// Retro Double is a compilation holding Retro Arcade, the game its two games are add-ons of
+const retroArcade = await game("Retro Arcade", 9060, ["switch"]);
+const retroDouble = await prisma.product.create({
+  data: { name: "Retro Double", platformId: await platformId("switch"), format: ProductFormat.CARTRIDGE, region: Region.WORLDWIDE, releases: { connect: { id: retroArcade.releases.get("switch")! } } },
 });
 const trioSteam = await prisma.product.create({
   data: { name: "Trio Pack", platformId: await platformId("pc"), format: ProductFormat.DIGITAL, storefront: "Steam", region: Region.WORLDWIDE, releases: { connect: { id: trio.releases.get("pc")! } } },
@@ -182,7 +197,7 @@ const tables = async () => ({
 });
 const reviewRows = () => readFileSync(join(recoveryDir, "review.csv"), "utf8").trim().split("\n").slice(1);
 const reasonFor = (title: string) => reviewRows().filter((row) => row.includes(title));
-const expected = { users: 1, products: 10, copies: 12, runs: 12, ticks: 4, trophies: 1, buylistItems: 2 };
+const expected = { users: 1, products: 10, copies: 13, runs: 14, ticks: 4, trophies: 1, buylistItems: 3 };
 
 console.log("\nArguments");
 // The owner id comes from a file, so it's never in argv, ps or a traced shell's output
@@ -208,7 +223,7 @@ check("a dry run reports what --apply creates", dry.counts, expected);
 check(
   "IGDB is asked once per cover, never for a shared one",
   [...asked].sort(),
-  ["coboulder", "cohero", "cokart", "conone", "cosifu", "costar", "costorm", "cotrio", "cotwin", "cowild", "coghost", "cotale", "cotale2", "cothing", "cocosmo"].sort()
+  ["coboulder", "cohero", "cokart", "conone", "cosifu", "costar", "costorm", "cotrio", "cotwin", "cowild", "coghost", "cotale", "cotale2", "cothing", "cocosmo", "coretro", "cotripack"].sort()
 );
 check("the lookups are kept in cover-ids.json", JSON.parse(readFileSync(join(recoveryDir, "cover-ids.json"), "utf8")).conone, null);
 
@@ -272,7 +287,7 @@ check("both are listed as Switch copies played on Switch 2", ["run,Sky Galaxy,",
 check("a shared cover whose title no one Game has goes to the review file", reasonFor("run,Sky Galaxy 3,").map((row) => row.split(",").slice(4).join(",")), ["cover shared by Sky Galaxy and Sky Galaxy 2 and Sky Galaxy 3"]);
 check("a cover IGDB places outside the catalog goes to the review file", reasonFor("Ghost Title").some((row) => row.includes("isn't in the catalog")), true);
 check("a cover IGDB doesn't know goes to the review file", reasonFor("Nowhere").some((row) => row.includes("no IGDB game")), true);
-check("no Release is made for them", await prisma.release.count(), 24);
+check("no Release is made for them", await prisma.release.count(), 26);
 
 console.log("\nGuessed Releases");
 const runReasons = (title: string) => reviewRows().filter((row) => row.startsWith(`run,${title},`)).map((row) => row.split(",").slice(4).join(",").replace(/^"|"$/g, "").replace(/""/g, '"'));
@@ -332,7 +347,21 @@ const buylist = await prisma.buylistItem.findMany({ orderBy: { addedAt: "asc" } 
 check("buylist items land on the Release (steam is pc) and the compilation Product, priority kept", buylist.map((item) => [item.releaseId, item.productId, item.priority, item.addedAt.toISOString()]), [
   [star.releases.get("pc")!, null, BuylistPriority.HIGH, "2026-01-15T10:00:00.000Z"],
   [null, trioSteam.id, BuylistPriority.LOW, "2026-01-16T10:00:00.000Z"],
+  [null, retroDouble.id, BuylistPriority.MEDIUM, "2026-01-17T10:00:00.000Z"],
 ]);
+const retroCopy = await copyOf("2026-01-27T09:00:00.000Z");
+const retroRun = await prisma.run.findFirst({ where: { createdAt: new Date("2026-01-27T10:00:00.000Z") } });
+check(
+  "a game whose cover is a compilation's own IGDB game is that compilation's Product, by its cached title; its run plays the Product's Game",
+  [retroCopy?.productId, retroRun?.releaseId, retroRun?.method, retroRun?.copyId === retroCopy?.id, reasons("run,Retro Double,"), reasons("copy,Retro Double,"), reasons("buylist,Retro Double,")],
+  [retroDouble.id, retroArcade.releases.get("switch")!, PlayMethod.BACKWARD_COMPATIBLE, true, ["Switch copy played on Switch 2: on the Switch Release, backward compatible"], [], []]
+);
+const trioTwoRun = await prisma.run.findFirst({ where: { createdAt: new Date("2026-01-08T11:00:00.000Z") }, include: { copy: true } });
+check(
+  "a bundle entry whose cover is the compilation's plays the member of its cached title, with the bundle's copy",
+  [trioTwoRun?.releaseId, trioTwoRun?.copy?.productId, reasons("run,Trio Two,")],
+  [trioTwo.releases.get("switch")!, trioSwitch.id, []]
+);
 
 console.log("\nCompletion");
 const kartRun = await prisma.run.findFirstOrThrow({ where: { releaseId: kart.releases.get("gba")! }, include: { achievements: { include: { achievement: true } }, trophies: true } });

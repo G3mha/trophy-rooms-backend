@@ -33,6 +33,11 @@
  *   (no creator): the copy's region, else WORLDWIDE. Without one, the owner's
  *   Product of that name, platform and region holding its members' Releases
  *   on the platform, when every member matches.
+ * - A game or buylist item whose cover is a compilation's own IGDB game, which
+ *   is no Game in the catalog, is the curated compilation Product of its
+ *   cached title (RetroRealms Double Feature). A library entry whose Game isn't
+ *   found plays the Game of its cached title in its restored copy (Super Mario
+ *   3D World in its bundle), else the copy's only Game.
  * Anything unmatched or ambiguous, and every Switch copy played on Switch 2,
  * goes to <recovery>/review.csv with the reason. No catalog row is made but
  * the owner's Products.
@@ -332,25 +337,25 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
         }
       } else {
         const game = await findGame(item.game?.coverUrl, item.game?.title);
-        if (typeof game === "string") {
-          review.push({ ...row, reason: game });
-          continue;
-        }
-        const found = findRelease(game, item.gameVersion?.name, item.platform.slug, coverIgdbId(item.game?.coverUrl));
+        // A compilation's own IGDB game is no Game: its curated Product, by the cached title (RetroRealms Double Feature)
+        product = typeof game === "string" && item.game ? await compilationProduct(item.game.title, item.platform.slug, region) : undefined;
+        const found = product ? undefined : typeof game === "string" ? game : findRelease(game, item.gameVersion?.name, item.platform.slug, coverIgdbId(item.game?.coverUrl));
         if (typeof found === "string") {
           review.push({ ...row, reason: found });
           continue;
         }
-        if (found.guess) review.push({ ...row, reason: found.guess });
-        // The name is in the key: an owner-made bundle Product holds this Release too
-        const name = found.edition.isDefault ? found.game.title : `${found.game.title} ${found.edition.name}`;
-        const key = { createdByUserId: userId, name, platformId: found.release.platformId, region, format, variant: found.variant };
-        product =
-          (await tx.product.findFirst({ where: { ...key, releases: { some: { id: found.release.id } } }, include: { releases: { select: { id: true } } }, orderBy: OLDEST })) ??
-          undefined;
-        if (!product) {
-          product = await tx.product.create({ data: { ...key, releases: { connect: { id: found.release.id } } }, include: { releases: { select: { id: true } } } });
-          counts.products++;
+        if (found) {
+          if (found.guess) review.push({ ...row, reason: found.guess });
+          // The name is in the key: an owner-made bundle Product holds this Release too
+          const name = found.edition.isDefault ? found.game.title : `${found.game.title} ${found.edition.name}`;
+          const key = { createdByUserId: userId, name, platformId: found.release.platformId, region, format, variant: found.variant };
+          product =
+            (await tx.product.findFirst({ where: { ...key, releases: { some: { id: found.release.id } } }, include: { releases: { select: { id: true } } }, orderBy: OLDEST })) ??
+            undefined;
+          if (!product) {
+            product = await tx.product.create({ data: { ...key, releases: { connect: { id: found.release.id } } }, include: { releases: { select: { id: true } } } });
+            counts.products++;
+          }
         }
       }
       const createdAt = new Date(item.createdAt);
@@ -367,6 +372,13 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       });
     }
 
+    async function gameInCopy(copy: Restored, title: string) {
+      const games = await tx.game.findMany({ where: { editions: { some: { releases: { some: { id: { in: [...copy.releaseIds] } } } } } }, select: { id: true, title: true } });
+      const titled = games.filter((row) => row.title.toLowerCase() === title.toLowerCase());
+      const one = titled.length === 1 ? titled[0] : games.length === 1 ? games[0] : undefined;
+      return one ? loadGame({ id: one.id }) : null;
+    }
+
     // Library: Runs, their ticks and trophies. The cached copy's platform counts even when the copy didn't restore
     const cachedCopyPlatform = new Map(collection.filter((item) => item.gameId).map((item) => [item.gameId!, item.platform.slug]));
     const switch2 = platformIds.get("switch-2");
@@ -378,7 +390,11 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
         review.push({ ...row, reason: `unknown status ${entry.status}` });
         continue;
       }
-      const game = await findGame(entry.gameCoverUrl, entry.gameTitle);
+      const cachedCopy = copies.get(entry.gameId) ?? entry.bundles.map((bundle) => copies.get(`bundle:${bundle.name}`)).find(Boolean);
+      let game = await findGame(entry.gameCoverUrl, entry.gameTitle);
+      // A compilation's own IGDB game is no Game: the Game of the cached title in the restored copy, else the copy's only
+      // Game (Super Mario 3D World in its compilation with Bowser's Fury, RetroRealms Arcade in its Double Feature)
+      if (typeof game === "string" && cachedCopy) game = (await gameInCopy(cachedCopy, entry.gameTitle)) ?? game;
       if (typeof game === "string") {
         review.push({ ...row, reason: game });
         continue;
@@ -391,8 +407,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
         deviceId === switch2 && !releases.some((row) => row.platformId === switch2)
           ? [...copies.values()].filter((restored) => releases.some((row) => row.platformId === switch1 && restored.releaseIds.has(row.id)))
           : [];
-      const copy =
-        copies.get(entry.gameId) ?? entry.bundles.map((bundle) => copies.get(`bundle:${bundle.name}`)).find(Boolean) ?? (held.length === 1 ? held[0] : undefined);
+      const copy = cachedCopy ?? (held.length === 1 ? held[0] : undefined);
       // A Switch copy played on Switch 2 is the Switch Release, backward compatible: a Run's copy must hold its Release
       let release = deviceId === switch2 && copy ? releases.find((row) => row.platformId === switch1 && copy.releaseIds.has(row.id)) : undefined;
       let method: PlayMethod = PlayMethod.NATIVE;
@@ -476,13 +491,15 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
         target = { productId: product.id };
       } else {
         const game = await findGame(item.displayCoverUrl, item.displayTitle);
-        const found = typeof game === "string" ? game : findRelease(game, null, slug, coverIgdbId(item.displayCoverUrl));
+        // A compilation's own IGDB game is no Game: its curated Product, by the cached title (A Link to the Past & Four Swords)
+        const product = typeof game === "string" ? await compilationProduct(item.displayTitle, slug, null) : undefined;
+        const found = product ?? (typeof game === "string" ? game : findRelease(game, null, slug, coverIgdbId(item.displayCoverUrl)));
         if (typeof found === "string") {
           review.push({ ...row, reason: found });
           continue;
         }
-        if (found.guess) review.push({ ...row, reason: found.guess });
-        target = { releaseId: found.release.id };
+        if ("guess" in found && found.guess) review.push({ ...row, reason: found.guess });
+        target = "release" in found ? { releaseId: found.release.id } : { productId: found.id };
       }
       if (await tx.buylistItem.findFirst({ where: { userId, ...target } })) continue;
       await tx.buylistItem.create({ data: { userId, ...target, priority: item.priority as BuylistPriority, addedAt: new Date(item.addedAt) } });
