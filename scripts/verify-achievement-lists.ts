@@ -198,8 +198,9 @@ try {
       urlCheck: async (url) => (asked.push(url), url !== bad),
       log: quiet,
     });
-    const urls = new Set(FIXTURES.flatMap((list) => list.achievements.map((achievement) => achievement.iconUrl)));
-    check("every distinct icon URL is checked once", asked.sort(), [...urls].sort());
+    // R46: only the icons about to be written; a missing game's list writes nothing
+    const urls = new Set(FIXTURES.filter((list) => list !== GHOST).flatMap((list) => list.achievements.map((achievement) => achievement.iconUrl)));
+    check("every distinct icon URL about to be written is checked once", asked.sort(), [...urls].sort());
     check("a dead icon URL fails the run", [result.failed, result.badUrls], [true, [bad]]);
     check("and nothing is written", await prisma.achievementSet.count(), 0);
     check("--skip-url-check turns the check off", parseArgs(["--skip-url-check"]).urlCheck, null);
@@ -305,8 +306,15 @@ try {
     check("a Standard edition's trophy asks for the base list only", await runProgress(prisma, standardRun.id), { ticked: 0, total: 3 });
     check("an edition that includes the DLC asks for its list too", await runProgress(prisma, gotyRun.id), { ticked: 0, total: 5 });
 
-    const again = await importAchievementLists(prisma, FIXTURES, { apply: true, urlCheck: okUrls, log: quiet });
+    const askedAgain: string[] = [];
+    const again = await importAchievementLists(prisma, FIXTURES, { apply: true, urlCheck: async (url) => (askedAgain.push(url), true), log: quiet });
     check("a second apply changes nothing", again.totals, { lists: 0, created: 0, updated: 0, deleted: 0, settled: 0 });
+    check("and checks no icon URL (R46)", askedAgain, []);
+    const newIcon = "https://icons.test/hero-new.webp";
+    const askedChanged: string[] = [];
+    const changedIcon: ListData = { ...PSN, achievements: PSN.achievements.map((item) => (item.title === "Hero" ? { ...item, iconUrl: newIcon } : item)) };
+    await importAchievementLists(prisma, [changedIcon], { urlCheck: async (url) => (askedChanged.push(url), true), log: quiet });
+    check("a changed icon is the only one checked", askedChanged, [newIcon]);
     check("and reports every list unchanged", again.entries.slice(0, 4).map((entry) => entry.status), ["unchanged", "unchanged", "unchanged", "unchanged"]);
   }
 

@@ -13,7 +13,8 @@
  *   through findOrCreateDlc; whether it gates a Release is the trophy rule's
  *   call (the Release's Edition must include the DLC), so no Edition is linked
  *   to a DLC here.
- * - Every icon URL is checked (HEAD) before anything is written, unless
+ * - Every icon URL it would write (a new achievement's, or a changed one,
+ *   R46) is checked (HEAD) before anything is written, unless
  *   --skip-url-check. A dead URL fails the run and nothing is written.
  *
  * The run is one transaction; a dry run rolls it back, so it reports exactly
@@ -104,6 +105,25 @@ export async function findGame(tx: Prisma.TransactionClient, ref: ListData["game
   return bySlug;
 }
 
+/**
+ * The icon URLs a run would write (R46): a new achievement's, or one whose icon changes. A list whose Game isn't there
+ * writes nothing, and a rerun that changes nothing has none.
+ */
+async function iconsToWrite(db: PrismaClient, lists: ListData[]): Promise<string[]> {
+  const urls = new Set<string>();
+  for (const list of lists) {
+    const game = await findGame(db, list.game);
+    if (!game) continue;
+    const existing = await db.achievementSet.findFirst({
+      where: { gameId: game.id, title: list.title, type: list.type, createdByUserId: null },
+      select: { achievements: { select: { title: true, iconUrl: true } } },
+    });
+    const icons = new Map((existing?.achievements ?? []).map((achievement) => [achievement.title, achievement.iconUrl]));
+    for (const { title, iconUrl } of list.achievements) if (iconUrl && icons.get(title) !== iconUrl) urls.add(iconUrl);
+  }
+  return [...urls];
+}
+
 export async function importAchievementLists(db: PrismaClient, lists: ListData[], options: ImportOptions) {
   const log = options.log ?? console.log;
   validateLists(lists);
@@ -112,8 +132,8 @@ export async function importAchievementLists(db: PrismaClient, lists: ListData[]
 
   const badUrls: string[] = [];
   if (options.urlCheck) {
-    const urls = [...new Set(lists.flatMap((list) => list.achievements.flatMap((achievement) => (achievement.iconUrl ? [achievement.iconUrl] : []))))];
-    log(`Checking ${urls.length} icon URLs`);
+    const urls = await iconsToWrite(db, lists);
+    log(`Checking ${urls.length} icon URLs (new or changed)`);
     for (const url of urls) if (!(await options.urlCheck(url))) badUrls.push(url);
     for (const url of badUrls) log(`DEAD URL  ${url}`);
     if (badUrls.length > 0) return { entries, totals, failed: true, badUrls };

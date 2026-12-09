@@ -288,8 +288,10 @@ try {
       ["lost-woods-3d: RetroAchievements has 2, the owner's library had 3"]
     );
 
-    const again = await importRetroAchievementsLists(prisma, { ...options, apply: true });
+    const checkedAgain: string[] = [];
+    const again = await importRetroAchievementsLists(prisma, { ...options, apply: true, urlCheck: async (url) => (checkedAgain.push(url), true) });
     check("a second apply changes nothing", again.totals, { lists: 0, created: 0, updated: 0, deleted: 0, settled: 0 });
+    check("and checks no badge (R46)", checkedAgain, []);
     check("and reports every list unchanged", again.entries.slice(0, 4).map((entry) => entry.status), ["unchanged", "unchanged", "unchanged", "unchanged"]);
     const resolvedOnly = await importRetroAchievementsLists(prisma, { ...options, games: [STAR, DOUBLE] });
     check("unresolved ids alone don't fail the run", [resolvedOnly.failed, resolvedOnly.unresolved], [false, ["double-trouble"]]);
