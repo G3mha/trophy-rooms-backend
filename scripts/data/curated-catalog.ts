@@ -2583,6 +2583,8 @@ export const switch2Editions: Switch2Edition[] = [
   { game: "lous-lagoon", igdbId: 214706, title: "Lou's Lagoon", decision: "added", name: "Nintendo Switch 2 Edition", date: "2026-08-27", note: "https://www.nintendo.com/us/store/products/lous-lagoon-nintendo-switch-2-edition-switch-2/" },
   { game: "maestro-1", igdbId: 306924, title: "Maestro", decision: "added", name: "Standard", date: "2026-09-17", note: "https://www.nintendo.com/us/store/products/maestro-switch-2/" },
   { game: "marupoyo-the-round-chicks-adventure", igdbId: 412114, title: "Marupoyo: The Round Chick's Adventure", decision: "added", name: "Standard", date: "2026-11-26", note: "https://www.nintendo.com/us/store/products/marupoyo-the-round-chicks-adventure-switch-2/" },
+  // 11c (R43): its Deluxe Edition only adds physical extras, so the Switch 2 game is Standard's. IGDB #337035 lists Switch 2 2025-12-01, worldwide
+  { game: "marvel-cosmic-invasion", igdbId: 337035, title: "Marvel Cosmic Invasion", decision: "added", name: "Standard", date: "2025-12-01", note: "https://www.nintendo.com/us/store/products/marvel-cosmic-invasion-switch-2/" },
   { game: "mechborn", igdbId: 384809, title: "Mechborn", decision: "skip", note: "no Switch 2 product in Nintendo's US eShop yet" },
   { game: "mega-man-dual-override", igdbId: 381249, title: "Mega Man: Dual Override", decision: "skip", note: "no Switch 2 product in Nintendo's US eShop yet" },
   { game: "memory-of-memorie-a-chill-story", igdbId: 409654, title: "Memory of Memorie: A Chill Story", decision: "added", name: "Nintendo Switch 2 Edition", date: "2026-07-23", note: "https://www.nintendo.com/us/store/products/memory-of-memorie-a-chill-story-nintendo-switch-2-edition-switch-2/" },
