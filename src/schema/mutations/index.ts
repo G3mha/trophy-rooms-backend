@@ -6,3 +6,4 @@ import "./games.js";
 import "./editions.js";
 import "./releases.js";
 import "./dlcs.js";
+import "./platforms.js";
