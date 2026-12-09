@@ -1,6 +1,15 @@
 import { builder } from "../builder.js";
 import { normalizeBarcode } from "../../lib/products.js";
 
+builder.queryField("product", (t) =>
+  t.prismaField({
+    type: "Product",
+    nullable: true,
+    args: { id: t.arg.id({ required: true }) },
+    resolve: (query, _root, args, ctx) => ctx.prisma.product.findUnique({ ...query, where: { id: String(args.id) } }),
+  })
+);
+
 // A barcode only finds products already in the catalog
 builder.queryField("productByBarcode", (t) =>
   t.prismaField({

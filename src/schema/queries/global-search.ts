@@ -12,6 +12,8 @@ type SearchItem = {
   title: string;
   coverUrl: string | null;
   subtitle: string | null;
+  // The game a GAME, RELEASE or DLC hit belongs to, for routing by slug
+  gameSlug: string | null;
 };
 
 const GlobalSearchItem = builder.objectRef<SearchItem>("GlobalSearchItem");
@@ -22,6 +24,7 @@ GlobalSearchItem.implement({
     title: t.exposeString("title"),
     coverUrl: t.exposeString("coverUrl", { nullable: true }),
     subtitle: t.exposeString("subtitle", { nullable: true }),
+    gameSlug: t.exposeString("gameSlug", { nullable: true }),
   }),
 });
 
@@ -82,7 +85,7 @@ builder.queryField("globalSearch", (t) =>
       const [games, releases, dlcs, products, exactProducts] = await Promise.all([
         ctx.prisma.game.findMany({
           where: { id: { in: gameIds } },
-          select: { id: true, title: true, coverUrl: true, firstReleaseDate: true, type: true },
+          select: { id: true, slug: true, title: true, coverUrl: true, firstReleaseDate: true, type: true },
         }),
         // A default edition is the game itself, so only named editions match
         ctx.prisma.release.findMany({
@@ -93,14 +96,14 @@ builder.queryField("globalSearch", (t) =>
             id: true,
             coverUrl: true,
             platform: { select: { name: true } },
-            edition: { select: { name: true, game: { select: { title: true, coverUrl: true } } } },
+            edition: { select: { name: true, game: { select: { slug: true, title: true, coverUrl: true } } } },
           },
         }),
         ctx.prisma.dLC.findMany({
           where: { name: contains },
           take: limit,
           orderBy: [{ name: "asc" }, { id: "asc" }],
-          select: { id: true, name: true, coverUrl: true, game: { select: { title: true } } },
+          select: { id: true, name: true, coverUrl: true, game: { select: { slug: true, title: true } } },
         }),
         ctx.prisma.product.findMany({
           where: { OR: [{ name: contains }, { serial: contains }, { barcode: contains }] },
@@ -122,6 +125,7 @@ builder.queryField("globalSearch", (t) =>
         title: game.title,
         coverUrl: game.coverUrl,
         subtitle: join(game.firstReleaseDate?.getFullYear().toString()),
+        gameSlug: game.slug,
       }));
       const releaseItems = releases.map((release) => ({
         id: release.id,
@@ -129,6 +133,7 @@ builder.queryField("globalSearch", (t) =>
         title: `${release.edition.game.title} (${release.edition.name})`,
         coverUrl: release.coverUrl ?? release.edition.game.coverUrl,
         subtitle: release.platform.name,
+        gameSlug: release.edition.game.slug,
       }));
       const dlcItems = dlcs.map((dlc) => ({
         id: dlc.id,
@@ -136,6 +141,7 @@ builder.queryField("globalSearch", (t) =>
         title: dlc.name,
         coverUrl: dlc.coverUrl,
         subtitle: `DLC for ${dlc.game.title}`,
+        gameSlug: dlc.game.slug,
       }));
       const productItem = (product: (typeof products)[number]) => ({
         id: product.id,
@@ -143,6 +149,7 @@ builder.queryField("globalSearch", (t) =>
         title: product.name,
         coverUrl: product.releases[0]?.coverUrl ?? product.releases[0]?.edition.game.coverUrl ?? null,
         subtitle: join(product.variant, product.platform.name),
+        gameSlug: null,
       });
       const exactIds = new Set(exactProducts.map((product) => product.id));
       const exact = exactProducts.slice(0, limit).map(productItem);

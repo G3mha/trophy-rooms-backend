@@ -1,6 +1,6 @@
 /**
  * Check products: createProduct, updateProduct permissions (and that it keeps
- * releases a run plays from a copy of the product), productByBarcode,
+ * releases a run plays from a copy of the product), product(id), productByBarcode,
  * products(releaseId), Release.products, setProductImage (path rule, replaced
  * and stray files deleted), mergeProducts, deleteProduct. Storage calls are
  * swapped for recorders, so nothing talks to Supabase.
@@ -142,6 +142,16 @@ check(
   (await run<{ productByBarcode: unknown }>(null, `{ productByBarcode(barcode: "045496") { id } }`)).productByBarcode,
   null
 );
+check(
+  "product(id) reads back what createProduct made",
+  (await run<{ product: { name: string; variant: string; releases: { id: string }[] } | null }>(
+    null,
+    `query($id: ID!) { product(id: $id) { name variant releases { id } } }`,
+    { id: product.id }
+  )).product,
+  { name: "Zelda Collector's Edition", variant: "Player's Choice", releases: [{ id: rGC.id }] }
+);
+check("an unknown product is null", (await run<{ product: null }>(null, `{ product(id: "nope") { id } }`)).product, null);
 check(
   "products(releaseId) lists products holding the release",
   (await run<{ products: { id: string }[] }>(null, `{ products(releaseId: "${rGC.id}") { id } }`)).products.map((row) => row.id).sort(),

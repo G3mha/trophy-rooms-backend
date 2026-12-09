@@ -1,13 +1,27 @@
 import type { Prisma } from "@prisma/client";
 import { builder } from "../builder.js";
+import { ValidationError } from "../../lib/errors.js";
 import { countGames, searchGames } from "../../lib/fulltext-search.js";
 
+// By slug for pages, by id for search hits and feeds; pass exactly one
 builder.queryField("game", (t) =>
   t.prismaField({
     type: "Game",
     nullable: true,
-    args: { slug: t.arg.string({ required: true }) },
-    resolve: (query, _root, args, ctx) => ctx.prisma.game.findUnique({ ...query, where: { slug: args.slug } }),
+    args: { id: t.arg.id(), slug: t.arg.string() },
+    resolve: (query, _root, args, ctx) => {
+      if ((args.id == null) === (args.slug == null)) throw new ValidationError("Pass exactly one of id and slug", "id");
+      return ctx.prisma.game.findUnique({ ...query, where: args.id != null ? { id: String(args.id) } : { slug: args.slug! } });
+    },
+  })
+);
+
+builder.queryField("dlc", (t) =>
+  t.prismaField({
+    type: "DLC",
+    nullable: true,
+    args: { id: t.arg.id({ required: true }) },
+    resolve: (query, _root, args, ctx) => ctx.prisma.dLC.findUnique({ ...query, where: { id: String(args.id) } }),
   })
 );
 

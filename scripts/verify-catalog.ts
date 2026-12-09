@@ -1,8 +1,8 @@
 /**
- * Check the catalog read API: game(slug) nesting editions and releases,
+ * Check the catalog read API: game(slug or id) nesting editions and releases, dlc(id),
  * games(search, platformSlug) through trigram, LIKE and the normalized
  * searchTitle, release(id).gatingAchievementSets against gatingSetsWhere,
- * and platforms.
+ * platforms and platform(slug).
  *
  *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
  *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
@@ -92,6 +92,23 @@ check(
 check("game.releases spans editions", g.game.releases.map((r) => r.id).sort(), [rN64.id, rSwitch.id, rGC.id].sort());
 check("game.dlcs", g.game.dlcs, [{ slug: "bonus-quest" }]);
 check("unknown slug is null", (await run<{ game: null }>(null, `{ game(slug: "nope") { id } }`)).game, null);
+check(
+  "game(id) finds the game a search hit names",
+  (await run<{ game: { slug: string } }>(null, `query($id: ID) { game(id: $id) { slug } }`, { id: game.id })).game.slug,
+  "ocarina-of-time"
+);
+const gameArgsError = (args: string) => run(null, `{ game${args} { id } }`).then(() => "no error", (error: Error) => error.message);
+check(
+  "game takes exactly one of id and slug",
+  [await gameArgsError(`(id: "${game.id}", slug: "ocarina-of-time")`), await gameArgsError("")],
+  ["Pass exactly one of id and slug", "Pass exactly one of id and slug"]
+);
+check(
+  "dlc(id)",
+  (await run<{ dlc: { slug: string; game: { slug: string } } }>(null, `query($id: ID!) { dlc(id: $id) { slug game { slug } } }`, { id: dlc.id })).dlc,
+  { slug: "bonus-quest", game: { slug: "ocarina-of-time" } }
+);
+check("unknown dlc is null", (await run<{ dlc: null }>(null, `{ dlc(id: "nope") { id } }`)).dlc, null);
 
 console.log("games(search)");
 const found = async (search: string, platformSlug?: string) =>
@@ -148,6 +165,15 @@ check(
   [{ platform: { slug: "n64" }, method: "OFFICIAL_EMULATION", note: "Nintendo Switch Online" }]
 );
 check("hasReleases false for a device", p.platforms.find((x) => x.slug === deck.slug)?.hasReleases, false);
+check(
+  "platform(slug)",
+  (await run<{ platform: { name: string; compatibleWith: { platform: { slug: string } }[] } }>(
+    null,
+    `{ platform(slug: "switch") { name compatibleWith { platform { slug } } } }`
+  )).platform,
+  { name: "Nintendo Switch", compatibleWith: [{ platform: { slug: "n64" } }] }
+);
+check("unknown platform is null", (await run<{ platform: null }>(null, `{ platform(slug: "nope") { id } }`)).platform, null);
 
 console.log("curation mutations");
 type Res = { success: boolean; id: string | null; error: { code: string; field: string | null } | null };

@@ -11,7 +11,7 @@ function sortByIdOrder<T extends { id: string }>(items: T[], ids: string[]): T[]
 
 const cleanLimit = (limit: number | null | undefined) => Math.min(Math.max(limit ?? 10, 1), 20);
 
-type GameHit = { id: string; title: string; platformNames: string[]; coverUrl: string | null };
+type GameHit = { id: string; slug: string; title: string; platformNames: string[]; coverUrl: string | null };
 
 // Cached by the id search; the rows are cheap to load per request
 async function gameHits(prisma: PrismaClient, query: string, limit: number): Promise<GameHit[]> {
@@ -21,6 +21,7 @@ async function gameHits(prisma: PrismaClient, query: string, limit: number): Pro
     where: { id: { in: ids } },
     select: {
       id: true,
+      slug: true,
       title: true,
       coverUrl: true,
       editions: { select: { releases: { select: { platform: { select: { name: true } } } } } },
@@ -28,6 +29,7 @@ async function gameHits(prisma: PrismaClient, query: string, limit: number): Pro
   });
   return sortByIdOrder(games, ids).map((game) => ({
     id: game.id,
+    slug: game.slug,
     title: game.title,
     coverUrl: game.coverUrl,
     platformNames: [...new Set(game.editions.flatMap((e) => e.releases.map((r) => r.platform.name)))].sort(),
@@ -45,13 +47,14 @@ async function achievementHits(
   if (ids.length === 0) return [];
   const rows = await ctx.prisma.achievement.findMany({
     where: { id: { in: ids }, achievementSet: visibleSetWhere(ctx.user) },
-    select: { id: true, title: true, iconUrl: true, achievementSet: { select: { game: { select: { title: true } } } } },
+    select: { id: true, title: true, iconUrl: true, achievementSet: { select: { game: { select: { slug: true, title: true } } } } },
   });
   return sortByIdOrder(rows, ids).map((row) => ({
     id: row.id,
     title: row.title,
     iconUrl: row.iconUrl,
     gameTitle: row.achievementSet.game.title,
+    gameSlug: row.achievementSet.game.slug,
   }));
 }
 
@@ -60,6 +63,8 @@ const AutocompleteItem = builder.objectRef<{
   title: string;
   subtitle: string | null;
   type: "game" | "achievement";
+  // The game itself, or the achievement's game
+  gameSlug: string;
 }>("AutocompleteItem");
 
 AutocompleteItem.implement({
@@ -68,11 +73,13 @@ AutocompleteItem.implement({
     title: t.exposeString("title"),
     subtitle: t.exposeString("subtitle", { nullable: true }),
     type: t.exposeString("type"),
+    gameSlug: t.exposeString("gameSlug"),
   }),
 });
 
 const GameAutocompleteItem = builder.objectRef<{
   id: string;
+  slug: string;
   title: string;
   platformNames: string[];
   coverUrl: string | null;
@@ -81,6 +88,7 @@ const GameAutocompleteItem = builder.objectRef<{
 GameAutocompleteItem.implement({
   fields: (t) => ({
     id: t.exposeString("id"),
+    slug: t.exposeString("slug"),
     title: t.exposeString("title"),
     platformNames: t.exposeStringList("platformNames"),
     coverUrl: t.exposeString("coverUrl", { nullable: true }),
@@ -108,6 +116,7 @@ const AchievementAutocompleteItem = builder.objectRef<{
   id: string;
   title: string;
   gameTitle: string | null;
+  gameSlug: string;
   iconUrl: string | null;
 }>("AchievementAutocompleteItem");
 
@@ -116,6 +125,7 @@ AchievementAutocompleteItem.implement({
     id: t.exposeString("id"),
     title: t.exposeString("title"),
     gameTitle: t.exposeString("gameTitle", { nullable: true }),
+    gameSlug: t.exposeString("gameSlug"),
     iconUrl: t.exposeString("iconUrl", { nullable: true }),
   }),
 });
@@ -160,12 +170,14 @@ builder.queryField("autocomplete", (t) =>
           title: game.title,
           subtitle: game.platformNames.join(", ") || null,
           type: "game" as const,
+          gameSlug: game.slug,
         })),
         ...achievements.map((achievement) => ({
           id: achievement.id,
           title: achievement.title,
           subtitle: achievement.gameTitle,
           type: "achievement" as const,
+          gameSlug: achievement.gameSlug,
         })),
       ].slice(0, limit);
     },

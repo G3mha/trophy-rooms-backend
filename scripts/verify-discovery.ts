@@ -62,6 +62,11 @@ check("finds a release by its edition name", (await search("wanderer")).includes
 check("finds a DLC by name", (await search("tower of gales")).some((i) => i.startsWith("DLC:")), true);
 check("a one-letter query finds nothing", await search("z"), []);
 check("an exact serial in any case finds the product", await search("dl-dol-gzle-usa"), [`PRODUCT:${product.id}`]);
+const slugs = async (q: string) =>
+  (await run<{ globalSearch: { items: { type: string; gameSlug: string | null }[] } }>(null, `query($q: String!) { globalSearch(query: $q) { items { type gameSlug } } }`, { q }))
+    .globalSearch.items.map((i) => `${i.type}:${i.gameSlug}`);
+check("game, release and DLC hits carry their game's slug", [...(await slugs("mario sunshine")), ...(await slugs("wanderer")), ...(await slugs("tower of gales"))].filter((i) => !i.startsWith("PRODUCT")).sort(), ["DLC:zelda-wind", "GAME:mario-sunshine", "RELEASE:zelda-wind"]);
+check("a product hit names no game", await slugs("GZLE"), ["PRODUCT:null"]);
 
 // More fuzzy game matches than the limit must not push out the other types
 await prisma.game.createMany({
@@ -85,8 +90,14 @@ type Auto = { autocompleteAchievements: { id: string; title: string }[] };
 const titles = async (viewer: typeof alice | null) => (await run<Auto>(viewer, AUTO, { q: "zephyr" })).autocompleteAchievements.map((a) => a.title).sort();
 check("a stranger sees official and public, not private", await titles(bob), ["Zephyr official", "Zephyr shared"]);
 check("signed out sees the same", await titles(null), ["Zephyr official", "Zephyr shared"]);
-const mixed = await run<{ autocomplete: { type: string; title: string }[] }>(bob, `query { autocomplete(query: "zephyr") { type title } }`);
+const mixed = await run<{ autocomplete: { type: string; title: string; gameSlug: string }[] }>(bob, `query { autocomplete(query: "zephyr") { type title gameSlug } }`);
 check("universal autocomplete hides it too", mixed.autocomplete.some((i) => i.title === "Zephyr secret"), false);
+check("achievement hits carry their game's slug", [...new Set(mixed.autocomplete.map((i) => i.gameSlug))], ["zelda-wind"]);
+const games = await run<{ autocompleteGames: { slug: string }[]; autocomplete: { type: string; gameSlug: string }[] }>(
+  null,
+  `query { autocompleteGames(query: "mario sunshine") { slug } autocomplete(query: "mario sunshine") { type gameSlug } }`
+);
+check("game autocomplete hits carry their slug", [games.autocompleteGames[0]?.slug, games.autocomplete.find((i) => i.type === "game")?.gameSlug], ["mario-sunshine", "mario-sunshine"]);
 
 console.log("leaderboards");
 const BOARD = `query { leaderboardByTrophies { rank userId userName value secondaryValue } leaderboardByGamesPlayed { userId value } leaderboardByAchievements { userId value } }`;
@@ -103,26 +114,27 @@ await prisma.runAchievement.updateMany({ where: { runId: runs.aliceZelda.id }, d
 await prisma.trophy.update({ where: { id: aliceTrophy.id }, data: { earnedAt: at("2026-01-01T15:00:00Z") } });
 await prisma.runAchievement.create({ data: { runId: runs.bobZelda.id, achievementId: publicSet.achievements[0].id, earnedAt: at("2026-02-01T10:00:00Z") } });
 await prisma.trophy.updateMany({ where: { userId: bob.id, releaseId: release.id }, data: { earnedAt: at("2026-02-01T11:30:00Z") } });
-const fastest = await run<{ fastestCompletions: { rank: number; userName: string; gameTitle: string; platformSlug: string; completionTimeHours: number }[] }>(
+const fastest = await run<{ fastestCompletions: { rank: number; userName: string; gameSlug: string; gameTitle: string; platformSlug: string; completionTimeHours: number }[] }>(
   null,
-  `query($limit: Int) { fastestCompletions(limit: $limit) { rank userName gameTitle platformSlug completionTimeHours } }`,
+  `query($limit: Int) { fastestCompletions(limit: $limit) { rank userName gameSlug gameTitle platformSlug completionTimeHours } }`,
   { limit: 10 }
 );
 check(
   "fastest first, in hours, skipping runs with no ticks",
-  fastest.fastestCompletions.map((e) => [e.rank, e.userName, e.gameTitle, e.platformSlug, e.completionTimeHours]),
-  [[1, "Bob", "Zelda Wind", "gamecube", 1.5], [2, "Alice", "Zelda Wind", "gamecube", 5]]
+  fastest.fastestCompletions.map((e) => [e.rank, e.userName, e.gameSlug, e.gameTitle, e.platformSlug, e.completionTimeHours]),
+  [[1, "Bob", "zelda-wind", "Zelda Wind", "gamecube", 1.5], [2, "Alice", "zelda-wind", "Zelda Wind", "gamecube", 5]]
 );
 
 console.log("activity");
-const FEED = `query { activityFeed { id type userName gameTitle platformSlug runStatus } recentTrophyActivity { userName gameTitle } recentRunActivity { userName gameTitle runStatus } }`;
-type Feed = { activityFeed: { id: string; type: string; userName: string; runStatus: string | null }[]; recentTrophyActivity: unknown[]; recentRunActivity: { runStatus: string }[] };
+const FEED = `query { activityFeed { id type userName gameSlug gameTitle platformSlug runStatus } recentTrophyActivity { userName gameTitle } recentRunActivity { userName gameTitle runStatus } }`;
+type Feed = { activityFeed: { id: string; type: string; userName: string; gameSlug: string; runStatus: string | null }[]; recentTrophyActivity: unknown[]; recentRunActivity: { runStatus: string }[] };
 const feedResult = await run<Feed>(bob, FEED);
 const trophies = feedResult.activityFeed.filter((e) => e.type === "trophy");
 const runEntries = feedResult.activityFeed.filter((e) => e.type === "run");
 check("the feed lists the trophies", trophies.length, 3);
 check("the feed lists runs that were started, not the backlog", runEntries.map((e) => e.runStatus).sort(), ["COMPLETED", "COMPLETED", "PLAYING"]);
 check("trophy activity has the same trophies", feedResult.recentTrophyActivity.length, 3);
+check("feed entries carry their game's slug", [...new Set(feedResult.activityFeed.map((e) => e.gameSlug))].sort(), ["mario-sunshine", "zelda-wind"]);
 check("run activity leaves the backlog out", feedResult.recentRunActivity.length, 3);
 const raw = JSON.stringify(feedResult);
 check("no run notes in the feed", raw.includes("SECRET NOTE") || raw.includes("BOB NOTE"), false);

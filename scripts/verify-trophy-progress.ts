@@ -490,6 +490,13 @@ try {
     check("myRuns without a status lists every run", (await myRuns(f.user)).myRuns.map((row) => row.id).sort(), [plannedId, playedId].sort());
     const signedOutRuns = await gql<{ myRuns: unknown[] }>(null, "{ myRuns { id } }");
     check("myRuns is empty for another user and signed out", [(await myRuns(other)).myRuns, signedOutRuns.myRuns], [[], []]);
+    const runById = async (user: User | null, id: string) =>
+      (await gql<{ run: { id: string; method: string | null } | null }>(user, `query($id: ID!) { run(id: $id) { id method } }`, { id })).run;
+    check(
+      "run(id) is the owner's; another user, signed out and an unknown id read as missing",
+      [await runById(f.user, playedId), await runById(other, playedId), await runById(null, playedId), await runById(f.user, "nope")],
+      [{ id: playedId, method: "EMULATOR" }, null, null, null]
+    );
 
     check("updateRun on another user's run is NOT_FOUND", code(await mutate(other, UPDATE_RUN, { id: playedId, input: { status: "PAUSED" } })), "NOT_FOUND");
     check(

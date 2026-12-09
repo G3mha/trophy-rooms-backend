@@ -114,6 +114,7 @@ const FastestCompletionEntry = builder.objectRef<{
   userId: string;
   userName: string | null;
   gameId: string;
+  gameSlug: string;
   gameTitle: string;
   releaseId: string;
   platformName: string;
@@ -128,6 +129,7 @@ FastestCompletionEntry.implement({
     userId: t.exposeString("userId"),
     userName: t.exposeString("userName", { nullable: true }),
     gameId: t.exposeString("gameId"),
+    gameSlug: t.exposeString("gameSlug"),
     gameTitle: t.exposeString("gameTitle"),
     releaseId: t.exposeString("releaseId"),
     platformName: t.exposeString("platformName"),
@@ -164,7 +166,7 @@ builder.queryField("fastestCompletions", (t) =>
             select: {
               id: true,
               platform: { select: { name: true, slug: true } },
-              edition: { select: { game: { select: { id: true, title: true } } } },
+              edition: { select: { game: { select: { id: true, slug: true, title: true } } } },
             },
           },
         },
@@ -178,6 +180,7 @@ builder.queryField("fastestCompletions", (t) =>
           userId: trophy.user.id,
           userName: trophy.user.name,
           gameId: trophy.release.edition.game.id,
+          gameSlug: trophy.release.edition.game.slug,
           gameTitle: trophy.release.edition.game.title,
           releaseId: trophy.release.id,
           platformName: trophy.release.platform.name,

@@ -16,3 +16,14 @@ builder.queryField("myRuns", (t) =>
         : [],
   })
 );
+
+// Mine only; anyone else's id reads as missing, like an unknown one
+builder.queryField("run", (t) =>
+  t.prismaField({
+    type: "Run",
+    nullable: true,
+    args: { id: t.arg.id({ required: true }) },
+    resolve: (query, _root, args, ctx) =>
+      ctx.user ? ctx.prisma.run.findFirst({ ...query, where: { id: String(args.id), userId: ctx.user.id } }) : null,
+  })
+);
