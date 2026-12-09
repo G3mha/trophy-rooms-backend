@@ -14,3 +14,5 @@ import "./sell-list.js";
 import "./buylist.js";
 import "./sell-list.js";
 import "./play-sessions.js";
+import "./global-search.js";
+import "./autocomplete.js";

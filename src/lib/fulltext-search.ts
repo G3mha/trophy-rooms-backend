@@ -166,3 +166,46 @@ export async function countGames(
 ): Promise<number> {
   return (await countTitleMatches(prisma, search, minSimilarity)).count;
 }
+
+/** "wind waker" becomes "wind:* & waker:*": every word, as a prefix. */
+export function toTsQuery(search: string): string {
+  return search
+    .trim()
+    .toLowerCase()
+    .replace(/[^\w\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => `${word}:*`)
+    .join(" & ");
+}
+
+/**
+ * Search achievements by title and description, ranked by relevance. The ids
+ * are cached and shared by every viewer, so they only cover lists anyone can
+ * see, never a private custom list. Callers still filter by the viewer's own
+ * visibility when they load the rows, since a list can turn private inside the
+ * cache window.
+ */
+export function searchAchievementsFullText(
+  prisma: PrismaClient,
+  search: string,
+  limit: number = 1000
+): Promise<string[]> {
+  const key = cacheKey(CachePrefix.ACHIEVEMENT_SEARCH, { search: search.toLowerCase(), limit });
+
+  return getCachedOrCompute(key, CacheTTL.SEARCH_RESULTS, async () => {
+    const tsquery = toTsQuery(search);
+    if (!tsquery) return [];
+
+    const results = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT a.id
+      FROM "Achievement" a
+      JOIN "AchievementSet" s ON s.id = a."achievementSetId"
+      WHERE a.search_vector @@ to_tsquery('english', ${tsquery})
+        AND (s.type <> 'CUSTOM' OR s.visibility = 'PUBLIC')
+      ORDER BY ts_rank(a.search_vector, to_tsquery('english', ${tsquery})) DESC, a.id
+      LIMIT ${limit}
+    `;
+    return results.map((r) => r.id);
+  });
+}
