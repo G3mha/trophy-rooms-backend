@@ -209,7 +209,7 @@ try {
     check("trophy earnedAt is the first run's completedAt", trophy?.earnedAt, firstDone);
 
     await untick(first.id, base.achievements[0].id);
-    await settleRun(prisma, first.id);
+    await settleRun(prisma, first.id, { unticked: true });
     const [moved] = await trophies(f);
     check("unticking the first run: trophy moves to the second", [(await trophies(f)).length, moved?.runId], [1, second.id]);
     check("moved trophy earnedAt is the second run's completedAt", moved?.earnedAt, secondDone);
@@ -251,7 +251,7 @@ try {
     await settleRun(prisma, mine.id);
     await settleRun(prisma, theirs.id);
     await untick(mine.id, base.achievements[0].id);
-    await settleRun(prisma, mine.id);
+    await settleRun(prisma, mine.id, { unticked: true });
     check(
       "each user has their own trophy",
       [(await trophies(f)).length, (await trophies({ user: other, release: f.release })).length],
@@ -267,14 +267,43 @@ try {
     const run = await newRun(f);
     await tick(run.id, base.achievements);
     await settleRun(prisma, run.id);
-    await list(f);
+    const doneAt = await completedAt(run.id);
+    const [held] = await trophies(f);
+    const added = await list(f);
     check("new gating list, settleReleaseTrophies not called: trophy stays", (await trophies(f)).length, 1);
     await settleReleaseTrophies(prisma, f.release.id);
+    const [kept] = await trophies(f);
     check(
-      "settleReleaseTrophies after it: run incomplete, trophy gone",
+      "raised bar, settleReleaseTrophies: run keeps completedAt, trophy keeps runId and earnedAt",
+      [await completedAt(run.id), (await trophies(f)).length, kept?.runId, kept?.earnedAt],
+      [doneAt, 1, held?.runId, held?.earnedAt]
+    );
+    await tick(run.id, [added.achievements[0]]);
+    await settleRun(prisma, run.id);
+    const [afterTick] = await trophies(f);
+    check(
+      "ticking one item of the new list: trophy and completedAt unchanged",
+      [await completedAt(run.id), (await trophies(f)).length, afterTick?.earnedAt],
+      [doneAt, 1, held?.earnedAt]
+    );
+    await untick(run.id, base.achievements[0].id);
+    await settleRun(prisma, run.id, { unticked: true });
+    check(
+      "unticking an original item: completedAt clears, trophy goes (no other complete run)",
       [await completedAt(run.id), (await trophies(f)).length],
       [null, 0]
     );
+  }
+
+  {
+    // never complete: stays without completedAt whatever the options
+    const f = await fixture();
+    const base = await list(f);
+    const run = await newRun(f);
+    await tick(run.id, [base.achievements[0]]);
+    await settleRun(prisma, run.id);
+    await settleRun(prisma, run.id, { unticked: true });
+    check("never-complete run: no completedAt under either option", [await completedAt(run.id), (await trophies(f)).length], [null, 0]);
   }
 
   {
