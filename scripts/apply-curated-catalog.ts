@@ -455,6 +455,7 @@ async function applyGame(ctx: Context, entry: CuratedGame, out: Outcome) {
   const igdbId = entry.igdbId ?? fromIgdb?.id;
   let game = await findGame(tx, { ...entry, igdbId });
   const cover = entry.cover ? coverUrl(ctx, entry.cover, out) : null;
+  let releases = entry.releases;
   if (!game) {
     if (!entry.title || !entry.releases?.length) return out.problem("not in the catalog, and a title and a release are needed to create it");
     const first = entry.firstReleaseDate ?? entry.releases.map((release) => release.date).filter((date): date is string => !!date).sort()[0];
@@ -476,6 +477,8 @@ async function applyGame(ctx: Context, entry: CuratedGame, out: Outcome) {
       },
     });
     out.create(`Game ${game.slug} created`);
+    // Its Releases carry the entry's IGDB id, so the Game is still found after import-game-relations.ts folds it into its original
+    if (igdbId !== undefined) releases = entry.releases.map((release) => ({ ...release, igdbId: release.igdbId ?? igdbId }));
   } else {
     const data: Prisma.GameUpdateInput = {};
     if (entry.firstReleaseDate && (game.firstReleaseDate && day(game.firstReleaseDate)) !== entry.firstReleaseDate) data.firstReleaseDate = utc(entry.firstReleaseDate);
@@ -486,7 +489,7 @@ async function applyGame(ctx: Context, entry: CuratedGame, out: Outcome) {
       out.update(`set ${Object.keys(data).join(", ")}`);
     }
   }
-  if (entry.releases?.length) await applyEdition(ctx, game, { name: "Standard", releases: entry.releases, anyEdition: true }, out);
+  if (releases?.length) await applyEdition(ctx, game, { name: "Standard", releases, anyEdition: true }, out);
 }
 
 // A Game the import kept apart that is this Edition of `game` ("Mario Kart 8 Deluxe" for

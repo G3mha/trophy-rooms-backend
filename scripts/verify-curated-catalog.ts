@@ -23,6 +23,7 @@ import { fakeClock } from "./lib/igdb-fake.js";
 const { setIgdbClock, setIgdbTransport } = await import("../src/lib/igdb.js");
 const { seedPlatforms } = await import("./seed-platforms.js");
 const { applyCuratedCatalog, validateCatalog } = await import("./apply-curated-catalog.js");
+const { foldInto } = await import("./import-game-relations.js");
 const real = await import("./data/curated-catalog.js");
 type Catalog = import("./data/curated-catalog.js").CuratedCatalog;
 
@@ -714,6 +715,35 @@ check(
       "NORTH_AMERICA | CARTRIDGE |  |  | 2021-05-05 |  | trio-a/Standard/switch trio-b/Remastered/switch trio-c/Standard/switch",
     ],
   ]
+);
+
+console.log("task 11a");
+const empty = { compilations: [], games: [], relations: [], dlcs: [], editions: [], releaseFixes: [], merges: [], switch2Editions: [] };
+await resetDatabase();
+await seedPlatforms(prisma, true);
+// The import made Metro; a curated entry makes its GBA port, which import-game-relations.ts then folds in as a port
+const metro = await game("metro", "Metro", 9851, "1986-08-06");
+await release(metro.editions[0]!.id, "nes", 9851);
+const portCatalog: Catalog = { ...empty, games: [{ game: "classic-metro", igdbId: 9852, title: "Classic Series: Metro", releases: [{ platform: "gba", date: "2004-10-25" }] }] };
+const made = await applyCuratedCatalog(prisma, portCatalog, { apply: true });
+const port = await prisma.game.findUniqueOrThrow({ where: { slug: "classic-metro" }, include: { editions: { include: { releases: true } } } });
+check("a Release made with a Game from an IGDB entry carries that IGDB id", [statuses(made), port.editions[0]!.releases.map((row) => row.igdbId)], [{ "game classic-metro": "created" }, [9852]]);
+await prisma.$transaction((tx) =>
+  foldInto(tx, {
+    source: { ...port, first: port.firstReleaseDate },
+    original: { ...metro, first: metro.firstReleaseDate },
+    name: "Classic Series: Metro",
+    target: undefined,
+    moving: port.editions[0]!.releases,
+    hasData: false,
+  })
+);
+const folded = await snapshot();
+const afterFold = await applyCuratedCatalog(prisma, portCatalog, { apply: true });
+check(
+  "after the fold, the entry finds the Game holding its Release and creates nothing",
+  [statuses(afterFold), await prisma.game.count({ where: { slug: "classic-metro" } }), await snapshot()],
+  [{ "game classic-metro": "unchanged" }, 0, folded]
 );
 
 console.log("real data against an empty catalog");
