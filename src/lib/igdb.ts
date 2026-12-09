@@ -99,10 +99,9 @@ export const HIGH_SHOVELWARE_PLATFORM_SLUGS = [
 export const MIN_RATING_COUNT_ON_HIGH_SHOVELWARE_PLATFORMS = 25;
 
 /**
- * The catalog's quality bar, shared by import-platform-region.ts (which skips
- * games below it): on a
- * high-shovelware platform a game needs 25+ IGDB ratings; elsewhere it needs a
- * cover or at least one rating.
+ * The catalog's quality bar, which import-platform-games.ts skips games below:
+ * on a high-shovelware platform a game needs 25+ IGDB ratings; elsewhere it
+ * needs a cover or at least one rating.
  */
 export function meetsCatalogQualityBar(
   game: Pick<IGDBGame, "rating_count" | "cover">,
