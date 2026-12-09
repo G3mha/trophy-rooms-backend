@@ -149,7 +149,8 @@ export interface CuratedCatalog {
 export const merges: CuratedMerge[] = [
   // scripts/data/ambiguous-families-2026-10-06.csv, rows marked keep: one family over several IGDB games. Target: the earliest
   // (date, then lowest id); note: the row's editions_by_igdb_game. Left out (R18a): compilations, which Task 7 makes
-  // Products; different games that share a title; the FF III and IV Pixel Remasters, which aren't the DS remakes
+  // Products; different games that share a title; the FF III and IV Pixel Remasters, which aren't the DS remakes.
+  // Left out in 6b: remakes the series scripts record, which are their own Games (see `relations`)
   { game: "accident", title: "Accident", target: 202774, sources: [97907], note: "accident #97907: PlayStation 4 2022-12-09, Xbox One 2022-12-09 | accident--1 #202774: Nintendo Switch 2022-09-16" },
   // ace-attorney-investigations-miles-edgeworth: ace-attorney-investigations-miles-edgeworth--2 #384241 is Task 7 (compilation)
   // ace-attorney-investigations-miles-edgeworth: nothing left to merge
@@ -235,7 +236,7 @@ export const merges: CuratedMerge[] = [
   { game: "mahjong-solitaire-1", title: "Mahjong Solitaire", target: 230697, sources: [210172], note: "mahjong-solitaire--1 #210172: PlayStation Vita 2010-06-29, PlayStation Portable 2010-06-29 | mahjong-solitaire--2 #230697: Sega Genesis 2008-12-31" },
   { game: "mario-golf-1", title: "Mario Golf", target: 3401, sources: [135389], note: "mario-golf--1 #135389: Nintendo 3DS 2012-10-11, Game Boy Color 1999-10-05 | mario-golf #3401: Nintendo 64 1999-07-26, Wii 2008-10-06, Wii U 2015-09-03" },
   { game: "mario-tennis-1", title: "Mario Tennis", target: 3406, sources: [128874], note: "mario-tennis--1 #128874: Nintendo 3DS 2013-12-26, Game Boy Color 2001-01-16 | mario-tennis #3406: Nintendo 64 2000-08-28, Wii 2010-06-18, Wii U 2015-07-09" },
-  { game: "mario-vs-donkey-kong", title: "Mario vs. Donkey Kong", target: 6505, sources: [266674], note: "mario-vs-donkey-kong #6505: Game Boy Advance 2004-05-24, Nintendo 3DS 2013-05-09, Wii U 2015-09-17 | mario-vs-donkey-kong--1 #266674: Nintendo Switch 2024-02-16" },
+  // mario-vs-donkey-kong: mario-vs-donkey-kong--1 #266674 is the 2024 remake (import-donkey-kong-pass.ts), its own Game
   { game: "marvel-ultimate-alliance-2-1", title: "Marvel: Ultimate Alliance 2", target: 568, sources: [200963], note: "marvel-ultimate-alliance-2--1 #200963: Nintendo DS 2009-09-15 | marvel-ultimate-alliance-2 #568: PlayStation Portable 2009-09-22, PlayStation 2 2009-09-15, Xbox 360 2009-09-15, PlayStation 4 2016-07-26, Wii 2009-09-15, PlayStation 3 2009-09-15, Xbox One 2016-07-28" },
   // metal-slug-x: metal-slug-x--1 #191478 is Task 7 (compilation)
   // metal-slug-x: nothing left to merge
@@ -248,7 +249,7 @@ export const merges: CuratedMerge[] = [
   { game: "need-for-speed-undercover", title: "Need for Speed: Undercover", target: 101, sources: [248142], note: "need-for-speed-undercover--4 #248142: PlayStation 2 2008-11-18 | need-for-speed-undercover #101: Xbox 360 2008-11-18, PlayStation 3 2008-11-18" },
   { game: "outlaw-golf-1", title: "Outlaw Golf", target: 200896, sources: [3438], note: "outlaw-golf #3438: GameCube 2002-10-29 | outlaw-golf--1 #200896: Xbox 2002-06-10" },
   { game: "overwatch", title: "Overwatch", target: 8173, sources: [125174], note: "overwatch #8173: PlayStation 4 2016-05-24, Nintendo Switch 2019-10-15, Xbox One 2016-05-24 | overwatch--1 #125174: PlayStation 5 2022-10-04, Nintendo Switch 2 2026-04-14, Xbox Series X|S 2022-10-04" },
-  { game: "paper-mario-the-thousand-year-door", title: "Paper Mario: The Thousand-Year Door", target: 3349, sources: [266690], note: "paper-mario-the-thousand-year-door #3349: GameCube 2004-10-11 | paper-mario-the-thousand-year-door--1 #266690: Nintendo Switch 2024-05-23" },
+  // paper-mario-the-thousand-year-door: paper-mario-the-thousand-year-door--1 #266690 is the 2024 remake (import-paper-mario-pass.ts), its own Game
   { game: "perfect-dark-2", title: "Perfect Dark", target: 1463, sources: [1464], note: "perfect-dark--2 #1464: Game Boy Color 2000-08-28 | perfect-dark #1463: Nintendo 64 2000-05-22" },
   { game: "petanque-pro-1", title: "Petanque Pro", target: 362493, sources: [92622], note: "petanque-pro--1 #362493: PlayStation 2 2007-03-23 | petanque-pro #92622: Wii 2009-09-06" },
   // phoenix-wright-ace-attorney: phoenix-wright-ace-attorney--3 #221285 is Task 7 (compilation)
@@ -310,7 +311,7 @@ export const merges: CuratedMerge[] = [
   { game: "the-elder-scrolls-v-skyrim", title: "The Elder Scrolls V: Skyrim", target: 472, sources: [37034], note: "the-elder-scrolls-v-skyrim #472: PlayStation 3 2011-11-11, Xbox 360 2011-11-11 | the-elder-scrolls-v-skyrim--1 #37034: Nintendo Switch 2017-11-17" },
   { game: "the-incredible-crash-dummies", title: "The Incredible Crash Dummies", target: 2160, sources: [365655], note: "the-incredible-crash-dummies #2160: Super Nintendo 1993-10-01, Sega Genesis 1994-12-31 | the-incredible-crash-dummies--4 #365655: NES 1993-12-31" },
   { game: "the-land-before-time", title: "The Land Before Time", target: 209817, sources: [69555], note: "the-land-before-time #69555: Game Boy Advance 2002-02-01 | the-land-before-time--1 #209817: Game Boy Color 2001-07-01" },
-  { game: "the-legend-of-zelda-links-awakening", title: "The Legend of Zelda: Link's Awakening", target: 1028, sources: [115284], note: "the-legend-of-zelda-links-awakening #1028: Game Boy 1993-08-06 | the-legend-of-zelda-links-awakening--1 #115284: Nintendo Switch 2019-09-20" },
+  // the-legend-of-zelda-links-awakening: the-legend-of-zelda-links-awakening--1 #115284 is the 2019 remake (fix-links-awakening-switch.ts), its own Game
   { game: "the-legend-of-zelda-twilight-princess", title: "The Legend of Zelda: Twilight Princess", target: 134014, sources: [1036], note: "the-legend-of-zelda-twilight-princess--1 #134014: Wii 2006-11-19 | the-legend-of-zelda-twilight-princess #1036: GameCube 2006-12-11" },
   { game: "the-lord-of-the-rings-the-return-of-the-king-2", title: "The Lord of the Rings: The Return of the King", target: 2973, sources: [308133], note: "the-lord-of-the-rings-the-return-of-the-king--2 #308133: Game Boy Advance 2003-12-31 | the-lord-of-the-rings-the-return-of-the-king #2973: PlayStation 2 2003-11-05, GameCube 2003-11-05, Xbox 2003-11-05" },
   { game: "the-lost-world-jurassic-park-3", title: "The Lost World: Jurassic Park", target: 19536, sources: [147441, 147442], note: "the-lost-world-jurassic-park--3 #147441: Game Boy 1997-12-01 | the-lost-world-jurassic-park--1 #19536: PlayStation 1997-08-27, Sega Saturn 1997-09-30 | the-lost-world-jurassic-park--4 #147442: Game Gear 1997-12-01" },
@@ -520,9 +521,343 @@ export const games: CuratedGame[] = [
   { game: "tennis-masters-series-2003", firstReleaseDate: "2002-09-25", note: "earliest edition (gba)" },
   { game: "the-chessmaster", firstReleaseDate: "1989-11-01", note: "earliest edition (nes)" },
   { game: "resident-evil", firstReleaseDate: "1996-03-30", note: "no IGDB first Western release; earliest edition is PlayStation" },
+  // Nintendo and JRPG series scripts (Task 6b). Families those scripts created are entries only where an IGDB id
+  // (from the old scripts/data files, 8979e21) or the script's IGDB slug anchors them; a title-only entry could make a
+  // second Game where import-game-relations.ts folds a port. A date the old date check (release-dates-*.json) later
+  // replaced with IGDB's is left out of date fixes and given as IGDB's on created families, with the old value in the note.
+
+  // import-zelda-pass.ts: families it created (IGDB ids from ambiguous-families-2026-10-06.csv and the
+  // release-dates-*.json files), Releases it added, the date it set
+  {
+    game: "the-legend-of-zelda-twilight-princess",
+    igdbId: 134014,
+    igdbSlug: "the-legend-of-zelda-twilight-princess",
+    title: "The Legend of Zelda: Twilight Princess",
+    releases: [{ platform: "wii", date: "2006-11-19" }, { platform: "gamecube", date: "2006-12-08" }],
+    note: "GameCube 2006-12-11 in the script; release-dates-leftovers-2026-10-07.json set IGDB's 2006-12-08",
+  },
+  {
+    game: "the-legend-of-zelda-the-wind-waker-hd",
+    igdbId: 2276,
+    igdbSlug: "the-legend-of-zelda-the-wind-waker-hd",
+    title: "The Legend of Zelda: The Wind Waker HD",
+    releases: [{ platform: "wii-u", date: "2013-09-20" }],
+    note: "2013-10-04 in the script; release-dates-2026-10-06.json set IGDB's 2013-09-20",
+  },
+  {
+    game: "the-legend-of-zelda-twilight-princess-hd",
+    igdbSlug: "the-legend-of-zelda-twilight-princess-hd",
+    title: "The Legend of Zelda: Twilight Princess HD",
+    releases: [{ platform: "wii-u", date: "2016-03-04" }],
+  },
+  // The script also moved a seeded 2011 Wii U row to Wii; IGDB has the Wii release (its 2011-11-20 became IGDB's
+  // 2011-11-18 in release-dates-leftovers-2026-10-07.json)
+  {
+    game: "the-legend-of-zelda-skyward-sword",
+    igdbId: 534,
+    title: "The Legend of Zelda: Skyward Sword",
+    releases: [{ platform: "wii-u", date: "2016-09-01" }],
+    note: "Wii U eShop release",
+  },
+  { game: "the-legend-of-zelda-breath-of-the-wild", title: "The Legend of Zelda: Breath of the Wild", releases: [{ platform: "wii-u", date: "2017-03-03" }] },
+  { game: "the-legend-of-zelda-echoes-of-wisdom", title: "The Legend of Zelda: Echoes of Wisdom", releases: [{ platform: "switch", date: "2024-09-26" }] },
+
+  // fix-links-awakening-switch.ts: the 2019 Switch remake, its own Game (curation rule); its IGDB id and slug from
+  // ambiguous-families-2026-10-06.csv. The script's 2019 box art is this IGDB game's cover
+  {
+    game: "the-legend-of-zelda-links-awakening-1",
+    igdbId: 115284,
+    igdbSlug: "the-legend-of-zelda-links-awakening--1",
+    title: "The Legend of Zelda: Link's Awakening",
+    releases: [{ platform: "switch", date: "2019-09-20" }],
+  },
+
+  // import-live-a-live.ts: the Japan-only 1994 original, which the import's Western-release rule leaves out, and the
+  // 2022 HD-2D remake as its own Game (fix-live-a-live-covers.ts repaired a wrong IGDB match; the import goes by id).
+  // The original's IGDB slug: the remake is live-a-live--1 #191407 (igdb-ids-nextgen-2026-10-08.json)
+  {
+    game: "live-a-live",
+    igdbSlug: "live-a-live",
+    title: "Live A Live",
+    firstReleaseDate: "1994-09-02",
+    releases: [{ platform: "snes", dates: { JAPAN: "1994-09-02" } }],
+  },
+  {
+    game: "live-a-live-1",
+    igdbId: 191407,
+    igdbSlug: "live-a-live--1",
+    title: "Live A Live",
+    releases: [{ platform: "switch", date: "2022-07-22" }, { platform: "ps4", date: "2023-04-27" }, { platform: "ps5", date: "2023-04-27" }],
+  },
+
+  // import-metroid-full-pass.ts: families it created (IGDB ids from the release-dates and family-dates JSON files) and Virtual Console
+  // dates it fixed. Zero Mission Wii U (2016-01-14) and Other M Wii U (2016-12-08) became IGDB's 2015-03-12 and
+  // 2016-03-31 in release-dates-leftovers-2026-10-07.json
+  {
+    game: "metroid",
+    igdbId: 1101,
+    igdbSlug: "metroid",
+    title: "Metroid",
+    releases: [{ platform: "nes", date: "1987-08-01" }, { platform: "wii", date: "2007-07-20" }, { platform: "wii-u", date: "2013-07-11" }],
+    note: "NES 1987-08-15 and Wii 2007-08-13 in the script; release-dates-2026-10-06.json and release-dates-leftovers-2026-10-07.json set IGDB's",
+  },
+  { game: "metroid-samus-returns", igdbSlug: "metroid-samus-returns", title: "Metroid: Samus Returns", releases: [{ platform: "3ds", date: "2017-09-15" }] },
+  {
+    game: "metroid-dread",
+    igdbId: 15698,
+    igdbSlug: "metroid-dread",
+    title: "Metroid Dread",
+    releases: [{ platform: "switch", date: "2021-10-07" }],
+    note: "2021-10-08 in the script; release-dates-2026-10-06.json set IGDB's 2021-10-07",
+  },
+  { game: "super-metroid", title: "Super Metroid", releases: [{ platform: "wii", date: "2007-08-20" }, { platform: "wii-u", date: "2013-05-15" }] },
+  {
+    game: "metroid-fusion",
+    title: "Metroid Fusion",
+    releases: [{ platform: "wii-u", date: "2014-04-03" }, { platform: "3ds", date: "2011-12-16" }],
+    note: "3DS: Ambassador Program",
+  },
+  { game: "classic-nes-series-metroid", igdbId: 76247, title: "Classic NES Series: Metroid", releases: [{ platform: "gba", date: "2004-10-25" }] },
+  { game: "metroid-ii-return-of-samus", igdbId: 1102, title: "Metroid II: Return of Samus", releases: [{ platform: "3ds", date: "2011-11-24" }] },
+  { game: "metroid-prime-hunters", title: "Metroid Prime Hunters", releases: [{ platform: "wii-u", date: "2016-06-02" }] },
+
+  // import-donkey-kong-pass.ts and fix-dkc-gba-merge.ts (IGDB ids from release-dates-2026-10-06.json and
+  // ambiguous-families-2026-10-06.csv). The NA dates the scripts set on Donkey Kong Country SNES (1994-11-21),
+  // Jungle Beat GameCube (2005-03-14) and Donkey Kong 64 Wii U (2015-04-16) became IGDB's in
+  // release-dates-leftovers-2026-10-07.json. Families made from IGDB name searches with no id or slug recorded
+  // (Donkey Kong Jr., Donkey Kong 3, Donkey Kong (1994), Donkey Konga 1 and 2, Diddy Kong Racing DS, Donkey Kong
+  // Country Returns 3D and HD) come from the import
+  {
+    game: "donkey-kong-nes",
+    igdbId: 141959,
+    title: "Donkey Kong",
+    releases: [{ platform: "nes", date: "1986-06-15" }],
+    note: "1986-06-01 in the script; release-dates-2026-10-06.json set IGDB's 1986-06-15",
+  },
+  // The GBA port was its own family, Donkey Kong Country 2; fix-dkc-gba-merge.ts moved its Release here with the NA date
+  {
+    game: "donkey-kong-country-2-diddy-s-kong-quest",
+    igdbId: 1092,
+    title: "Donkey Kong Country 2: Diddy's Kong Quest",
+    releases: [{ platform: "snes", dates: { NORTH_AMERICA: "1995-11-20" } }, { platform: "gba", dates: { NORTH_AMERICA: "2004-11-15" } }],
+  },
+  {
+    game: "donkey-kong-country-3-dixie-kong-s-double-trouble",
+    igdbId: 1094,
+    title: "Donkey Kong Country 3: Dixie Kong's Double Trouble!",
+    releases: [{ platform: "gba", dates: { NORTH_AMERICA: "2005-11-07" } }],
+    note: "the GBA port was its own family, Donkey Kong Country 3",
+  },
+  { game: "donkey-kong-country-tropical-freeze", igdbId: 2923, title: "Donkey Kong Country: Tropical Freeze", releases: [{ platform: "switch", date: "2018-05-04" }] },
+  { game: "donkey-kong-jungle-beat", igdbId: 1097, title: "Donkey Kong Jungle Beat", releases: [{ platform: "wii", date: "2009-05-04" }] },
+  { game: "dk-jungle-climber", igdbId: 1099, title: "DK: Jungle Climber", releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2007-09-10" } }] },
+  { game: "dk-king-of-swing", igdbId: 1098, title: "DK: King of Swing", releases: [{ platform: "gba", dates: { NORTH_AMERICA: "2005-09-19" } }] },
+  // The 2024 Switch remake, its own Game (the script's "Remake" version); IGDB id and slug from ambiguous-families-2026-10-06.csv
+  {
+    game: "mario-vs-donkey-kong-1",
+    igdbId: 266674,
+    igdbSlug: "mario-vs-donkey-kong--1",
+    title: "Mario vs. Donkey Kong",
+    releases: [{ platform: "switch", date: "2024-02-16" }],
+  },
+
+  // import-kirby-pass.ts: families it created (IGDB ids from the release-dates and family-dates JSON files) and the NA dates it fixed.
+  // Kirby & the Amazing Mirror GBA (2004-10-18) became IGDB's 2004-07-02 in release-dates-leftovers-2026-10-07.json.
+  // Kirby's Dream Course, Kirby's Dream Land 2, Kirby's Extra Epic Yarn and Dedede's Drum Dash Deluxe were made from
+  // IGDB name searches with no id recorded and come from the import
+  {
+    game: "kirbys-avalanche",
+    igdbId: 3727,
+    title: "Kirby's Avalanche",
+    releases: [{ platform: "snes", date: "1995-02-01" }],
+    note: "1995-04-25 in the script; release-dates-2026-10-06.json set IGDB's 1995-02-01",
+  },
+  {
+    game: "kirby-super-star",
+    igdbId: 3719,
+    title: "Kirby Super Star",
+    releases: [{ platform: "snes", date: "1996-09-03" }],
+    note: "1996-09-20 in the script; release-dates-2026-10-06.json set IGDB's 1996-09-03",
+  },
+  { game: "kirbys-dream-land-3", title: "Kirby's Dream Land 3", releases: [{ platform: "snes", dates: { NORTH_AMERICA: "1997-11-27" } }] },
+  { game: "kirby-64-the-crystal-shards", title: "Kirby 64: The Crystal Shards", releases: [{ platform: "n64", dates: { NORTH_AMERICA: "2000-06-26" } }] },
+  { game: "kirby-nightmare-in-dream-land", igdbId: 3726, title: "Kirby: Nightmare in Dream Land", releases: [{ platform: "gba", dates: { NORTH_AMERICA: "2002-12-02" } }] },
+  { game: "kirby-mass-attack", title: "Kirby Mass Attack", releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2011-09-19" } }] },
+  { game: "kirby-battle-royale", title: "Kirby Battle Royale", releases: [{ platform: "3ds", dates: { NORTH_AMERICA: "2018-01-19" } }] },
+  { game: "kirby-triple-deluxe", title: "Kirby: Triple Deluxe", releases: [{ platform: "3ds", dates: { NORTH_AMERICA: "2014-05-02" } }] },
+  { game: "kirby-planet-robobot", title: "Kirby: Planet Robobot", releases: [{ platform: "3ds", dates: { NORTH_AMERICA: "2016-06-10" } }] },
+  { game: "kirbys-block-ball", title: "Kirby's Block Ball", releases: [{ platform: "game-boy", dates: { NORTH_AMERICA: "1996-05-01" } }] },
+
+  // import-paper-mario-pass.ts: Virtual Console and eShop dates, the 2024 Switch remake of The Thousand-Year Door as its
+  // own Game (IGDB id and slug from ambiguous-families-2026-10-06.csv), and the family it created
+  { game: "paper-mario", title: "Paper Mario", releases: [{ platform: "wii", date: "2007-04-16" }, { platform: "wii-u", date: "2015-04-30" }] },
+  { game: "super-paper-mario", title: "Super Paper Mario", releases: [{ platform: "wii-u", date: "2016-06-16" }] },
+  {
+    game: "paper-mario-the-thousand-year-door-1",
+    igdbId: 266690,
+    igdbSlug: "paper-mario-the-thousand-year-door--1",
+    title: "Paper Mario: The Thousand-Year Door",
+    releases: [{ platform: "switch", date: "2024-05-23" }],
+  },
+  {
+    game: "paper-mario-color-splash",
+    igdbId: 18169,
+    igdbSlug: "paper-mario-color-splash",
+    title: "Paper Mario: Color Splash",
+    releases: [{ platform: "wii-u", date: "2016-10-06" }],
+    note: "2016-10-07 in the script; release-dates-2026-10-06.json set IGDB's 2016-10-06",
+  },
+
+  // import-mario-luigi-pass.ts: dates it fixed and families it created, the 3DS remakes as their own Games
+  // (IGDB ids from release-dates-2026-10-06.json)
+  { game: "mario-luigi-superstar-saga", title: "Mario & Luigi: Superstar Saga", releases: [{ platform: "wii-u", date: "2014-04-03" }] },
+  { game: "mario-luigi-partners-in-time", title: "Mario & Luigi: Partners in Time", releases: [{ platform: "wii-u", date: "2015-06-25" }] },
+  {
+    game: "mario-luigi-paper-jam",
+    title: "Mario & Luigi: Paper Jam",
+    releases: [{ platform: "3ds", dates: { NORTH_AMERICA: "2016-01-22" } }],
+    note: "was seeded with the EU/JP date",
+  },
+  {
+    game: "mario-and-luigi-dream-team",
+    igdbId: 3365,
+    igdbSlug: "mario-and-luigi-dream-team",
+    title: "Mario & Luigi: Dream Team",
+    releases: [{ platform: "3ds", date: "2013-07-12" }],
+    note: "2013-08-11 in the script; release-dates-2026-10-06.json set IGDB's 2013-07-12",
+  },
+  {
+    game: "mario-and-luigi-superstar-saga-plus-bowsers-minions",
+    igdbId: 37151,
+    igdbSlug: "mario-and-luigi-superstar-saga-plus-bowsers-minions",
+    title: "Mario & Luigi: Superstar Saga + Bowser's Minions",
+    releases: [{ platform: "3ds", date: "2017-10-05" }],
+    note: "2017-10-06 in the script; release-dates-2026-10-06.json set IGDB's 2017-10-05",
+  },
+  {
+    game: "mario-and-luigi-bowsers-inside-story-plus-bowser-jrs-journey",
+    igdbSlug: "mario-and-luigi-bowsers-inside-story-plus-bowser-jrs-journey",
+    title: "Mario & Luigi: Bowser's Inside Story + Bowser Jr.'s Journey",
+    releases: [{ platform: "3ds", date: "2019-01-11" }],
+  },
+
+  // import-super-mario-rpg.ts: the 2023 Switch remake, its own Game. The original's Virtual Console dates (Wii
+  // 2008-09-01, Wii U 2016-06-30) became IGDB's in release-dates-leftovers-2026-10-07.json
+  { game: "super-mario-rpg-2023", title: "Super Mario RPG", releases: [{ platform: "switch", date: "2023-11-17" }] },
+  // import-super-mario-64-ds.ts: its own Game from IGDB (the script's date was IGDB's)
+  { game: "super-mario-64-ds", igdbSlug: "super-mario-64-ds", title: "Super Mario 64 DS", releases: [{ platform: "nds" }] },
+
+  // fix-final-fantasy-iii.ts and fix-final-fantasy-series.ts: the mainline families they created, with the regions
+  // their comments give. The Japan-only Famicom and Super Famicom originals are left out by the import's
+  // Western-release rule. The DS 3D remakes were "Remake" versions of these families; IGDB lists their DS releases
+  // under final-fantasy-iii #393 and final-fantasy-iv #399 (ambiguous-families-2026-10-06.csv), so they stay there.
+  // The Pixel Remasters of II to VI stay their own Games (6a ruling)
+  {
+    game: "final-fantasy-ii",
+    igdbSlug: "final-fantasy-ii",
+    title: "Final Fantasy II",
+    firstReleaseDate: "1988-12-17",
+    releases: [{ platform: "nes", dates: { JAPAN: "1988-12-17" } }],
+  },
+  {
+    game: "final-fantasy-iii",
+    igdbSlug: "final-fantasy-iii",
+    title: "Final Fantasy III",
+    firstReleaseDate: "1990-04-27",
+    releases: [
+      { platform: "nes", dates: { JAPAN: "1990-04-27" } },
+      { platform: "nds", dates: { NORTH_AMERICA: "2006-11-14" }, cover: { igdbSlugs: ["final-fantasy-iii-3d-remake", "final-fantasy-iii--1"] } },
+    ],
+  },
+  {
+    game: "final-fantasy-iv",
+    igdbSlug: "final-fantasy-iv",
+    title: "Final Fantasy IV",
+    firstReleaseDate: "1991-11-23",
+    releases: [
+      { platform: "snes", dates: { NORTH_AMERICA: "1991-11-23" } },
+      { platform: "nds", date: "2008-07-22", cover: { igdbSlugs: ["final-fantasy-iv-3d-remake", "final-fantasy-iv--1"] } },
+    ],
+    note: "sold in North America as Final Fantasy II",
+  },
+  {
+    game: "final-fantasy-v",
+    igdbSlug: "final-fantasy-v",
+    title: "Final Fantasy V",
+    firstReleaseDate: "1992-12-06",
+    releases: [{ platform: "snes", dates: { JAPAN: "1992-12-06" } }],
+  },
+  // IGDB id from ambiguous-families-2026-10-06.csv; the merges fold the PS4, Switch and Xbox One port (#207026) in
+  {
+    game: "final-fantasy-vii",
+    igdbId: 427,
+    igdbSlug: "final-fantasy-vii",
+    title: "Final Fantasy VII",
+    releases: [
+      { platform: "ps1", date: "1997-09-07" },
+      { platform: "ps4", date: "2015-12-05" },
+      { platform: "switch", date: "2019-03-26" },
+      { platform: "xbox-one", date: "2019-03-26" },
+    ],
+  },
+  // The Xbox One row was backward compatibility (releaseFixes); the real platforms
+  { game: "final-fantasy-xiii-2", title: "Final Fantasy XIII-2", releases: [{ platform: "xbox-360" }, { platform: "ps3", date: "2012-01-31" }] },
 ];
 
-export const relations: CuratedRelation[] = [];
+export const relations: CuratedRelation[] = [
+  // Remakes the series scripts record (as a "Remake" version, or as their own family with a distinct title), linked
+  // here in case IGDB's remakes don't list them
+  {
+    game: "the-legend-of-zelda-links-awakening-1",
+    igdbId: 115284,
+    kind: "REMAKE_OF",
+    of: { game: "the-legend-of-zelda-links-awakening", igdbId: 1028 },
+    note: "fix-links-awakening-switch.ts: the 2019 Switch remake",
+  },
+  {
+    game: "paper-mario-the-thousand-year-door-1",
+    igdbId: 266690,
+    kind: "REMAKE_OF",
+    of: { game: "paper-mario-the-thousand-year-door", igdbId: 3349 },
+    note: "import-paper-mario-pass.ts: the 2024 Switch remake",
+  },
+  {
+    game: "mario-vs-donkey-kong-1",
+    igdbId: 266674,
+    kind: "REMAKE_OF",
+    of: { game: "mario-vs-donkey-kong", igdbId: 6505 },
+    note: "import-donkey-kong-pass.ts: the 2024 Switch remake",
+  },
+  { game: "live-a-live-1", igdbId: 191407, kind: "REMAKE_OF", of: { game: "live-a-live", title: "Live A Live" }, note: "import-live-a-live.ts: the 2022 HD-2D remake" },
+  {
+    game: "super-mario-rpg-2023",
+    title: "Super Mario RPG",
+    kind: "REMAKE_OF",
+    of: { game: "super-mario-rpg-legend-of-the-seven-stars", igdbId: 5418 },
+    note: "import-super-mario-rpg.ts: the 2023 Switch remake of Legend of the Seven Stars",
+  },
+  {
+    game: "super-mario-64-ds",
+    title: "Super Mario 64 DS",
+    kind: "REMAKE_OF",
+    of: { game: "super-mario-64", igdbId: 1074 },
+    note: "import-super-mario-64-ds.ts: an enhanced remake with new content",
+  },
+  {
+    game: "mario-and-luigi-superstar-saga-plus-bowsers-minions",
+    igdbId: 37151,
+    kind: "REMAKE_OF",
+    of: { game: "mario-luigi-superstar-saga", title: "Mario & Luigi: Superstar Saga" },
+    note: "import-mario-luigi-pass.ts: the 3DS remake",
+  },
+  {
+    game: "mario-and-luigi-bowsers-inside-story-plus-bowser-jrs-journey",
+    title: "Mario & Luigi: Bowser's Inside Story + Bowser Jr.'s Journey",
+    kind: "REMAKE_OF",
+    of: { game: "mario-luigi-bowsers-inside-story", title: "Mario & Luigi: Bowser's Inside Story" },
+    note: "import-mario-luigi-pass.ts: the 3DS remake",
+  },
+];
 
 export const dlcs: CuratedDlc[] = [
   // import-switch2-special-editions.ts: the Elden Ring Tarnished Edition's description says it includes this expansion
@@ -537,7 +872,7 @@ export const editions: CuratedEdition[] = [
     name: "Deluxe",
     cover: { igdbSlugs: ["new-super-mario-bros-u-deluxe"] },
     releases: [{ platform: "switch" }],
-    note: "was its own family, New Super Mario Bros. U Deluxe",
+    note: "was its own family, New Super Mario Bros. U Deluxe (import-nsmbu-deluxe.ts made it from IGDB)",
   },
   { game: "hyrule-warriors", title: "Hyrule Warriors", name: "Definitive Edition", releases: [{ platform: "switch", date: "2018-05-18" }], note: "was its own family, Hyrule Warriors: Definitive Edition" },
   { game: "mario-kart-8", title: "Mario Kart 8", name: "Deluxe", cover: { igdbSlugs: ["mario-kart-8-deluxe"] }, releases: [{ platform: "switch", date: "2017-04-28" }] },
@@ -613,7 +948,7 @@ export const editions: CuratedEdition[] = [
   },
 
   // add-switch2-editions.ts (names, covers, the launch date it created them with), with the dates
-  // import-switch2-special-editions.ts set
+  // import-switch2-special-editions.ts set. import-wonder.ts names the Wonder Edition and its cover slug the same way
   {
     game: "the-legend-of-zelda-breath-of-the-wild",
     title: "The Legend of Zelda: Breath of the Wild",
@@ -868,9 +1203,52 @@ export const editions: CuratedEdition[] = [
     releases: [{ platform: "switch", igdbId: 217562 }],
   },
 
-  // Covers only, for Editions other scripts make (Task 6b and 6c fold these into their entries):
-  // fix-split-shared-edition-versions.ts (Gold Edition, Director's Cut, Inferno) and fix-version-covers.ts (DX,
-  // Anniversary Edition). Game IGDB ids from scripts/data/igdb-ids-nextgen-2026-10-08.json and
+  // import-zelda-pass.ts (the Game Boy Color release and date), with the cover fix-version-covers.ts set. The family's
+  // IGDB id from ambiguous-families-2026-10-06.csv
+  {
+    game: "the-legend-of-zelda-links-awakening",
+    igdbId: 1028,
+    title: "The Legend of Zelda: Link's Awakening",
+    name: "DX",
+    cover: { igdbSlugs: ["the-legend-of-zelda-links-awakening-dx"] },
+    releases: [{ platform: "game-boy-color", date: "1998-12-01" }],
+  },
+  // import-metroid-prime-remastered.ts: a remaster of the GameCube game (its IGDB id from ambiguous-families-2026-10-06.csv)
+  {
+    game: "metroid-prime",
+    igdbId: 1105,
+    title: "Metroid Prime",
+    name: "Remastered",
+    cover: { igdbSlugs: ["metroid-prime-remastered"] },
+    releases: [{ platform: "switch", date: "2023-02-08" }],
+  },
+  // import-metroid-full-pass.ts names the Switch 2 Release's Edition. It gives no date: this is the launch date that
+  // import-switch2-special-editions.ts gives the cross-gen Switch Release (games, above)
+  {
+    game: "metroid-prime-4-beyond",
+    title: "Metroid Prime 4: Beyond",
+    name: "Nintendo Switch 2 Edition",
+    releases: [{ platform: "switch-2", moveFrom: "Standard", date: "2025-12-04" }],
+  },
+  // import-ff-collections-pixel-remasters.ts: the Pixel Remaster as an Edition. The merges fold it (#158980) under
+  // Standard, with its own IGDB cover; IGDB ids and dates as ambiguous-families-2026-10-06.csv has them. The script's
+  // cover slugs (final-fantasy-pixel-remaster, final-fantasy--pixel-remaster) aren't the Pixel Remaster's IGDB slug
+  // (final-fantasy--3 there), so they're left out
+  {
+    game: "final-fantasy",
+    igdbId: 385,
+    title: "Final Fantasy",
+    name: "Pixel Remaster",
+    releases: [
+      { platform: "steam", igdbId: 158980, date: "2021-07-28" },
+      { platform: "ps4", igdbId: 158980, date: "2023-04-19" },
+      { platform: "switch", igdbId: 158980, date: "2023-04-19" },
+    ],
+  },
+
+  // Covers only, for Editions other scripts make (Task 6c folds these into its entries):
+  // fix-split-shared-edition-versions.ts (Gold Edition, Director's Cut, Inferno) and fix-version-covers.ts
+  // (Anniversary Edition). Game IGDB ids from scripts/data/igdb-ids-nextgen-2026-10-08.json and
   // year-title-duplicates-2026-10-08.json.
   { game: "resident-evil-7-biohazard", name: "Gold Edition", cover: { igdbSlugs: ["resident-evil-7-biohazard-gold-edition"] } },
   { game: "resident-evil-village", name: "Gold Edition", cover: { igdbSlugs: ["resident-evil-village-gold-edition"] } },
@@ -878,12 +1256,6 @@ export const editions: CuratedEdition[] = [
   { game: "resident-evil-4-2023", igdbId: 132181, name: "Gold Edition", cover: { igdbSlugs: ["resident-evil-4-gold-edition", "resident-evil-4-remake-gold-edition"] } },
   { game: "resident-evil", name: "Director's Cut", cover: { igdbSlugs: ["resident-evil-directors-cut"] } },
   { game: "alone-in-the-dark-2008", igdbId: 1958, name: "Inferno", cover: { igdbSlugs: ["alone-in-the-dark-inferno"] } },
-  {
-    game: "the-legend-of-zelda-links-awakening",
-    title: "The Legend of Zelda: Link's Awakening",
-    name: "DX",
-    cover: { igdbSlugs: ["the-legend-of-zelda-links-awakening-dx"] },
-  },
   {
     game: "teenage-mutant-ninja-turtles-shredders-revenge",
     title: "Teenage Mutant Ninja Turtles: Shredder's Revenge",
@@ -1071,6 +1443,18 @@ export const releaseFixes: ReleaseFix[] = [
   { kind: "remove", game: "beta-bloc", igdbId: 44504, platform: "ps5", note: "the store sells it on PSP and Vita only (PS Store \"Beta Bloc\" platforms ['PS Vita', 'PSP'])" },
   { kind: "remove", game: "sundered", igdbId: 24428, platform: "xbox-series", note: "the store sells the Xbox One version only, which the family already has (Microsoft Store 9P6QQG59N2P3 Sundered®: Eldritch Edition gen9=no console=yes)" },
   { kind: "remove", game: "super-bowl-trivia-challenge", igdbId: 88832, platform: "xbox-series", note: "the store sells the Xbox One version only, which the family already has (Microsoft Store 9P12ZJJQSWS0 The Super Bowl Trivia Challenge gen9=no console=yes)" },
+
+  // import-donkey-kong-pass.ts and import-kirby-pass.ts: cancelled games the old catalog had seeded as real. The Kirby pass
+  // also dropped "Kirby's Air Ride" (an empty duplicate of Kirby Air Ride, no Releases) and "Untitled Kirby Game"
+  // (a placeholder with no platform named)
+  { kind: "remove", game: "donkey-kong-racing", title: "Donkey Kong Racing", platform: "gamecube", note: "cancelled" },
+  { kind: "remove", game: "diddy-kong-pilot", title: "Diddy Kong Pilot", platform: "gba", note: "cancelled" },
+  { kind: "remove", game: "donkey-kong-coconut-crackers", title: "Donkey Kong: Coconut Crackers", platform: "gba", note: "cancelled" },
+  { kind: "remove", game: "kid-kirby", title: "Kid Kirby", platform: "snes", note: "cancelled" },
+  { kind: "remove", game: "kirby-bowl-64", title: "Kirby Bowl 64", platform: "n64", note: "cancelled" },
+  // fix-final-fantasy-series.ts
+  { kind: "remove", game: "final-fantasy-xiii-2", title: "Final Fantasy XIII-2", platform: "xbox-one", note: "backward compatibility only; the game is on Xbox 360 and PS3 (games)" },
+  { kind: "remove", game: "final-fantasy-xv", title: "Final Fantasy XV", platform: "switch", note: "never shipped on Switch" },
 ];
 
 export const switch2Editions: Switch2Edition[] = [
