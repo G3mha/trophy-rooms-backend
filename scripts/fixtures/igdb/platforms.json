@@ -1,0 +1,5 @@
+[
+  { "id": 130, "name": "Nintendo Switch", "slug": "switch", "versions": [
+    { "id": 77, "name": "Nintendo Switch", "platform_version_release_dates": [{ "date": 1488499200, "release_region": 8, "human": "Mar 03, 2017" }] }
+  ] }
+]

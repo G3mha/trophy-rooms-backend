@@ -253,58 +253,283 @@ function getTwitchClientSecret(): string {
   return clientSecret;
 }
 
+// ---------------------------------------------------------------------------
+// Client: replaceable transport, token cache, 4 requests/second limiter and
+// retries with exponential backoff. Every IGDB call in the repo goes through
+// igdb.request (igdbRequest is the old name for it).
+// ---------------------------------------------------------------------------
+
+export interface IgdbTransport {
+  /** Twitch client_credentials token. */
+  fetchToken(): Promise<{ access_token: string; expires_in: number }>;
+  /** POST a query to https://api.igdb.com/v4/<endpoint>. Throws on network errors. */
+  post(endpoint: string, body: string, token: string): Promise<{ status: number; text: string }>;
+}
+
+export interface IgdbClock {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+
+const IGDB_MIN_INTERVAL_MS = 250; // 4 requests per second
+const IGDB_MAX_TRIES = 3;
+const IGDB_BACKOFF_MS = 1000; // waits 1 s, then 2 s between tries
+
+const realClock: IgdbClock = {
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
+const defaultTransport: IgdbTransport = {
+  async fetchToken() {
+    const response = await fetch(
+      `https://id.twitch.tv/oauth2/token?client_id=${getTwitchClientId()}&client_secret=${getTwitchClientSecret()}&grant_type=client_credentials`,
+      { method: "POST" }
+    );
+    if (!response.ok) {
+      throw new Error(`Failed to get IGDB token: ${response.statusText}`);
+    }
+    return (await response.json()) as IGDBToken;
+  },
+  async post(endpoint, body, token) {
+    const response = await fetch(`https://api.igdb.com/v4/${endpoint}`, {
+      method: "POST",
+      headers: {
+        "Client-ID": getTwitchClientId(),
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "text/plain",
+      },
+      body,
+    });
+    return { status: response.status, text: await response.text() };
+  },
+};
+
+let transport: IgdbTransport = defaultTransport;
+let clock: IgdbClock = realClock;
 let cachedToken: { token: string; expiresAt: number } | null = null;
+let nextSlotAt = 0;
+
+/** Swap the HTTP layer (tests). Pass null to restore the real one. Resets the token cache. */
+export function setIgdbTransport(next: IgdbTransport | null): void {
+  transport = next ?? defaultTransport;
+  cachedToken = null;
+}
+
+/** Swap the clock and sleep (tests). Pass null to restore the real ones. Resets the limiter. */
+export function setIgdbClock(next: IgdbClock | null): void {
+  clock = next ?? realClock;
+  nextSlotAt = 0;
+}
 
 export async function getIGDBToken(): Promise<string> {
-  if (cachedToken && Date.now() < cachedToken.expiresAt) {
+  if (cachedToken && clock.now() < cachedToken.expiresAt) {
     return cachedToken.token;
   }
-
-  const clientId = getTwitchClientId();
-  const clientSecret = getTwitchClientSecret();
-
-  const response = await fetch(
-    `https://id.twitch.tv/oauth2/token?client_id=${clientId}&client_secret=${clientSecret}&grant_type=client_credentials`,
-    { method: "POST" }
-  );
-
-  if (!response.ok) {
-    throw new Error(`Failed to get IGDB token: ${response.statusText}`);
-  }
-
-  const data: IGDBToken = await response.json();
-
+  const data = await transport.fetchToken();
   cachedToken = {
     token: data.access_token,
-    expiresAt: Date.now() + (data.expires_in - 60) * 1000,
+    expiresAt: clock.now() + (data.expires_in - 60) * 1000,
   };
-
   return cachedToken.token;
 }
 
-export async function igdbRequest<T>(
-  endpoint: string,
-  query: string
-): Promise<T> {
-  const token = await getIGDBToken();
-  const clientId = getTwitchClientId();
+// Reserves the next 250 ms slot synchronously, so concurrent callers queue up.
+async function waitForSlot(): Promise<void> {
+  const slot = Math.max(clock.now(), nextSlotAt);
+  nextSlotAt = slot + IGDB_MIN_INTERVAL_MS;
+  const wait = slot - clock.now();
+  if (wait > 0) await clock.sleep(wait);
+}
 
-  const response = await fetch(`https://api.igdb.com/v4/${endpoint}`, {
-    method: "POST",
-    headers: {
-      "Client-ID": clientId,
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "text/plain",
-    },
-    body: query,
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`IGDB API error: ${response.status} - ${errorText}`);
+async function request<T>(endpoint: string, body: string): Promise<T> {
+  let lastProblem = "";
+  for (let attempt = 1; attempt <= IGDB_MAX_TRIES; attempt++) {
+    if (attempt > 1) await clock.sleep(IGDB_BACKOFF_MS * 2 ** (attempt - 2));
+    await waitForSlot();
+    try {
+      const token = await getIGDBToken();
+      const { status, text } = await transport.post(endpoint, body, token);
+      if (status >= 200 && status < 300) {
+        return JSON.parse(text) as T;
+      }
+      if (status === 401) cachedToken = null;
+      if (status !== 429 && status < 500) {
+        throw new IgdbFatalError(`IGDB API error: ${status} - ${text}`);
+      }
+      lastProblem = `${status} - ${text}`;
+    } catch (error) {
+      if (error instanceof IgdbFatalError) throw error;
+      lastProblem = error instanceof Error ? error.message : String(error);
+    }
   }
+  throw new Error(`IGDB request to ${endpoint} failed after ${IGDB_MAX_TRIES} tries: ${lastProblem}`);
+}
 
-  return response.json();
+class IgdbFatalError extends Error {}
+
+export const igdb = { request };
+
+/** The old name; same throttling and retries. */
+export function igdbRequest<T>(endpoint: string, query: string): Promise<T> {
+  return request<T>(endpoint, query);
+}
+
+// ---------------------------------------------------------------------------
+// Typed fetchers for the catalog import
+// ---------------------------------------------------------------------------
+
+const IGDB_PAGE = 500;
+
+function chunk<T>(items: T[], size = IGDB_PAGE): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+// Pages through an endpoint until a short page; `query(offset)` builds the body.
+async function pageAll<T>(endpoint: string, query: (offset: number) => string): Promise<T[]> {
+  const all: T[] = [];
+  for (let offset = 0; ; offset += IGDB_PAGE) {
+    const page = await request<T[]>(endpoint, query(offset));
+    all.push(...page);
+    if (page.length < IGDB_PAGE) return all;
+  }
+}
+
+export interface IgdbCandidateGame extends IGDBGame {
+  ports?: number[];
+  involved_companies?: { company: number; developer: boolean }[];
+}
+
+export const PLATFORM_GAME_FIELDS =
+  "id, name, slug, summary, cover.image_id, first_release_date, category, game_type, rating_count, keywords.name, websites.url, ports, involved_companies.company, involved_companies.developer";
+
+/** One page (500) of main games on a platform that are not editions of another game. */
+export function fetchPlatformGames(
+  platformIgdbId: number,
+  { offset = 0 }: { offset?: number } = {}
+): Promise<IgdbCandidateGame[]> {
+  return request<IgdbCandidateGame[]>(
+    "games",
+    `fields ${PLATFORM_GAME_FIELDS};
+where platforms = (${platformIgdbId}) & game_type = 0 & version_parent = null;
+sort name asc;
+offset ${offset};
+limit ${IGDB_PAGE};`
+  );
+}
+
+export async function fetchGamesByIds<T = IGDBGame>(ids: number[], fields: string): Promise<T[]> {
+  const out: T[] = [];
+  for (const part of chunk(ids)) {
+    out.push(...(await request<T[]>("games", `fields ${fields};\nwhere id = (${part.join(",")});\nlimit ${part.length};`)));
+  }
+  return out;
+}
+
+export interface IgdbReleaseDateRow {
+  game: number;
+  date?: number;
+  platform?: number;
+  release_region?: number;
+  status?: { name: string };
+}
+
+export async function fetchReleaseDates(gameIds: number[]): Promise<IgdbReleaseDateRow[]> {
+  const out: IgdbReleaseDateRow[] = [];
+  for (const part of chunk(gameIds)) {
+    out.push(
+      ...(await pageAll<IgdbReleaseDateRow>(
+        "release_dates",
+        (offset) => `fields game, date, platform, release_region, status.name;
+where game = (${part.join(",")});
+sort id asc;
+offset ${offset};
+limit ${IGDB_PAGE};`
+      ))
+    );
+  }
+  return out;
+}
+
+export interface IgdbEditionRow {
+  id: number;
+  name: string;
+  slug?: string;
+  version_parent: number;
+  version_title?: string;
+  cover?: { id: number; image_id: string };
+  first_release_date?: number;
+  platforms?: number[];
+}
+
+/** Games whose version_parent is one of parentIds (Deluxe, GOTY, Director's Cut ...). */
+export async function fetchEditionsOf(parentIds: number[]): Promise<IgdbEditionRow[]> {
+  const out: IgdbEditionRow[] = [];
+  for (const part of chunk(parentIds)) {
+    out.push(
+      ...(await pageAll<IgdbEditionRow>(
+        "games",
+        (offset) => `fields id, name, slug, version_parent, version_title, cover.image_id, first_release_date, platforms;
+where version_parent = (${part.join(",")});
+sort id asc;
+offset ${offset};
+limit ${IGDB_PAGE};`
+      ))
+    );
+  }
+  return out;
+}
+
+export interface IgdbRelatedRow {
+  id: number;
+  remakes?: number[];
+  remasters?: number[];
+  ports?: number[];
+  dlcs?: number[];
+  expansions?: number[];
+  standalone_expansions?: number[];
+}
+
+export function fetchRelatedGames(ids: number[]): Promise<IgdbRelatedRow[]> {
+  return fetchGamesByIds<IgdbRelatedRow>(ids, "id, remakes, remasters, ports, dlcs, expansions, standalone_expansions");
+}
+
+/** The game a cover image belongs to, or null when IGDB has no such cover. */
+export async function fetchGameByCoverImageId(imageId: string): Promise<number | null> {
+  if (!/^[A-Za-z0-9_-]+$/.test(imageId)) throw new Error(`Invalid IGDB image id: ${imageId}`);
+  const rows = await request<{ image_id: string; game?: number }[]>(
+    "covers",
+    `fields image_id, game;\nwhere image_id = "${imageId}";\nlimit 1;`
+  );
+  return rows[0]?.game ?? null;
+}
+
+export interface IgdbPlatformVersionRow {
+  id: number;
+  name: string;
+  slug?: string;
+  versions?: {
+    id: number;
+    name: string;
+    platform_version_release_dates?: { date?: number; release_region?: number; human?: string }[];
+  }[];
+}
+
+export async function fetchPlatformVersions(platformIgdbIds: number[]): Promise<IgdbPlatformVersionRow[]> {
+  const out: IgdbPlatformVersionRow[] = [];
+  for (const part of chunk(platformIgdbIds)) {
+    out.push(
+      ...(await request<IgdbPlatformVersionRow[]>(
+        "platforms",
+        `fields id, name, slug, versions.name, versions.platform_version_release_dates.date, versions.platform_version_release_dates.release_region, versions.platform_version_release_dates.human;
+where id = (${part.join(",")});
+limit ${part.length};`
+      ))
+    );
+  }
+  return out;
 }
 
 export function getCoverUrl(

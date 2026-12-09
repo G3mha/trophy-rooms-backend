@@ -1,0 +1,4 @@
+[
+  { "id": 1001, "name": "Alpha Quest", "slug": "alpha-quest", "summary": "A test game.", "cover": { "id": 1, "image_id": "co1aaa" }, "first_release_date": 1000000000, "category": 0, "game_type": 0, "rating_count": 12, "ports": [1002], "involved_companies": [{ "company": 7, "developer": true }] },
+  { "id": 1003, "name": "Beta Run", "slug": "beta-run", "first_release_date": 1100000000, "game_type": 0, "rating_count": 0 }
+]
