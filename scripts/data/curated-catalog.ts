@@ -909,6 +909,9 @@ export const games: CuratedGame[] = [
     ],
   },
   { game: "final-fantasy-iv", igdbId: 399, igdbSlug: "final-fantasy-iv", title: "Final Fantasy IV", releases: [{ platform: "nds", date: "2008-07-22" }] },
+  // VI is #426, which IGDB names by its North American SNES title, Final Fantasy III, so the import makes it
+  // final-fantasy-iii-7; it takes its own name (R36)
+  { game: "final-fantasy-vi", igdbId: 426, title: "Final Fantasy VI", retitle: true },
   {
     game: "final-fantasy-v",
     igdbSlug: "final-fantasy-v",
@@ -2005,7 +2008,7 @@ export const editions: CuratedEdition[] = [
       ["final-fantasy-iii-1", 77234, 158982, "2021-07-28"],
       ["final-fantasy-iv-1", 16587, 158983, "2021-09-08"],
       ["final-fantasy-v", 419, 158984, "2021-11-10"],
-      ["final-fantasy-iii-7", 426, 158985, "2022-02-23"],
+      ["final-fantasy-vi", 426, 158985, "2022-02-23"],
     ] as const
   ).map(([game, igdbId, remaster, first]) => ({
     game,
@@ -2908,14 +2911,15 @@ export const compilations: CuratedCompilation[] = [
   // import-ff-collections-pixel-remasters.ts: the NA PS1 collections with their carriers (dated as the bundle), and
   // the physical I-VI Pixel Remaster Collection (PS4, Switch). FF IV's and Chrono Trigger's PS1 pieces are the
   // non-western #282725 and #263446. The members are the originals (R19, 11b): VI is #426, which IGDB names by its North
-  // American SNES title, Final Fantasy III, and each Pixel Remaster is its original's Pixel Remaster Edition
+  // American SNES title, Final Fantasy III, until its games entry retitles it (R36); each Pixel Remaster is its original's
+  // Pixel Remaster Edition
   {
     name: "Final Fantasy Anthology",
     igdbSlugs: ["final-fantasy-anthology"],
     date: "1999-09-30",
     members: [
       { game: "final-fantasy-v", igdbId: 419, pieces: [288349], only: ["ps1"] },
-      { game: "final-fantasy-iii-7", igdbId: 426, pieces: [288348], only: ["ps1"] },
+      { game: "final-fantasy-vi", igdbId: 426, pieces: [288348], only: ["ps1"] },
     ],
     products: [physical("ps1", { region: "NORTH_AMERICA" })],
     note: "FF V and VI",
@@ -2953,7 +2957,7 @@ export const compilations: CuratedCompilation[] = [
       { game: "final-fantasy-iii-1", igdbId: 77234, edition: "Pixel Remaster" },
       { game: "final-fantasy-iv-1", igdbId: 16587, edition: "Pixel Remaster" },
       { game: "final-fantasy-v", igdbId: 419, edition: "Pixel Remaster" },
-      { game: "final-fantasy-iii-7", igdbId: 426, edition: "Pixel Remaster" },
+      { game: "final-fantasy-vi", igdbId: 426, edition: "Pixel Remaster" },
     ],
     products: [physical("ps4"), physical("switch")],
     note: "the Pixel Remasters are sold alone too",
