@@ -1483,6 +1483,22 @@ export const games: CuratedGame[] = [
     firstReleaseDate: "2005-08-28",
     releases: [{ platform: "gba", dates: { JAPAN: "2005-08-28" } }],
   },
+  // Super Mario Bros. 2 (#1067): IGDB has it as a port (game_type 11) of Yume Koujou: Doki Doki Panic (#41233, Famicom Disk
+  // System, Japan-only), which no import makes, so neither is it. Its GBA Release is the Super Mario Advance version (#270345),
+  // which IGDB calls a remake but is the All-Stars version enhanced, not rebuilt from scratch: carrying that id, it keeps
+  // import-game-relations.ts from making it a Game. The cartridge is a compilation (compilations). Its Wii, Wii U and 3DS
+  // listings are Virtual Console (R21), left out
+  {
+    game: "super-mario-bros-2",
+    igdbId: 1067,
+    igdbSlug: "super-mario-bros-2",
+    title: "Super Mario Bros. 2",
+    firstReleaseDate: "1988-10-09",
+    releases: [
+      { platform: "nes", dates: { NORTH_AMERICA: "1988-10-09", EUROPE: "1989-04-28" } },
+      { platform: "gba", igdbId: 270345, dates: { NORTH_AMERICA: "2001-06-11", EUROPE: "2001-06-22" } },
+    ],
+  },
 ];
 
 export const relations: CuratedRelation[] = [
@@ -2605,7 +2621,7 @@ export const switch2Editions: Switch2Edition[] = [
 
 // R26: a compilation is sold as a disc or cartridge by platform; Steam (a pc storefront) and the Wii U eShop sell it
 // as a download
-const CARTRIDGE_PLATFORMS = new Set(["switch", "3ds", "nds"]);
+const CARTRIDGE_PLATFORMS = new Set(["switch", "3ds", "nds", "gba"]);
 const physical = (platform: string, more: Partial<CompilationProduct> = {}): CompilationProduct => ({
   platform,
   format: CARTRIDGE_PLATFORMS.has(platform) ? "CARTRIDGE" : "DISC",
@@ -3037,4 +3053,16 @@ export const compilations: CuratedCompilation[] = [
     note: "remaster collection",
   },
   // Castlevania Double Pack: no script in scripts/ holds its data, so it's left out (R22)
+
+  // 11c: owned compilations, whose cached copies name the compilation's own IGDB game, so the restore finds them by name
+  // (IGDB, fetched 2026-12-09). Super Mario Advance (#81197, a bundle) holds SMB2's GBA version (#270345) and Mario Bros.
+  // (#192277), which isn't in the catalog: its original is an arcade game, its NES version a port
+  {
+    name: "Super Mario Advance",
+    igdbSlugs: ["super-mario-advance"],
+    date: "2001-06-11",
+    members: [{ game: "super-mario-bros-2", igdbId: 1067, only: ["gba"] }],
+    products: [physical("gba")],
+    note: "SMB2's GBA version is sold only in it",
+  },
 ];
