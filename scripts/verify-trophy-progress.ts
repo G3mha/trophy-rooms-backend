@@ -705,6 +705,86 @@ try {
     check("the owner sees every tick", ownView?.run.achievements.length, 3);
     check("another signed-in user sees them too", (await profile(other)).length, 1);
   }
+
+  console.log("Sell list");
+
+  {
+    const f = await fixture();
+    const other = await stranger();
+    const product = await productHolding(f.release);
+    const mine = await prisma.copy.create({ data: { userId: f.user.id, productId: product.id } });
+    const theirs = await prisma.copy.create({ data: { userId: other.id, productId: product.id } });
+    type SellItem = { id: string; price: number | null; status: string; copy: { id: string } };
+    type SellResult = { success: boolean; error: Failure; item: SellItem | null };
+    const SELL_RESULT = "success error { code field } item { id price status copy { id } }";
+    const ADD = `mutation($input: AddToSellListInput!) { addToSellList(input: $input) { ${SELL_RESULT} } }`;
+    const UPDATE = `mutation($id: ID!, $input: UpdateSellListItemInput!) { updateSellListItem(id: $id, input: $input) { ${SELL_RESULT} } }`;
+    const SOLD = `mutation($id: ID!, $input: MarkAsSoldInput!) { markAsSold(id: $id, input: $input) { ${SELL_RESULT} } }`;
+    const REMOVE = `mutation($id: ID!) { removeFromSellList(id: $id) { ${SELL_RESULT} } }`;
+
+    check("addToSellList signed out is refused", code(await mutate(null, ADD, { input: { copyId: mine.id } })), "UNAUTHORIZED");
+    check("another user's copy can't be listed", code(await mutate(f.user, ADD, { input: { copyId: theirs.id } })), "NOT_FOUND");
+    check("an unknown copy is NOT_FOUND", code(await mutate(f.user, ADD, { input: { copyId: "nope" } })), "NOT_FOUND");
+    check("an empty copy id is NOT_FOUND", code(await mutate(f.user, ADD, { input: { copyId: "" } })), "NOT_FOUND");
+    check("a negative asking price is rejected", code(await mutate(f.user, ADD, { input: { copyId: mine.id, price: -1 } })), "VALIDATION_ERROR");
+    check("overlong notes are rejected", code(await mutate(f.user, ADD, { input: { copyId: mine.id, notes: "x".repeat(2001) } })), "VALIDATION_ERROR");
+    check("the refusals listed nothing", await prisma.sellListItem.count(), 0);
+
+    const listed = await mutate<SellResult>(f.user, ADD, { input: { copyId: mine.id, price: 40 } });
+    check("addToSellList lists my copy as ACTIVE", [listed.item?.copy.id, listed.item?.price, listed.item?.status], [mine.id, 40, "ACTIVE"]);
+    const itemId = listed.item!.id;
+    check("listing it again returns the same item", (await mutate<SellResult>(f.user, ADD, { input: { copyId: mine.id } })).item?.id, itemId);
+    check("one row exists", await prisma.sellListItem.count({ where: { userId: f.user.id } }), 1);
+
+    check("another user can't update it", code(await mutate(other, UPDATE, { id: itemId, input: { price: 1 } })), "NOT_FOUND");
+    check("a negative price on update is rejected", code(await mutate(f.user, UPDATE, { id: itemId, input: { price: -2 } })), "VALIDATION_ERROR");
+    check("update changes the price", (await mutate<SellResult>(f.user, UPDATE, { id: itemId, input: { price: 35 } })).item?.price, 35);
+    check("another user can't mark it sold", code(await mutate(other, SOLD, { id: itemId, input: { salePrice: 1 } })), "NOT_FOUND");
+    check("a negative sale price is rejected", code(await mutate(f.user, SOLD, { id: itemId, input: { salePrice: -1 } })), "VALIDATION_ERROR");
+    check("another user can't remove it", code(await mutate(other, REMOVE, { id: itemId })), "NOT_FOUND");
+
+    const stats = (user: User) =>
+      gql<{ mySellList: Array<{ id: string }>; sellListStats: Record<string, number>; isInSellList: boolean }>(
+        user,
+        `query($copyId: ID!) { mySellList { id } sellListStats { activeCount soldCount totalAskingValue totalSoldValue } isInSellList(copyId: $copyId) }`,
+        { copyId: mine.id }
+      );
+    const before = await stats(f.user);
+    check(
+      "queries show the active listing",
+      [before.mySellList.map((row) => row.id), before.sellListStats, before.isInSellList],
+      [[itemId], { activeCount: 1, soldCount: 0, totalAskingValue: 35, totalSoldValue: 0 }, true]
+    );
+    const strangerView = await stats(other);
+    check("another user's lists are empty", [strangerView.mySellList, strangerView.isInSellList], [[], false]);
+
+    const sold = await mutate<SellResult>(f.user, SOLD, { id: itemId, input: { salePrice: 30 } });
+    check("markAsSold sets SOLD", [sold.success, sold.item?.status], [true, "SOLD"]);
+    const row = await prisma.sellListItem.findUniqueOrThrow({ where: { id: itemId } });
+    check("with the sale price and a date", [row.salePrice, row.soldAt instanceof Date], [30, true]);
+    check("the copy is kept", (await prisma.copy.findUnique({ where: { id: mine.id } }))?.id, mine.id);
+    check("a sold item can't be sold again", code(await mutate(f.user, SOLD, { id: itemId, input: { salePrice: 31 } })), "VALIDATION_ERROR");
+    check("or removed", code(await mutate(f.user, REMOVE, { id: itemId })), "VALIDATION_ERROR");
+    const after = await gql<{ mySellHistory: Array<{ id: string }>; sellListStats: Record<string, number>; isInSellList: boolean }>(
+      f.user,
+      `query($copyId: ID!) { mySellHistory { id } sellListStats { activeCount soldCount totalAskingValue totalSoldValue } isInSellList(copyId: $copyId) }`,
+      { copyId: mine.id }
+    );
+    check(
+      "history and stats move to sold",
+      [after.mySellHistory.map((r) => r.id), after.sellListStats, after.isInSellList],
+      [[itemId], { activeCount: 0, soldCount: 1, totalAskingValue: 0, totalSoldValue: 30 }, false]
+    );
+
+    const second = await prisma.copy.create({ data: { userId: f.user.id, productId: product.id } });
+    const secondItem = (await mutate<SellResult>(f.user, ADD, { input: { copyId: second.id } })).item!.id;
+    check("removeFromSellList marks it REMOVED", (await mutate<SellResult>(f.user, REMOVE, { id: secondItem })).item?.status, "REMOVED");
+    check("and keeps the copy", (await prisma.copy.findUnique({ where: { id: second.id } }))?.id, second.id);
+    check("a removed copy can be listed again, as the same row", (await mutate<SellResult>(f.user, ADD, { input: { copyId: second.id, price: 9 } })).item?.id, secondItem);
+    check("which is ACTIVE with the new price", (await prisma.sellListItem.findUniqueOrThrow({ where: { id: secondItem } })).price, 9);
+    check("deleting the copy deletes its listing", [await prisma.copy.deleteMany({ where: { id: second.id } }).then((r) => r.count), await prisma.sellListItem.count({ where: { id: secondItem } })], [1, 0]);
+  }
+
 } finally {
   await finish();
 }
