@@ -545,13 +545,14 @@ export const games: CuratedGame[] = [
   { game: "galaga", igdbId: 2751, title: "Galaga", firstReleaseDate: "2006-07-26", note: "IGDB 1981-12-01 (later-western)" },
   { game: "geometric-feel-the-beats", igdbId: 224206, title: "Geometric Feel the Beats", firstReleaseDate: "2020-08-19", note: "IGDB 2020-06-22 (later-western)" },
   { game: "hammerhelm", igdbId: 47136, title: "HammerHelm", firstReleaseDate: "2021-04-29", note: "IGDB 2017-07-27 (later-western)" },
-  { game: "hatsune-miku-vr-future-live", igdbId: 99752, title: "Hatsune Miku: VR Future Live", firstReleaseDate: "2017-01-23", note: "IGDB 2016-10-13 (later-western)" },
+  // hatsune-miku-vr-future-live: dropped (11b), VR-only: IGDB lists #99752 on PlayStation VR alone (fetched 2026-12-09)
   { game: "hole-io", igdbId: 263553, title: "Hole io", firstReleaseDate: "2023-09-01", note: "IGDB 2018-06-21 (later-western)" },
   { game: "hopes-farm", igdbId: 127000, title: "Hope's Farm", firstReleaseDate: "2021-07-03", note: "IGDB 2019-12-13 (later-western)" },
   { game: "hotel-mogul", igdbId: 54081, title: "Hotel Mogul", firstReleaseDate: "2009-12-01", note: "IGDB 2009-06-25 (later-western)" },
   { game: "ill-be-your-ideal-lover-my-dream-lover", igdbId: 231026, title: "I'll be your ideal lover! My Dream Lover", firstReleaseDate: "2023-01-05", note: "IGDB 2022-12-21 (later-western)" },
   { game: "infinite-arrow", igdbId: 187766, title: "Infinite Arrow", firstReleaseDate: "2020-12-17", note: "IGDB 2019-08-27 (later-western)" },
-  { game: "knives-out", igdbId: 77776, title: "Knives Out", firstReleaseDate: "2017-11-14", note: "IGDB 2017-05-23 (later-western)" },
+  // knives-out: dropped (11b). IGDB, fetched 2026-12-09: #77776's Western releases are PC (2017-05-23, below the PC quality bar
+  // with 1 rating) and mobile; its PS4 and Switch releases are Japan-only (2019), not the old family's 2017-11-14
   { game: "mind-loop", igdbId: 322063, title: "Mind Loop", firstReleaseDate: "2024-11-04", note: "IGDB 2024-10-26 (later-western)" },
   { game: "occultism-interrogation-the-ritual-of-little-nightmares", igdbId: 164922, title: "Occultism Interrogation: The Ritual of Little Nightmares", firstReleaseDate: "2021-11-01", note: "IGDB 2021-03-11 (later-western)" },
   { game: "psycho-soldier", igdbId: 41086, title: "Psycho Soldier", firstReleaseDate: "1988-12-31", note: "IGDB 1987-12-31 (later-western)" },
@@ -565,30 +566,65 @@ export const games: CuratedGame[] = [
   { game: "zoo-orbs", igdbId: 396870, title: "Zoo Orbs", firstReleaseDate: "2026-04-01", note: "IGDB 2026-03-31 (later-western)" },
   { game: "auditorium", igdbId: 15282, title: "Auditorium", firstReleaseDate: "2008-04-01", note: "IGDB 2009-02-04 (unmatched)" },
   { game: "beyblade-x-evobattle", igdbId: 369115, title: "Beyblade X Evobattle", firstReleaseDate: "2025-11-12", note: "IGDB 2025-11-13 (unmatched)" },
-  { game: "castle-of-shikigami", igdbId: 28519, title: "Castle of Shikigami", firstReleaseDate: "2003-03-26", note: "IGDB 2014-10-02 (unmatched)" },
+  // castle-of-shikigami (11b): IGDB, fetched 2026-12-09. #28519's own releases are Japan-only on PS2 and Xbox, and PC and iOS in
+  // the West; the Western PS2 release is Mobile Light Force 2 (#407678, a port, NA 2003-03-19), a Release of this Game
+  {
+    game: "castle-of-shikigami",
+    igdbId: 28519,
+    igdbSlug: "castle-of-shikigami",
+    title: "Castle of Shikigami",
+    firstReleaseDate: "2003-03-19",
+    releases: [{ platform: "ps2", igdbId: 407678, dates: { NORTH_AMERICA: "2003-03-19" }, cover: { igdbSlugs: ["mobile-light-force-2--1"] } }],
+    note: "the family date was 2003-03-26",
+  },
   { game: "cyberball-2072", igdbId: 23070, title: "Cyberball 2072", firstReleaseDate: "1989-12-31", note: "IGDB 1989-08-01 (unmatched)" },
   { game: "descent", igdbId: 1872, title: "Descent", firstReleaseDate: "1994-12-31", note: "IGDB 1995-03-03 (unmatched)" },
-  { game: "destinia", igdbId: 349093, title: "Destinia", firstReleaseDate: "2010-10-04", note: "IGDB 2011-09-15 (unmatched)" },
+  // destinia: dropped (11b). IGDB's one Destinia (#349093) is a delisted iOS and Android game; IGDB has no PSP or Xbox 360
+  // Destinia, the old family's editions (fetched 2026-12-09)
   { game: "doc-clock-the-toasted-sandwich-of-time", igdbId: 27900, title: "Doc Clock: The Toasted Sandwich of Time", firstReleaseDate: "2010-10-15", note: "IGDB 2010-10-16 (unmatched)" },
   { game: "equinox-1", igdbId: 100180, title: "Equinox", firstReleaseDate: "1993-03-01", note: "IGDB 1993-11-12 (unmatched)" },
   { game: "eyes-the-horror-game", igdbId: 63565, title: "Eyes: The Horror Game", firstReleaseDate: "2013-04-11", note: "IGDB 2013-02-11 (unmatched)" },
   { game: "fighting-vipers-2", igdbId: 39447, title: "Fighting Vipers 2", firstReleaseDate: "1998-04-01", note: "IGDB 1998-08-01 (unmatched)" },
   { game: "frankenstein-through-the-eyes-of-the-monster", igdbId: 46055, title: "Frankenstein: Through the Eyes of the Monster", firstReleaseDate: "1995-02-01", note: "IGDB 1995-10-03 (unmatched)" },
-  { game: "fraymakers", igdbId: 141090, title: "Fraymakers", firstReleaseDate: "2023-01-19", note: "IGDB 2023-01-18 (unmatched)" },
-  { game: "latte-stand-tycoon-plus", igdbId: 130214, title: "Latte Stand Tycoon +", firstReleaseDate: "2019-11-30", note: "IGDB 2023-07-21 (unmatched)" },
+  // fraymakers: dropped (11b), not out: IGDB has #141090 in Early Access on PC, Mac and Linux, and its Switch release TBD
+  // (fetched 2026-12-09)
+  // latte-stand-tycoon-plus (11b): IGDB, fetched 2026-12-09. #130214 is a remake of the PC-only Latte Stand Tycoon (#113802), so
+  // its own Game; Switch 2023-10-20, PC 2023-07-21 (the family date was 2019-11-30, which no IGDB release has)
+  {
+    game: "latte-stand-tycoon-plus",
+    igdbId: 130214,
+    igdbSlug: "latte-stand-tycoon-plus",
+    title: "Latte Stand Tycoon +",
+    firstReleaseDate: "2023-07-21",
+    releases: [{ platform: "switch", date: "2023-10-20" }],
+  },
   { game: "lethal-league", igdbId: 8262, title: "Lethal League", firstReleaseDate: "2013-04-30", note: "IGDB 2014-08-27 (unmatched)" },
   { game: "mobil-1-rally-championship", igdbId: 793, title: "Mobil 1 Rally Championship", firstReleaseDate: "2000-01-31", note: "IGDB 1999-11-19 (unmatched)" },
   { game: "nhl-powerplay-96", igdbId: 45122, title: "NHL Powerplay '96", firstReleaseDate: "1996-02-01", note: "IGDB 1996-07-01 (unmatched)" },
   { game: "parkasaurus", igdbId: 76422, title: "Parkasaurus", firstReleaseDate: "2020-08-12", note: "IGDB 2020-08-13 (unmatched)" },
-  { game: "pepsi-max-extreme-sports", igdbId: 110806, title: "Pepsi Max Extreme Sports", firstReleaseDate: "2000-10-27", note: "IGDB 2001-12-07 (unmatched)" },
+  // pepsi-max-extreme-sports: dropped (11b). The old family's one edition, Dreamcast 2000-10-27, is Innerloop's Xtreme Sports
+  // (#127512), its own Game; #110806 is that game's PC-only port, below the PC quality bar (IGDB, fetched 2026-12-09)
   { game: "rec-room", igdbId: 32617, title: "Rec Room", firstReleaseDate: "2016-06-01", note: "IGDB 2016-06-28 (unmatched)" },
-  { game: "strike-force-heroes", igdbId: 277203, title: "Strike Force Heroes", firstReleaseDate: "2012-07-09", note: "IGDB 2023-11-10 (unmatched)" },
-  { game: "time-crisis-2nd-strike", igdbId: 21751, title: "Time Crisis: 2nd Strike", firstReleaseDate: "2001-09-02", note: "IGDB 2010-09-14 (unmatched)" },
+  // strike-force-heroes (11b): IGDB, fetched 2026-12-09. The 2012 browser and PC original (#213516) is under the PC quality bar;
+  // its remaster (#277203) shipped on PS5 2025-11-05 and Switch 2025-11-06, Releases of the original
+  {
+    game: "strike-force-heroes",
+    igdbId: 213516,
+    igdbSlug: "strike-force-heroes",
+    title: "Strike Force Heroes",
+    firstReleaseDate: "2012-07-09",
+    releases: [
+      { platform: "ps5", igdbId: 277203, date: "2025-11-05", cover: { igdbSlugs: ["strike-force-heroes--1"] } },
+      { platform: "switch", igdbId: 277203, date: "2025-11-06", cover: { igdbSlugs: ["strike-force-heroes--1"] } },
+    ],
+  },
+  // time-crisis-2nd-strike: dropped (11b). IGDB, fetched 2026-12-09: #21751 is a 2010 iOS, Android and Mac App Store game, under
+  // the Mac quality bar; the old family's PS2 2001 edition was Time Crisis II, its own Game (#13893)
   { game: "total-football-management", igdbId: 94320, title: "Total Football Management", firstReleaseDate: "1996-12-31", note: "IGDB 1996-10-31 (unmatched)" },
   { game: "ultratron", igdbId: 14327, title: "Ultratron", firstReleaseDate: "2013-03-18", note: "IGDB 2005-06-15 (unmatched)" },
   { game: "voidtrain", igdbId: 123925, title: "Voidtrain", firstReleaseDate: "2021-08-12", note: "IGDB 2023-05-09 (unmatched)" },
   { game: "warcraft-ii-tides-of-darkness", igdbId: 130, title: "Warcraft II: Tides of Darkness", firstReleaseDate: "1995-12-09", note: "IGDB 1995-12-05 (unmatched)" },
-  { game: "zeldas-adventure", igdbId: 8534, title: "Zelda's Adventure", firstReleaseDate: "1994-06-05", note: "IGDB 1996-05-10 (unmatched)" },
+  // zeldas-adventure: dropped (11b): IGDB lists #8534 on the Philips CD-i only, which isn't a catalog platform
   // scripts/data/family-dates-after-import-2026-10-07.json and family-dates-from-editions-2026-10-07.json (applied by fix-release-dates.ts; later than the review sheet, so they win): the family date is its earliest edition's
   { game: "arcade-essentials", firstReleaseDate: "2010-12-07", note: "earliest edition (psp)" },
   { game: "breakquest-extra-evolution", firstReleaseDate: "2012-10-16", note: "earliest edition (psp)" },
@@ -599,7 +635,8 @@ export const games: CuratedGame[] = [
   { game: "mote-workshop", firstReleaseDate: "2026-02-05", note: "earliest edition (ps4)" },
   { game: "space-harrier-ii", firstReleaseDate: "1989-08-14", note: "earliest edition (genesis)" },
   { game: "tennis-masters-series-2003", firstReleaseDate: "2002-09-25", note: "earliest edition (gba)" },
-  { game: "the-chessmaster", firstReleaseDate: "1989-11-01", note: "earliest edition (nes)" },
+  // IGDB id (11b): the NES game is the-chessmaster--2 #366556 (IGDB, fetched 2026-12-09)
+  { game: "the-chessmaster", igdbId: 366556, title: "The Chessmaster", firstReleaseDate: "1989-11-01", note: "earliest edition (nes)" },
   { game: "resident-evil", firstReleaseDate: "1996-03-30", note: "no IGDB first Western release; earliest edition is PlayStation" },
   // Nintendo and JRPG series scripts (Task 6b). Families those scripts created are entries only where an IGDB id
   // (from the old scripts/data files, 8979e21) or the script's IGDB slug anchors them; a title-only entry could make a
