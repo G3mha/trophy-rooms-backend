@@ -2,6 +2,11 @@
 
 GraphQL API for Trophy Rooms (Node.js, Prisma, Pothos).
 
+## Databases
+
+On this branch `.env` points at the local database on 127.0.0.1:5499. Start it with `scripts/local-db.sh start`.
+Production is never touched from this branch until launch. Any command against production needs `~/.claude/bin/db-backup` first and `DB_BACKUP=<path>` in the command (the db-guard hook enforces this).
+
 ## Required Workflow
 
 **IMPORTANT: Always follow this workflow after making code changes.**
