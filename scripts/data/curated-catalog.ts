@@ -1383,6 +1383,50 @@ export const games: CuratedGame[] = [
   // Its switch2Editions row (Standard): the remake (#417178, of GX Tag Force 3) comes from import-game-relations.ts with its
   // Switch Release only; IGDB dates Switch 2 2027-02-16 too
   { game: "yu-gi-oh-tag-force-gx", igdbId: 417178, title: "Yu-Gi-Oh! Tag Force GX", releases: [{ platform: "switch-2", igdbId: 417178, date: "2027-02-16" }] },
+  // Compilation members the catalog lacked (R24). Ace Attorney Investigations 2's original (Gyakuten Kenji 2, #84972) is
+  // Japan-only; its only Western release is the remaster (#307145) in Ace Attorney Investigations Collection, 2024-09-06
+  {
+    game: "ace-attorney-investigations-2-prosecutors-gambit",
+    igdbId: 84972,
+    igdbSlug: "ace-attorney-investigations-2-prosecutors-gambit",
+    title: "Ace Attorney Investigations 2: Prosecutor's Gambit",
+    releases: ["switch", "ps4", "xbox-one", "pc"].map((platform) => ({ platform, igdbId: 307145, date: "2024-09-06" })),
+  },
+  // Metal Slug 6 (#1411): arcade 2006-02-24 and a Japan-only PS2 release, so in the West only inside Metal Slug Anthology. The
+  // compilation dates its Releases
+  { game: "metal-slug-6", igdbId: 1411, igdbSlug: "metal-slug-6", title: "Metal Slug 6", firstReleaseDate: "2006-02-24", releases: [{ platform: "ps2" }] },
+  // TMNT II: The Arcade Game (#3816), the NES game (IGDB lists it as an expanded game of the arcade TMNT, which the import
+  // never makes a Game)
+  {
+    game: "teenage-mutant-ninja-turtles-ii-the-arcade-game",
+    igdbId: 3816,
+    igdbSlug: "teenage-mutant-ninja-turtles-ii-the-arcade-game",
+    title: "Teenage Mutant Ninja Turtles II: The Arcade Game",
+    releases: [{ platform: "nes", dates: { NORTH_AMERICA: "1990-12-01", EUROPE: "1991-11-14" } }],
+  },
+  // The Lunar Complete remakes (#13905, #44998) of the Sega CD games, which aren't on a catalog platform, so the import never
+  // makes them: their PlayStation releases, and their 2025 remasters (#328113, #328114) on the Lunar Remastered Collection's
+  // platforms, which carry those ids so import-game-relations.ts doesn't make them again
+  {
+    game: "lunar-silver-star-story-complete",
+    igdbId: 13905,
+    igdbSlug: "lunar-silver-star-story-complete",
+    title: "Lunar: Silver Star Story Complete",
+    releases: [
+      { platform: "ps1", dates: { NORTH_AMERICA: "1999-05-28" } },
+      ...["switch", "ps4", "xbox-one", "pc"].map((platform) => ({ platform, igdbId: 328113, date: "2025-04-18" })),
+    ],
+  },
+  {
+    game: "lunar-2-eternal-blue-complete",
+    igdbId: 44998,
+    igdbSlug: "lunar-2-eternal-blue-complete",
+    title: "Lunar 2: Eternal Blue Complete",
+    releases: [
+      { platform: "ps1", dates: { NORTH_AMERICA: "2000-12-15" } },
+      ...["switch", "ps4", "xbox-one", "pc"].map((platform) => ({ platform, igdbId: 328114, date: "2025-04-18" })),
+    ],
+  },
 ];
 
 export const relations: CuratedRelation[] = [
@@ -2477,8 +2521,8 @@ export const compilations: CuratedCompilation[] = [
     date: "2024-09-06",
     members: [
       { game: "ace-attorney-investigations-miles-edgeworth", igdbId: 1430, pieces: [384241], only: ["switch", "ps4", "xbox-one", "pc"] },
-      // No carrier in the script
-      { game: "ace-attorney-investigations-2-prosecutors-gambit", title: "Ace Attorney Investigations 2: Prosecutor's Gambit" },
+      // No carrier in the script. 11b: its games entry makes it, with Releases only inside this compilation
+      { game: "ace-attorney-investigations-2-prosecutors-gambit", igdbId: 84972, only: ["switch", "ps4", "xbox-one", "pc"] },
     ],
     products: [physical("switch"), physical("ps4"), physical("xbox-one"), steam()],
     note: "created by import-ace-attorney-pass.ts",
@@ -2584,7 +2628,7 @@ export const compilations: CuratedCompilation[] = [
   // created (Game Boy, SNES), Dream Land 3 and Kirby 64 the Releases it dated (SNES, N64)
   {
     name: "Kirby's Dream Collection: Special Edition",
-    igdbSlugs: ["kirby-s-dream-collection-special-edition"], // derived
+    igdbSlugs: ["kirbys-dream-collection-special-edition"], // IGDB #84168 (11b, fetched 2026-12-09)
     date: "2012-09-16",
     members: [
       { game: "kirby-s-dream-land", title: "Kirby's Dream Land", platform: "game-boy" }, // public
@@ -2604,11 +2648,14 @@ export const compilations: CuratedCompilation[] = [
   {
     name: "Lunar Remastered Collection",
     igdbSlugs: ["lunar-remastered-collection"],
+    // 11b: the members by IGDB id (their games entries make them). IGDB has the collection (#317623) on Switch, PS4, Xbox One and
+    // PC, 2025-04-18 (fetched 2026-12-09): the PS5 and Xbox Series packages the script listed would have made backward
+    // compatibility Releases, so Steam takes their place
     members: [
-      { game: "lunar-silver-star-story-complete", title: "Lunar: Silver Star Story Complete" },
-      { game: "lunar-2-eternal-blue-complete", title: "Lunar 2: Eternal Blue Complete" },
+      { game: "lunar-silver-star-story-complete", igdbId: 13905 },
+      { game: "lunar-2-eternal-blue-complete", igdbId: 44998 },
     ],
-    products: ["switch", "ps5", "ps4", "xbox-series", "xbox-one"].map((platform) => physical(platform)),
+    products: [...["switch", "ps4", "xbox-one"].map((platform) => physical(platform)), steam()],
     note: "remaster collection",
   },
   // import-suikoden-remaster.ts: the members by IGDB slug (ids from release-dates-2026-10-06.json), the bundle by IGDB
@@ -2754,7 +2801,8 @@ export const compilations: CuratedCompilation[] = [
       { game: "metal-slug-3", igdbId: 1408, platform: "neo-geo" },
       { game: "metal-slug-4", igdbId: 1409, platform: "neo-geo" },
       { game: "metal-slug-5", igdbId: 1410, platform: "neo-geo" },
-      { game: "metal-slug-6", title: "Metal Slug 6", platform: "ps2" }, // public
+      // 11b: in the West only inside the Anthology, so a Release on each of its platforms (R24), not the Japan-only PS2 port
+      { game: "metal-slug-6", igdbId: 1411, only: ["wii", "psp", "ps2", "ps4"] },
     ],
     products: ["wii", "psp", "ps2", "ps4"].map((platform) => physical(platform)),
     note: "retro collection",
@@ -2768,7 +2816,7 @@ export const compilations: CuratedCompilation[] = [
     date: "2022-08-30",
     members: [
       { game: "teenage-mutant-ninja-turtles-nes", igdbId: 322537, platform: "nes" },
-      { game: "teenage-mutant-ninja-turtles-ii-the-arcade-game", title: "Teenage Mutant Ninja Turtles II: The Arcade Game", platform: "nes" },
+      { game: "teenage-mutant-ninja-turtles-ii-the-arcade-game", igdbId: 3816, platform: "nes" },
       { game: "teenage-mutant-ninja-turtles-iii-the-manhattan-project", title: "Teenage Mutant Ninja Turtles III: The Manhattan Project", platform: "nes" }, // public
       { game: "teenage-mutant-ninja-turtles-tournament-fighters-1", igdbId: 134079, platform: "snes" }, // public
       { game: "teenage-mutant-ninja-turtles-tournament-fighters-1", igdbId: 134079, platform: "nes" },
