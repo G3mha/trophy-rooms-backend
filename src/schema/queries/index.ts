@@ -17,3 +17,4 @@ import "./play-sessions.js";
 import "./global-search.js";
 import "./autocomplete.js";
 import "./leaderboard.js";
+import "./activity.js";
