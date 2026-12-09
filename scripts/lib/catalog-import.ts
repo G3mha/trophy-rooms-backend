@@ -86,18 +86,22 @@ export function normalizeTitle(title: string): string {
 
 const UUID_SUFFIX = /-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+/** Lowercase letters and digits joined by "-": Game, Edition and DLC slugs. "" when the text has none. */
+export function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .substring(0, 100);
+}
+
 /**
  * IGDB's slug without the UUID it tells same-named games apart with
  * ("twisted-metal-3bd4555a-..."), then -1, -2 while it's taken.
  */
 export function gameSlug(game: Pick<IgdbCandidateGame, "id" | "slug">, title: string, taken: ReadonlySet<string>): string {
   const igdbSlug = game.slug?.trim().replace(UUID_SUFFIX, "");
-  const preferred =
-    (igdbSlug || title)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .substring(0, 100) || `game-${game.id}`;
+  const preferred = slugify(igdbSlug || title) || `game-${game.id}`;
   let slug = preferred;
   for (let counter = 1; taken.has(slug); counter++) slug = `${preferred}-${counter}`;
   return slug;
