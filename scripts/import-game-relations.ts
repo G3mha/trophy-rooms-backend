@@ -64,6 +64,7 @@ import {
   type IgdbReleaseDateRow,
 } from "../src/lib/igdb.js";
 import {
+  curatedRemovals,
   datesByGame,
   editionName,
   isEmulatedReRelease,
@@ -399,6 +400,16 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
   // 3. Per batch of Games: version children, remasters and ports not in the
   // catalog, remake relations, DLC
   log("\nEditions, releases, remake relations and DLC");
+  // R33: the Games the curated data removes a platform's Release from, per platform, found after the folds above
+  const removals = new Map<string, Set<string>>();
+  const removedOn = (platform: Platform, gameId: string) =>
+    getOrSet(removals, platform.slug, () =>
+      curatedRemovals(platform.slug, {
+        byIgdbId: (id) => model.gameIdByIgdbId.get(id) ?? (model.releaseGames.get(id)?.size === 1 ? [...model.releaseGames.get(id)!][0] : undefined),
+        bySlug: (slug) => [...model.games.values()].find((game) => game.slug === slug)?.id,
+        byTitle: (title) => [...model.games.values()].filter((game) => game.title.toLowerCase() === title.toLowerCase()).map((game) => game.id),
+      }).gameIds
+    ).has(gameId);
   const list = originals();
   for (let start = 0; start < list.length; start += BATCH) {
     const batch = list.slice(start, start + BATCH);
@@ -452,7 +463,7 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
           const reasons = new Set<string>();
           let found = false;
           for (const platform of new Set(igdbPlatformIds.map((id) => platformByIgdbId.get(id)).filter((p): p is Platform => p !== undefined))) {
-            const failed = gate?.(platform);
+            const failed = removedOn(platform, game.id) ? "curated-removal" : gate?.(platform);
             const shipped = failed ? undefined : shippedOn(platform, source.id);
             if (failed || !shipped) {
               reasons.add(failed ?? "no-shipped-release");

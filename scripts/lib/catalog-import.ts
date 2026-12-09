@@ -8,6 +8,7 @@
 
 import { Region } from "@prisma/client";
 import { normalizeForSearch } from "../../src/lib/normalize-search.js";
+import { releaseFixes } from "../data/curated-catalog.js";
 import {
   isShippedRelease,
   meetsCatalogQualityBar,
@@ -324,6 +325,41 @@ export function addRelease(catalog: Catalog, game: KnownGame, platformId: string
     const byTitle = getOrSet(catalog.platformDatesByTitle, platformId, () => new Map());
     getOrSet(byTitle, game.normalizedTitle, () => []).push({ here, first: game.first });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Curated removals (R33)
+// ---------------------------------------------------------------------------
+
+/** How an import finds the Games of the curated data's remove entries. */
+export interface RemovalLookup {
+  // The Game with this IGDB id, else the one holding a Release with it
+  byIgdbId: (igdbId: number) => string | undefined;
+  bySlug: (slug: string) => string | undefined;
+  byTitle: (title: string) => string[];
+}
+
+const STOREFRONT_PLATFORMS: Record<string, string> = { steam: "pc", epic: "pc", gog: "pc" };
+
+/**
+ * A curated `remove` entry is authoritative (R33): no import makes a Release on the (Game, platform) it names, or
+ * apply-curated-catalog.ts would remove it again every rebuild. `gameIds` are the Games the entries on the platform
+ * name, found as that script finds them: by IGDB id when the entry has one, else by slug, else by a title only one
+ * Game has. `igdbIds` and `slugs` name them before they exist, for an import about to create one.
+ */
+export function curatedRemovals(platformSlug: string, lookup: RemovalLookup) {
+  const gameIds = new Set<string>();
+  const igdbIds = new Set<number>();
+  const slugs = new Set<string>();
+  for (const fix of releaseFixes) {
+    if (fix.kind !== "remove" || (STOREFRONT_PLATFORMS[fix.platform] ?? fix.platform) !== platformSlug) continue;
+    if (fix.igdbId !== undefined) igdbIds.add(fix.igdbId);
+    else slugs.add(fix.game);
+    const titled = fix.igdbId === undefined && fix.title ? lookup.byTitle(fix.title) : [];
+    const gameId = fix.igdbId !== undefined ? lookup.byIgdbId(fix.igdbId) : (lookup.bySlug(fix.game) ?? (titled.length === 1 ? titled[0] : undefined));
+    if (gameId) gameIds.add(gameId);
+  }
+  return { gameIds, igdbIds, slugs };
 }
 
 // ---------------------------------------------------------------------------

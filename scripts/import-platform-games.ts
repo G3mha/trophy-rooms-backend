@@ -51,6 +51,7 @@ import {
 import {
   addGame,
   addRelease,
+  curatedRemovals,
   datesByGame,
   decideGame,
   developerLookups,
@@ -235,9 +236,23 @@ async function importPlatform(
   // Games known by IGDB id go first, so a second IGDB entry for one of them
   // (PixelMaker has two on Wii U) is seen as a game already on the platform
   const known = (candidate: Candidate) => catalog.gameIdByIgdbId.has(candidate.game.id);
+  const removed = curatedRemovals(platform.slug, {
+    byIgdbId: (id) => catalog.gameIdByIgdbId.get(id),
+    bySlug: (slug) => [...catalog.games.values()].find((game) => game.slug === slug)?.id,
+    byTitle: (title) => (catalog.gamesByTitle.get(normalizeTitle(title)) ?? []).map((game) => game.id),
+  });
   for (const candidate of [...candidates.filter(known), ...candidates.filter((candidate) => !known(candidate))]) {
     const { game, title } = candidate;
     const decision = decideGame(candidate, { catalog, platformId: platform.id, basePlatformId });
+    // R33: a Release the curated data removes is never made
+    if (
+      decision.action === "create"
+        ? removed.igdbIds.has(game.id) || removed.slugs.has(gameSlug(game, title, new Set()))
+        : decision.action === "join" && removed.gameIds.has(decision.gameId)
+    ) {
+      drop(game, "curated-removal");
+      continue;
+    }
     const releaseDates = [...dates.get(game.id)!.byRegion].map(([region, date]) => ({ region, date }));
     let target = "gameId" in decision ? catalog.games.get(decision.gameId)! : undefined;
 

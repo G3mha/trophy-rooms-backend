@@ -336,6 +336,45 @@ check("the database failing partway stops the run", [crashed, (await snapshot())
 await importGameRelations(prisma, { apply: true });
 check("rerun after a crash ends like an uninterrupted run", await snapshot(), complete);
 
+console.log("\ncurated removals (R33)");
+// Two of the real curated data's remove entries: Assassin's Creed Odyssey on PS5 and Splinter Cell #90689 on Xbox One
+const { releaseFixes } = await import("./data/curated-catalog.js");
+const removal = (game: string, platform: string) => releaseFixes.find((fix) => fix.kind === "remove" && fix.game === game && fix.platform === platform)!;
+const odyssey = removal("assassins-creed-odyssey", "ps5").igdbId!;
+const splinter = removal("tom-clancy-s-splinter-cell", "xbox-one").igdbId!;
+const ultimate = 9_000_001;
+games.push(
+  ...([
+    { id: odyssey, name: "Assassin's Creed Odyssey", slug: "assassins-creed-odyssey", game_type: 0, platforms: [48, 167], cover: { id: 2, image_id: "coodyssey" }, rating_count: 10 },
+    { id: ultimate, name: "Assassin's Creed Odyssey: Ultimate Edition", game_type: 0, version_parent: odyssey, version_title: "Ultimate Edition", platforms: [48, 167] },
+    { id: splinter, name: "Tom Clancy's Splinter Cell", slug: "tom-clancys-splinter-cell", game_type: 0, platforms: [49], cover: { id: 3, image_id: "cosplinter" }, rating_count: 10 },
+  ] as FixtureGame[])
+);
+releaseDates.push(
+  ...[
+    [odyssey, 48],
+    [odyssey, 167],
+    [ultimate, 48],
+    [ultimate, 167],
+    [splinter, 49],
+  ].map(([game, platform]) => ({ game: game!, platform, release_region: 2, date: 1538697600 }))
+);
+await resetDatabase();
+await seedPlatforms(prisma, true);
+await importPlatformGames(prisma, { platforms: ["ps4", "ps5", "xbox-one"], apply: true });
+await importGameRelations(prisma, { apply: true });
+check(
+  "no import makes a Release a curated remove entry names: not the platform import's create or join, nor a version child's",
+  [await editionsOf("assassins-creed-odyssey"), await prisma.game.count({ where: { igdbId: splinter } })],
+  [
+    [
+      { edition: "Standard (default)", releases: [`ps4 #${odyssey}`] },
+      { edition: "Ultimate Edition", releases: [`ps4 #${ultimate}`] },
+    ],
+    0,
+  ]
+);
+
 setIgdbTransport(null);
 setIgdbClock(null);
 await finish();
