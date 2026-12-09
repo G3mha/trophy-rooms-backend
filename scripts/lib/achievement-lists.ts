@@ -10,7 +10,8 @@ import { findOrCreateDlc } from "./dlc.js";
 
 export interface AchievementData {
   title: string;
-  description: string;
+  // RetroAchievements has a few without one
+  description: string | null;
   tier: AchievementTier;
   iconUrl: string | null;
 }

@@ -1,0 +1,10 @@
+{
+  "ID": 502,
+  "Title": "Legend of Lost Woods, The: Deep Forest",
+  "ConsoleName": "Nintendo 64",
+  "ImageIcon": "/Images/000502.png",
+  "Achievements": {
+    "9101": { "ID": 9101, "Title": "Into the Woods", "Description": "Enter the woods.", "Points": 5, "BadgeName": "91001", "DisplayOrder": 1 },
+    "9102": { "ID": 9102, "Title": "Out of the Woods", "Description": "Leave the woods.", "Points": 10, "BadgeName": "91002", "DisplayOrder": 2 }
+  }
+}

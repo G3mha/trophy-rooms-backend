@@ -1,0 +1,9 @@
+{
+  "ID": 504,
+  "Title": "Twin Lists",
+  "ConsoleName": "Nintendo DS",
+  "ImageIcon": "/Images/000504.png",
+  "Achievements": {
+    "9201": { "ID": 9201, "Title": "Twin", "Description": "Meet your twin.", "Points": 3, "BadgeName": "92001", "DisplayOrder": 0 }
+  }
+}

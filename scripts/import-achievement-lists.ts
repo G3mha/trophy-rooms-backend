@@ -81,7 +81,7 @@ export function validateLists(lists: ListData[]): void {
   if (problems.length > 0) throw new Error(`Invalid achievement lists:\n${problems.join("\n")}`);
 }
 
-async function findGame(tx: Prisma.TransactionClient, ref: ListData["game"]) {
+export async function findGame(tx: Prisma.TransactionClient, ref: ListData["game"]) {
   if (ref.igdbId !== undefined) {
     const own = await tx.game.findUnique({ where: { igdbId: ref.igdbId } });
     if (own) return own;

@@ -1,0 +1,131 @@
+/**
+ * The RetroAchievements web API for the list scripts: a replaceable transport
+ * (the checks answer from scripts/fixtures/retroachievements/), the two calls
+ * the finder and the importer make, and how an RA set becomes a list's
+ * achievements.
+ *
+ * The key comes from RETROACHIEVEMENTS_API_KEY (RA_WEB_API_KEY is the old
+ * name) and only ever goes into the request URL. Errors name the call without
+ * it, and nothing logs the URL.
+ */
+
+import { AchievementTier } from "@prisma/client";
+import type { AchievementData } from "./achievement-lists.js";
+
+export const RA_LIST_TITLE = "RetroAchievements list";
+export const MEDIA = "https://media.retroachievements.org";
+
+/** One row of scripts/data/retroachievements-games.ts, written by find-retroachievements-ids.ts. */
+export interface RetroAchievementsGame {
+  // Our Game: by IGDB id first, then slug (import-achievement-lists.ts' findGame)
+  game: { slug: string; igdbId?: number };
+  title: string;
+  // RetroAchievements' console name for the set
+  console: string;
+  // null: no single match, pick one of the candidates
+  raId: number | null;
+  // The set's size when the finder ran
+  expected: number | null;
+  // RetroAchievements' game icon
+  icon?: string;
+  // A remake that takes its original's set (the 3DS Zelda games, as import-zelda-completionist.ts did)
+  cloneOf?: string;
+  candidates?: Array<{ id: number; title: string; achievements: number }>;
+}
+
+export interface PlatinumData {
+  title: string;
+  description: string;
+  iconUrl: string;
+}
+
+export interface DescriptionOverride {
+  slug: string;
+  title: string;
+  // Applied only while RetroAchievements still has this text
+  from: string;
+  to: string;
+}
+
+export interface RaGameListEntry {
+  ID: number;
+  Title: string;
+  ConsoleName: string;
+  ImageIcon: string;
+  NumAchievements: number;
+}
+export interface RaAchievement {
+  ID: number;
+  Title?: string;
+  Description?: string;
+  Points?: number;
+  BadgeName?: string;
+  DisplayOrder?: number;
+}
+export interface RaGame {
+  ID: number;
+  Title: string;
+  ConsoleName: string;
+  ImageIcon: string;
+  // RetroAchievements sends [] for a game without achievements
+  Achievements?: Record<string, RaAchievement> | RaAchievement[];
+}
+
+export type RaTransport = (endpoint: string, params: Record<string, string>) => Promise<unknown>;
+
+export const httpTransport: RaTransport = async (endpoint, params) => {
+  const key = process.env.RETROACHIEVEMENTS_API_KEY ?? process.env.RA_WEB_API_KEY;
+  if (!key) throw new Error("RETROACHIEVEMENTS_API_KEY is required");
+  const url = new URL(endpoint, "https://retroachievements.org/API/");
+  for (const [name, value] of Object.entries({ ...params, y: key })) url.searchParams.set(name, value);
+  // The URL carries the key, so an error names the call and its other params only, and drops the network error's text
+  const call = `RetroAchievements ${endpoint}?${new URLSearchParams(params)}`;
+  const response = await fetch(url).catch(() => {
+    throw new Error(`${call} failed to connect`);
+  });
+  if (!response.ok) throw new Error(`${call} answered ${response.status}`);
+  return response.json();
+};
+
+let transport: RaTransport = httpTransport;
+export function setRaTransport(next: RaTransport | null): void {
+  transport = next ?? httpTransport;
+}
+
+// f=1: only games that have achievements
+export const getGameList = async (consoleId: number) => (await transport("API_GetGameList.php", { i: String(consoleId), f: "1" })) as RaGameListEntry[];
+export const getGameExtended = async (gameId: number) => (await transport("API_GetGameExtended.php", { i: String(gameId) })) as RaGame;
+
+export const imageUrl = (path: string) => (path.startsWith("http") ? path : MEDIA + path);
+
+export function tierForPoints(points: number): AchievementTier {
+  if (points >= 25) return AchievementTier.GOLD;
+  if (points >= 10) return AchievementTier.SILVER;
+  return AchievementTier.BRONZE;
+}
+
+/**
+ * An RA set as a list's achievements, the way the old imports built them:
+ * RetroAchievements' display order (then id), titles trimmed and untitled ones
+ * dropped, a repeated title suffixed " (2)", " (3)", tiers by points and the
+ * badge as icon.
+ */
+export function achievementsOf(game: RaGame): AchievementData[] {
+  const seen = new Map<string, number>();
+  const last = Number.MAX_SAFE_INTEGER;
+  return Object.values(game.Achievements ?? {})
+    .filter((achievement) => achievement.Title?.trim())
+    .sort((left, right) => (left.DisplayOrder ?? last) - (right.DisplayOrder ?? last) || left.ID - right.ID)
+    .map((achievement) => {
+      const title = achievement.Title!.trim();
+      const count = (seen.get(title) ?? 0) + 1;
+      seen.set(title, count);
+      const badge = achievement.BadgeName?.trim();
+      return {
+        title: count === 1 ? title : `${title} (${count})`,
+        description: achievement.Description?.trim() || null,
+        tier: tierForPoints(achievement.Points ?? 0),
+        iconUrl: badge ? `${MEDIA}/Badge/${badge}.png` : null,
+      };
+    });
+}
