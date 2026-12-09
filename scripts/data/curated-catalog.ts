@@ -202,7 +202,9 @@ export const merges: CuratedMerge[] = [
   // (date, then lowest id); note: the row's editions_by_igdb_game. Left out (R18a): compilations, which `compilations` makes
   // Products; different games that share a title; the FF III and IV Pixel Remasters, which aren't the DS remakes.
   // Left out in 6b: remakes the series scripts record, which are their own Games (see `relations`)
-  { game: "accident", title: "Accident", target: 202774, sources: [97907], note: "accident #97907: PlayStation 4 2022-12-09, Xbox One 2022-12-09 | accident--1 #202774: Nintendo Switch 2022-09-16" },
+  // accident: swapped (11b), so the older Game is the target. IGDB, fetched 2026-12-09: #97907 (PC 2020-10-14, PS4, Xbox One) and
+  // #202774 (Switch 2022-09-16) are the same car-crash rescue game
+  { game: "accident", title: "Accident", target: 97907, sources: [202774], note: "accident #97907: PlayStation 4 2022-12-09, Xbox One 2022-12-09 | accident--1 #202774: Nintendo Switch 2022-09-16" },
   // ace-attorney-investigations-miles-edgeworth: ace-attorney-investigations-miles-edgeworth--2 #384241 is a piece of the Ace Attorney Investigations Collection compilation, which folds it
   // ace-attorney-investigations-miles-edgeworth: nothing left to merge
   { game: "adventures-of-lolo", title: "Adventures of Lolo", target: 3662, sources: [191467], note: "adventures-of-lolo #3662: Nintendo 3DS 2014-10-16, NES 1989-04-20, Wii 2007-06-08, Wii U 2014-05-15 | adventures-of-lolo--1 #191467: Game Boy 1995-12-31" },
@@ -215,10 +217,14 @@ export const merges: CuratedMerge[] = [
   { game: "arthur-and-the-invisibles", title: "Arthur and the Invisibles", target: 21437, sources: [200689], note: "arthur-and-the-invisibles #21437: Game Boy Advance 2007-01-09, PlayStation Portable 2007-01-09, PlayStation 2 2007-02-02 | arthur-and-the-invisibles--1 #200689: Nintendo DS 2007-01-09, Game Boy Color 2007-02-02" },
   { game: "backyard-hockey", title: "Backyard Hockey", target: 49244, sources: [122753], note: "backyard-hockey #49244: Game Boy Advance 2003-11-09 | backyard-hockey--1 #122753: Nintendo DS 2007-10-02" },
   { game: "batman-forever", title: "Batman Forever", target: 19856, sources: [7769], note: "batman-forever #7769: Super Nintendo 1995-09-07 | batman-forever--3 #19856: Sega Genesis 1995-09-04" },
-  { game: "batman-returns-3", title: "Batman Returns", target: 4379, sources: [121242, 121244], note: "batman-returns--3 #121242: Super Nintendo 1993-04-01 | batman-returns--5 #121244: NES 1993-01-01 | batman-returns #4379: Sega Genesis 1992-02-19" },
+  // batman-returns-3: sources reordered (11b). The import folds the SNES game (#121242) into the NES one (#121244) as a port,
+  // so #121244 goes first and takes #121242's Release with it; the other way round, a first pass reported #121242 as a
+  // Release of batman-returns-5
+  { game: "batman-returns-3", title: "Batman Returns", target: 4379, sources: [121244, 121242], note: "batman-returns--3 #121242: Super Nintendo 1993-04-01 | batman-returns--5 #121244: NES 1993-01-01 | batman-returns #4379: Sega Genesis 1992-02-19" },
   { game: "batman-the-brave-and-the-bold-the-videogame", title: "Batman: The Brave and the Bold - The Videogame", target: 4707, sources: [343034], note: "batman-the-brave-and-the-bold-the-videogame #4707: Wii 2010-09-07 | batman-the-brave-and-the-bold-the-videogame--1 #343034: Nintendo DS 2010-09-07" },
   { game: "blade-2", title: "Blade", target: 122191, sources: [8719], note: "blade--2 #122191: Game Boy Color 2000-11-20 | blade #8719: PlayStation 2000-11-23" },
-  { game: "blind", title: "Blind", target: 18378, sources: [216787], note: "blind #18378: PlayStation 4 2018-09-18 | blind--4 #216787: PlayStation 5 2024-10-08, Nintendo Switch 2024-10-17, Xbox Series X|S 2024-12-13" },
+  // blind: dropped (11b), different games: #18378 is Tiny Bull Studios' 2018 VR narrative game (PS4), #216787 Happy Player's
+  // 2022 otome game (IGDB, fetched 2026-12-09)
   { game: "bomberman-1", title: "Bomberman", target: 22287, sources: [129853], note: "bomberman--1 #22287: Nintendo DS 2005-06-21 | bomberman--5 #129853: PlayStation Portable 2006-09-12" },
   { game: "bomberman-land-2", title: "Bomberman Land", target: 21613, sources: [197973], note: "bomberman-land--2 #197973: PlayStation Portable 2008-01-29 | bomberman-land #21613: Wii 2008-01-29" },
   { game: "bram-stoker-s-dracula", title: "Bram Stoker's Dracula", target: 5366, sources: [14340], note: "bram-stoker-s-dracula #5366: Super Nintendo 1993-09-01 | bram-stokers-dracula--1 #14340: NES 1993-12-31, Master System 1993-12-31, Game Gear 1993-12-31" },
@@ -232,16 +238,22 @@ export const merges: CuratedMerge[] = [
   { game: "chessmaster-1", title: "Chessmaster", target: 342981, sources: [23714, 206921], note: "chessmaster--1 #206921: Game Boy Advance 2002-03-22 | chessmaster--2 #342981: Game Boy Color 1999-11-15 | chessmaster #23714: PlayStation 2 2003-04-25, Xbox 2004-10-26" },
   { game: "cliffhanger", title: "Cliffhanger", target: 5370, sources: [346266], note: "cliffhanger #5370: Super Nintendo 1993-10-01, Sega Genesis 1993-11-01 | cliffhanger--4 #346266: NES 1993-11-01" },
   // conan (conan #3862, conan--1 #9006): different games, same title
-  { game: "criss-cross", title: "Criss Cross", target: 152756, sources: [67520], note: "criss-cross #67520: PlayStation 4 2023-12-02, PlayStation 5 2023-12-02 | criss-cross--1 #152756: Nintendo Switch 2023-11-25" },
-  { game: "crowd-city", title: "Crowd City", target: 268535, sources: [118715], note: "crowd-city #118715: PlayStation 4 2024-05-17 | crowd-city--1 #268535: Nintendo Switch 2023-09-08, Xbox Series X|S 2025-07-24" },
+  // criss-cross: swapped (11b). IGDB, fetched 2026-12-09: #67520 (PC 2019-04-29, PS4, PS5) and #152756 (Switch 2023-11-25) are the
+  // same 45-world visual novel
+  { game: "criss-cross", title: "Criss Cross", target: 67520, sources: [152756], note: "criss-cross #67520: PlayStation 4 2023-12-02, PlayStation 5 2023-12-02 | criss-cross--1 #152756: Nintendo Switch 2023-11-25" },
+  // crowd-city: dropped (11b). Swapped, the older #118715 (Voodoo, 2018) would be the target, but #268535 (the 2023 console
+  // release, Voodoo and QubicGames) holds four Switch Releases (Standard, Complete, Treasure and Zombie Editions), and a fold
+  // moves a Game's Releases into one Edition (edition-on-platform). The two stay apart
   { game: "ct-special-forces-3-bioterror-1", title: "CT Special Forces 3: BioTerror", target: 43898, sources: [49253], note: "ct-special-forces-3-bioterror--1 #49253: Game Boy Advance 2004-11-05 | ct-special-forces-3-bioterror #43898: PlayStation 2004-04-05" },
   { game: "darkman-1", title: "Darkman", target: 12037, sources: [365688], note: "darkman--1 #365688: Game Boy 1991-12-31 | darkman #12037: NES 1991-12-31" },
   { game: "dick-tracy-1", title: "Dick Tracy", target: 13058, sources: [83907, 83908], note: "dick-tracy--1 #83907: Game Boy 1991-12-01 | dick-tracy--2 #83908: NES 1990-08-01 | dick-tracy #13058: Master System 1990-03-31" },
   { game: "disneys-donald-duck-goin-quackers", title: "Disney's Donald Duck: Goin' Quackers", target: 53943, sources: [360], note: "disneys-donald-duck-goin-quackers #53943: Game Boy Color 2000-10-19 | disneys-donald-duck-goin-quackers--1 #360: Nintendo 64 2000-12-08, Dreamcast 2000-12-13" },
   { game: "disneys-talespin-4", title: "Disney's TaleSpin", target: 8067, sources: [138106], note: "disneys-talespin--4 #8067: NES 1991-12-11 | disneys-talespin--1 #138106: Sega Genesis 1991-12-31, Game Gear 1993-03-01" },
   { game: "disneys-treasure-planet", title: "Disney's Treasure Planet", target: 19248, sources: [49202, 144084], note: "disneys-treasure-planet #49202: Game Boy Advance 2002-12-01 | disneys-treasure-planet--2 #144084: PlayStation 2002-11-12 | disneys-treasure-planet--1 #19248: PlayStation 2 2002-11-12" },
-  { game: "dogfight", title: "Dogfight", target: 147831, sources: [196924], note: "dogfight #147831: PlayStation 4 2020-12-22, Nintendo Switch 2021-01-05 | dogfight--2 #196924: Xbox Series X|S 2023-04-13" },
-  { game: "dogz", title: "Dogz", target: 131393, sources: [47777], note: "dogz #47777: Game Boy Advance 2006-04-20, Nintendo DS 2006-11-22 | dogz--1 #131393: Game Boy Color 1999-12-01" },
+  // dogfight: dropped (11b), different products: both released on PS4 and Switch. IGDB, fetched 2026-12-09: #147831 is
+  // Sabec's 2020 jet game, #196924 katsu entertainment's 2023 shoot-'em-up
+  // dogz: dropped (11b), different games. IGDB, fetched 2026-12-09: #131393 is the 1999 Game Boy Color port of Dogz: Your
+  // Computer Pet (#22566, PC 1995), #47777 Ubisoft's 2006 GBA and DS Dogz. The port is a Release of #22566 (games)
   { game: "donkey-kong-country", title: "Donkey Kong Country", target: 1090, sources: [150028], note: "donkey-kong-country #1090: Super Nintendo 1994-11-21, Wii 2006-12-07, Wii U 2014-10-16 | donkey-kong-country--1 #150028: Game Boy Advance 2003-06-09" },
   { game: "donkey-kong-country-tropical-freeze", title: "Donkey Kong Country: Tropical Freeze", target: 2923, sources: [85576], note: "donkey-kong-country-tropical-freeze #2923: Wii U 2014-02-21 | donkey-kong-country-tropical-freeze--1 #85576: Nintendo Switch 2018-05-04" },
   { game: "donkey-kong-jungle-beat", title: "Donkey Kong Jungle Beat", target: 1097, sources: [84699], note: "donkey-kong-jungle-beat #1097: GameCube 2005-03-14 | donkey-kong-jungle-beat--1 #84699: Wii 2009-05-04" },
@@ -258,11 +270,14 @@ export const merges: CuratedMerge[] = [
   // final-fantasy-v: nothing left to merge
   // final-fantasy-vi: final-fantasy-vi--4 #288348 is a piece of the Final Fantasy Anthology compilation, which folds it
   // final-fantasy-vi: nothing left to merge
-  { game: "final-fantasy-vii", title: "Final Fantasy VII", target: 427, sources: [207026], note: "final-fantasy-vii #427: PlayStation 1997-09-07 | final-fantasy-vii--6 #207026: PlayStation 4 2015-12-05, Nintendo Switch 2019-03-26, Xbox One 2019-03-26" },
+  // final-fantasy-vii: dropped (11b). IGDB, fetched 2026-12-09: #207026, the PS4, Switch and Xbox One release, is a port of
+  // the 2012 PC port #392808, so the import never makes it a Game and nothing folds; #427 is no main game either, so
+  // final-fantasy-vii's games entry makes the Game with those Releases, after the merges ran (no Game on a first pass)
   { game: "from-shadows", title: "From Shadows", target: 29680, sources: [147675], note: "from-shadows #29680: PlayStation 4 2021-05-26, Nintendo Switch 2021-03-24 | from-shadows--1 #147675: Xbox One 2021-03-24" },
   { game: "gi-joe-the-rise-of-cobra", title: "G.I. Joe: The Rise of Cobra", target: 4877, sources: [200914], note: "gi-joe-the-rise-of-cobra #200914: Nintendo DS 2009-08-04 | g-i-joe-the-rise-of-cobra #4877: PlayStation Portable 2009-08-04, PlayStation 2 2009-08-04, Xbox 360 2009-08-04, Wii 2009-08-04, PlayStation 3 2009-08-04" },
   { game: "gadget-racers-4", title: "Gadget Racers", target: 250446, sources: [4088], note: "gadget-racers--4 #250446: Game Boy Advance 2001-10-27 | gadget-racers #4088: PlayStation 2 2001-12-31" },
-  { game: "gem-smashers", title: "Gem Smashers", target: 6419, sources: [92200], note: "gem-smashers #6419: Game Boy Advance 2003-07-01, PlayStation Vita 2017-02-24, Nintendo 3DS 2011-10-18, PlayStation 4 2017-02-24, Nintendo Switch 2018-03-15, Wii 2011-10-18 | gem-smashers--1 #92200: Xbox One 2017-03-06" },
+  // gem-smashers: dropped (11b), different products: both released on Switch (IGDB lists the 2018-03-15 Switch release under
+  // #6419 and #92200), and IGDB doesn't make #92200 (Funbox, 2017) a remaster or port of #6419 (fetched 2026-12-09)
   { game: "germanys-next-top-model-1", title: "Germany's Next Top Model", target: 82065, sources: [43377], note: "germanys-next-top-model--1 #82065: Nintendo DS 2009-04-07, PlayStation 2 2009-04-07, Wii 2009-04-07 | germanys-next-top-model #43377: PlayStation 3 2011-04-18" },
   { game: "glo", title: "Glo", target: 61638, sources: [165591], note: "glo #61638: PlayStation 4 2021-09-08, Nintendo Switch 2021-09-09 | glo--1 #165591: PlayStation 5 2021-09-08" },
   { game: "green-lantern-rise-of-the-manhunters", title: "Green Lantern: Rise of the Manhunters", target: 4896, sources: [196504], note: "green-lantern-rise-of-the-manhunters--1 #196504: Nintendo DS 2011-06-07, Nintendo 3DS 2011-06-07 | green-lantern-rise-of-the-manhunters #4896: PlayStation 3 2011-06-07" },
@@ -274,7 +289,9 @@ export const merges: CuratedMerge[] = [
   { game: "iron-man-2-2", title: "Iron Man 2", target: 4936, sources: [80414, 200998], note: "iron-man-2--2 #200998: Nintendo DS 2010-04-30 | iron-man-2 #4936: Xbox 360 2010-04-30, PlayStation 3 2010-04-30 | iron-man-2--1 #80414: Wii 2010-04-30" },
   // jeopardy-8 (jeopardy #3396, jeopardy--8 #146802): different games, same title
   { game: "jonny-moseley-mad-trix", title: "Jonny Moseley: Mad Trix", target: 210006, sources: [49336], note: "jonny-moseley-mad-trix #49336: Game Boy Advance 2002-03-12 | jonny-moseley-mad-trix--1 #210006: PlayStation 2 2001-12-31" },
-  { game: "jurassic-park-1", title: "Jurassic Park", target: 4519, sources: [11067, 25880, 134299], note: "jurassic-park--1 #11067: Super Nintendo 1993-10-01 | jurassic-park--3 #25880: NES 1993-12-31 | jurassic-park #4519: Sega Genesis 1993-08-26 | jurassic-park--6 #134299: Master System 1993-12-31, Game Gear 1993-12-31" },
+  // jurassic-park-1: sources reordered (11b), as batman-returns-3: the import folds the SNES game (#11067) into the NES one
+  // (#25880, jurassic-park-3), so #25880 goes first
+  { game: "jurassic-park-1", title: "Jurassic Park", target: 4519, sources: [25880, 11067, 134299], note: "jurassic-park--1 #11067: Super Nintendo 1993-10-01 | jurassic-park--3 #25880: NES 1993-12-31 | jurassic-park #4519: Sega Genesis 1993-08-26 | jurassic-park--6 #134299: Master System 1993-12-31, Game Gear 1993-12-31" },
   { game: "jurassic-park-part-2-the-chaos-continues-1", title: "Jurassic Park Part 2: The Chaos Continues", target: 10677, sources: [147052], note: "jurassic-park-part-2-the-chaos-continues--1 #147052: Game Boy 1995-02-01 | jurassic-park-part-2-the-chaos-continues #10677: Super Nintendo 1995-01-01" },
   { game: "killzone-liberation", title: "Killzone: Liberation", target: 1868, sources: [408989], note: "killzone-liberation #1868: PlayStation Portable 2006-10-31 | killzone-liberation--1 #408989: PlayStation 4 2023-06-20, PlayStation 5 2023-06-20" },
   { game: "kirikou", title: "Kirikou", target: 220785, sources: [50028], note: "kirikou #50028: Game Boy Color 2001-12-16 | kirikou--1 #220785: PlayStation 2001-11-09" },
@@ -291,7 +308,9 @@ export const merges: CuratedMerge[] = [
   { game: "marvel-ultimate-alliance-2-1", title: "Marvel: Ultimate Alliance 2", target: 568, sources: [200963], note: "marvel-ultimate-alliance-2--1 #200963: Nintendo DS 2009-09-15 | marvel-ultimate-alliance-2 #568: PlayStation Portable 2009-09-22, PlayStation 2 2009-09-15, Xbox 360 2009-09-15, PlayStation 4 2016-07-26, Wii 2009-09-15, PlayStation 3 2009-09-15, Xbox One 2016-07-28" },
   // metal-slug-x: R18a took #191478 out as a compilation piece, but it's the PlayStation port, in no compilation: back
   // as a merge (R27), under Standard
-  { game: "metal-slug-x", title: "Metal Slug X", target: 18840, sources: [191478], note: "metal-slug-x #18840: Neo Geo 1999-05-27 | metal-slug-x--1 #191478: PlayStation 2001-05-15" },
+  // metal-slug-x: dropped (11b). IGDB, fetched 2026-12-09: #191478, the PlayStation port, is a port, never a Game, so nothing
+  // folds; #18840 is an expanded game of Metal Slug 2, made by metal-slug-x's games entry after the merges ran (no Game on
+  // a first pass), and import-game-relations.ts then makes #191478's Releases under its Standard Edition
   { game: "midnight-club-street-racing", title: "Midnight Club: Street Racing", target: 6509, sources: [194265], note: "midnight-club-street-racing--1 #194265: Game Boy Advance 2001-11-14 | midnight-club-street-racing #6509: PlayStation 2 2000-10-26, PlayStation 3 2013-05-06" },
   { game: "mighty-morphin-power-rangers-fa4e8d30-d1cf-46cb-8c9c-e8dd087abaa8", title: "Mighty Morphin Power Rangers", target: 3324, sources: [75974, 75979], note: "mighty-morphin-power-rangers-fa4e8d30-d1cf-46cb-8c9c-e8dd087abaa8 #3324: Super Nintendo 1994-11-23 | mighty-morphin-power-rangers--1 #75974: Sega Genesis 1994-11-23 | mighty-morphin-power-rangers--3 #75979: Game Gear 1994-12-31" },
   { game: "mighty-morphin-power-rangers-the-movie", title: "Mighty Morphin Power Rangers: The Movie", target: 3288, sources: [75980, 75982], note: "mighty-morphin-power-rangers-the-movie #3288: Super Nintendo 1995-06-30 | mighty-morphin-power-rangers-the-movie--1 #75980: Sega Genesis 1995-09-01 | mighty-morphin-power-rangers-the-movie--3 #75982: Game Gear 1995-12-31" },
@@ -300,7 +319,8 @@ export const merges: CuratedMerge[] = [
   { game: "my-farm-2", title: "My Farm", target: 84717, sources: [107900], note: "my-farm--2 #107900: Nintendo Switch 2018-08-23 | my-farm #84717: Wii U 2013-02-06" },
   { game: "need-for-speed-undercover", title: "Need for Speed: Undercover", target: 101, sources: [248142], note: "need-for-speed-undercover--4 #248142: PlayStation 2 2008-11-18 | need-for-speed-undercover #101: Xbox 360 2008-11-18, PlayStation 3 2008-11-18" },
   { game: "outlaw-golf-1", title: "Outlaw Golf", target: 200896, sources: [3438], note: "outlaw-golf #3438: GameCube 2002-10-29 | outlaw-golf--1 #200896: Xbox 2002-06-10" },
-  { game: "overwatch", title: "Overwatch", target: 8173, sources: [125174], note: "overwatch #8173: PlayStation 4 2016-05-24, Nintendo Switch 2019-10-15, Xbox One 2016-05-24 | overwatch--1 #125174: PlayStation 5 2022-10-04, Nintendo Switch 2 2026-04-14, Xbox Series X|S 2022-10-04" },
+  // overwatch: dropped (11b), different products: both released on PC, PS4, Switch and Xbox One. #125174 is Overwatch 2 (2022;
+  // IGDB names it Overwatch, with Overwatch 2 among its alternative names) and no remaster or port of #8173 (fetched 2026-12-09)
   // paper-mario-the-thousand-year-door: paper-mario-the-thousand-year-door--1 #266690 is the 2024 remake (import-paper-mario-pass.ts), its own Game
   { game: "perfect-dark-2", title: "Perfect Dark", target: 1463, sources: [1464], note: "perfect-dark--2 #1464: Game Boy Color 2000-08-28 | perfect-dark #1463: Nintendo 64 2000-05-22" },
   { game: "petanque-pro-1", title: "Petanque Pro", target: 362493, sources: [92622], note: "petanque-pro--1 #362493: PlayStation 2 2007-03-23 | petanque-pro #92622: Wii 2009-09-06" },
@@ -324,11 +344,13 @@ export const merges: CuratedMerge[] = [
   // resident-evil-4: resident-evil-4--3 #20065 is a piece of the Resident Evil Triple Pack compilation, which folds it
   { game: "resident-evil-4", title: "Resident Evil 4", target: 974, sources: [145191], note: "resident-evil-4 #974: GameCube 2005-01-11 | resident-evil-4--2 #145191: PlayStation 2 2005-10-25 | resident-evil-4--3 #20065: PlayStation 3 2011-09-20, Xbox 360 2011-09-20, Xbox One 2016-08-30, Nintendo Switch 2019-05-21" },
   { game: "rio-1", title: "Rio", target: 94083, sources: [209217], note: "rio--1 #209217: Nintendo DS 2011-04-07 | rio #94083: Xbox 360 2011-04-07, Wii 2011-04-07, PlayStation 3 2011-04-07" },
-  { game: "risk", title: "Risk", target: 16458, sources: [82434], note: "risk #16458: PlayStation 4 2015-02-03 | risk--4 #82434: Nintendo Switch 2018-10-30, Xbox One 2015-02-03" },
+  // risk: dropped (11b), different products: both released on PS4. IGDB, fetched 2026-12-09: #16458 is PopCap's 2012 Risk,
+  // #82434 Zoe Mode's 2015 Risk with modern armies
   { game: "road-rash-jailbreak", title: "Road Rash: Jailbreak", target: 44897, sources: [49178], note: "road-rash-jailbreak #49178: Game Boy Advance 2003-10-17 | road-rash-jailbreak--1 #44897: PlayStation 2000-01-26" },
   { game: "robocop-3-1", title: "RoboCop 3", target: 380155, sources: [19695], note: "robocop-3--1 #19695: Super Nintendo 1992-09-01 | robocop-3--4 #380155: NES 1992-08-01" },
   { game: "scooby-doo-mystery", title: "Scooby-Doo Mystery", target: 137094, sources: [2855], note: "scooby-doo-mystery #2855: Super Nintendo 1995-11-01 | scooby-doo-mystery--1 #137094: Sega Genesis 1995-09-01" },
-  { game: "shanghai-ii-dragon-s-eye", title: "Shanghai II: Dragon's Eye", target: 406086, sources: [406087], note: "shanghai-ii-dragons-eye--1 #406086: Super Nintendo 1993-02-01 | shanghai-ii-dragons-eye--2 #406087: Wii 2009-11-01, Sega Genesis 1994-03-01" },
+  // shanghai-ii-dragon-s-eye: dropped (11b). #406086 (SNES) and #406087 (Genesis, Wii) are ports of the PC original #4450, which
+  // the PC quality bar keeps out, so neither is a Game; games makes #4450 with the two console Releases (IGDB, fetched 2026-12-09)
   { game: "shooting-gallery-6", title: "Shooting Gallery", target: 79985, sources: [245091], note: "shooting-gallery--6 #245091: NES 1991-09-01 | shooting-gallery--3 #79985: Master System 1987-12-31" },
   { game: "shrek-the-third-1", title: "Shrek the Third", target: 200881, sources: [3669], note: "shrek-the-third--1 #200881: Game Boy Advance 2007-05-15, Nintendo DS 2007-05-08 | shrek-the-third #3669: PlayStation Portable 2007-05-15, PlayStation 2 2007-05-15, Xbox 360 2007-05-15, Wii 2007-05-15" },
   // silent-hill-2: silent-hill-2--2 #222485 is a piece of the Silent Hill HD Collection compilation, which folds it
@@ -338,8 +360,10 @@ export const merges: CuratedMerge[] = [
   { game: "slalom", title: "Slalom", target: 14589, sources: [245138], note: "slalom #14589: NES 1987-08-01 | slalom--1 #245138: Sega Genesis 1993-05-28" },
   { game: "sled-storm-1", title: "Sled Storm", target: 81484, sources: [8264], note: "sled-storm--1 #81484: PlayStation 1999-07-31 | sled-storm #8264: PlayStation 2 2002-03-11" },
   { game: "small-soldiers-1", title: "Small Soldiers", target: 166528, sources: [71671], note: "small-soldiers--1 #166528: Game Boy 1998-11-01 | small-soldiers #71671: PlayStation 1998-11-02" },
-  { game: "sonic-the-hedgehog", title: "Sonic the Hedgehog", target: 3192, sources: [106274], note: "sonic-the-hedgehog #3192: Xbox 360 2007-05-01, Wii 2008-08-04, PlayStation 3 2011-03-02, Sega Genesis 1991-06-23 | sonic-the-hedgehog--2 #106274: Master System 1991-10-08" },
-  { game: "sonic-the-hedgehog-2", title: "Sonic the Hedgehog 2", target: 112884, sources: [4438], note: "sonic-the-hedgehog-2 #4438: Nintendo 3DS 2013-06-27, Xbox 360 2007-09-12, Wii 2007-06-11, Wii U 2012-11-18, PlayStation 3 2011-04-20, Sega Genesis 1992-11-01 | sonic-the-hedgehog-2--1 #112884: Master System 1992-10-16, Game Gear 1992-10-29" },
+  // sonic-the-hedgehog: dropped (11b), different games: both released on Wii. IGDB, fetched 2026-12-09: #106274 is Ancient's 8-bit
+  // game for Master System and Game Gear, "a completely different game" from Sonic Team's Genesis original #3192 (R18a)
+  // sonic-the-hedgehog-2: dropped (11b), different games: both released on 3DS and Wii. #112884 is Aspect's 8-bit game, #4438
+  // the Genesis game (IGDB, fetched 2026-12-09; R18a)
   { game: "space-camp-1", title: "Space Camp", target: 68734, sources: [208867], note: "space-camp--1 #68734: Nintendo DS 2009-05-26 | space-camp--2 #208867: Wii 2009-05-26" },
   { game: "spider-man-2-2", title: "Spider-Man 2", target: 6285, sources: [200980], note: "spider-man-2--2 #200980: Game Boy Advance 2004-06-29 | spider-man-2 #6285: PlayStation 2 2004-06-28, GameCube 2004-06-28, Xbox 2004-06-28" },
   { game: "spider-man-3-1", title: "Spider-Man 3", target: 5178, sources: [200967, 252200], note: "spider-man-3--1 #200967: Game Boy Advance 2007-05-04 | spider-man-3--8 #252200: Nintendo DS 2007-05-04 | spider-man-3 #5178: Xbox 360 2007-05-04, PlayStation 3 2007-05-04" },
@@ -366,7 +390,8 @@ export const merges: CuratedMerge[] = [
   { game: "the-land-before-time", title: "The Land Before Time", target: 209817, sources: [69555], note: "the-land-before-time #69555: Game Boy Advance 2002-02-01 | the-land-before-time--1 #209817: Game Boy Color 2001-07-01" },
   // the-legend-of-zelda-links-awakening: the-legend-of-zelda-links-awakening--1 #115284 is the 2019 remake (fix-links-awakening-switch.ts), its own Game
   { game: "the-legend-of-zelda-twilight-princess", title: "The Legend of Zelda: Twilight Princess", target: 134014, sources: [1036], note: "the-legend-of-zelda-twilight-princess--1 #134014: Wii 2006-11-19 | the-legend-of-zelda-twilight-princess #1036: GameCube 2006-12-11" },
-  { game: "the-lord-of-the-rings-the-return-of-the-king-2", title: "The Lord of the Rings: The Return of the King", target: 2973, sources: [308133], note: "the-lord-of-the-rings-the-return-of-the-king--2 #308133: Game Boy Advance 2003-12-31 | the-lord-of-the-rings-the-return-of-the-king #2973: PlayStation 2 2003-11-05, GameCube 2003-11-05, Xbox 2003-11-05" },
+  // the-lord-of-the-rings-the-return-of-the-king-2: dropped (11b), different games: both released on GBA. #308133 is Vast Fame's
+  // unlicensed GBA game on the Pocky & Rocky engine, #2973 EA's (IGDB, fetched 2026-12-09)
   { game: "the-lost-world-jurassic-park-3", title: "The Lost World: Jurassic Park", target: 19536, sources: [147441, 147442], note: "the-lost-world-jurassic-park--3 #147441: Game Boy 1997-12-01 | the-lost-world-jurassic-park--1 #19536: PlayStation 1997-08-27, Sega Saturn 1997-09-30 | the-lost-world-jurassic-park--4 #147442: Game Gear 1997-12-01" },
   { game: "the-pirates-of-dark-water", title: "The Pirates of Dark Water", target: 8104, sources: [342059], note: "the-pirates-of-dark-water #8104: Super Nintendo 1994-05-01 | the-pirates-of-dark-water--2 #342059: Sega Genesis 1994-05-01" },
   { game: "the-rocketeer-1", title: "The Rocketeer", target: 48205, sources: [136871], note: "the-rocketeer--1 #136871: Super Nintendo 1992-12-31 | the-rocketeer #48205: NES 1991-06-01" },
@@ -383,10 +408,12 @@ export const merges: CuratedMerge[] = [
   { game: "wwf-royal-rumble", title: "WWF Royal Rumble", target: 38408, sources: [76766], note: "wwf-royal-rumble #38408: Super Nintendo 1993-02-01, Sega Genesis 1993-02-01 | wwf-royal-rumble--1 #76766: Dreamcast 2000-01-10" },
   { game: "xena-warrior-princess-2", title: "Xena: Warrior Princess", target: 3648, sources: [80369, 80370], note: "xena-warrior-princess--2 #80370: Game Boy Color 2001-12-31 | xena-warrior-princess #3648: PlayStation 1999-09-30 | xena-warrior-princess--1 #80369: PlayStation 2 2007-10-02" },
   { game: "xs-moto", title: "XS Moto", target: 205811, sources: [49350], note: "xs-moto #49350: Game Boy Advance 2004-07-12 | xs-moto--1 #205811: PlayStation 2003-06-30" },
-  { game: "xtreme-sports", title: "Xtreme Sports", target: 49869, sources: [127512], note: "xtreme-sports #49869: Nintendo 3DS 2014-08-07, Game Boy Color 2000-07-28 | xtreme-sports--1 #127512: Dreamcast 2000-10-27" },
+  // xtreme-sports: dropped (11b), different games that share a title (R18a). IGDB, fetched 2026-12-09: #49869 is WayForward's Game
+  // Boy Color game, #127512 Innerloop Studios' Dreamcast game (Sega Extreme Sports in Europe)
   { game: "zapper-one-wicked-cricket", title: "Zapper: One Wicked Cricket!", target: 4583, sources: [47332], note: "zapper-one-wicked-cricket--1 #47332: Game Boy Advance 2002-11-05 | zapper-one-wicked-cricket #4583: PlayStation 2 2002-11-03, GameCube 2002-11-16, Xbox 2002-11-03" },
   { game: "zeus-quest-remastered", title: "Zeus Quest Remastered", target: 32893, sources: [147435], note: "zeus-quest-remastered #32893: Nintendo 3DS 2018-07-05, PlayStation 4 2018-03-14 | zeus-quest-remastered--1 #147435: Nintendo Switch 2018-11-22" },
-  { game: "zombie-defense-1", title: "Zombie Defense", target: 18464, sources: [246752], note: "zombie-defense--1 #246752: Nintendo Switch 2023-10-13 | zombie-defense #18464: Wii U 2014-11-25" },
+  // zombie-defense-1: dropped (11b), different games. IGDB, fetched 2026-12-09: #18464 is Teyon's 2015 tower defense game (Wii U,
+  // PC), #246752 a 2023 four-player shooter (Switch, PC) with two Switch Editions
 ];
 
 export const games: CuratedGame[] = [
@@ -1274,6 +1301,28 @@ export const games: CuratedGame[] = [
     igdbSlug: "grand-theft-auto-vi",
     title: "Grand Theft Auto VI",
     releases: [{ platform: "ps5", date: "2026-11-19" }, { platform: "xbox-series", date: "2026-11-19" }],
+  },
+
+  // Task 11b: games the first full rebuild couldn't match or create, from IGDB (fetched 2026-12-09)
+  // In place of the shanghai-ii-dragon-s-eye merge: the PC original (#4450) with its SNES (#406086) and Genesis (#406087)
+  // ports. #406087's Wii release is Virtual Console, a Product, not a Release
+  {
+    game: "shanghai-ii-dragon-s-eye",
+    igdbId: 4450,
+    igdbSlug: "shanghai-ii-dragon-s-eye",
+    title: "Shanghai II: Dragon's Eye",
+    releases: [
+      { platform: "snes", igdbId: 406086, dates: { NORTH_AMERICA: "1993-02-01" } },
+      { platform: "genesis", igdbId: 406087, dates: { NORTH_AMERICA: "1994-03-01" } },
+    ],
+  },
+  // In place of the dogz merge: the Game Boy Color port (#131393) of the PC original Dogz: Your Computer Pet (#22566)
+  {
+    game: "dogz-your-computer-pet-1",
+    igdbId: 22566,
+    igdbSlug: "dogz-your-computer-pet--1",
+    title: "Dogz: Your Computer Pet",
+    releases: [{ platform: "game-boy-color", igdbId: 131393, date: "1999-12-01", cover: { igdbSlugs: ["dogz--1"] } }],
   },
 ];
 
