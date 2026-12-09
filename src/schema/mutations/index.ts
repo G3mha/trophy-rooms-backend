@@ -4,3 +4,5 @@ import "./account.js";
 import "./profile.js";
 import "./games.js";
 import "./editions.js";
+import "./releases.js";
+import "./dlcs.js";
