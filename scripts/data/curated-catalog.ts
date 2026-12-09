@@ -3078,4 +3078,15 @@ export const compilations: CuratedCompilation[] = [
     products: [physical("gba")],
     note: "neither game is sold alone on GBA",
   },
+  // RetroRealms Double Feature: Halloween + Ash vs. Evil Dead (#320204, a bundle) holds RetroRealms Arcade (#317276) with its
+  // two games, which IGDB and the catalog have as Arcade's DLC (#313489, #313490). Only the owned Switch Product: IGDB lists
+  // the bundle on PS4, PS5, Xbox One, Xbox Series and PC too, without saying how it's sold there
+  {
+    name: "RetroRealms Double Feature: Halloween + Ash vs. Evil Dead",
+    igdbSlugs: ["retrorealms-double-feature-halloween-plus-ash-vs-evil-dead"],
+    date: "2024-10-18",
+    members: [{ game: "retrorealms-arcade", igdbId: 317276, dlcs: ["RetroRealms: Halloween", "RetroRealms: Ash vs. Evil Dead"] }],
+    products: [physical("switch")],
+    note: "the two games are Arcade's add-ons",
+  },
 ];
