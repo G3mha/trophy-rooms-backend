@@ -13,9 +13,9 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DLCType, Region, RunStatus } from "@prisma/client";
 import { check, finish, prisma, resetDatabase } from "./lib/verify.js";
 import { fakeClock } from "./lib/igdb-fake.js";
@@ -242,7 +242,7 @@ check("every entry and plan row gets a status", statuses(first), {
   "remove hero-quest / gamecube": "absent",
   "switch-2 sky-saga": "created",
   "switch-2 cave-x": "unchanged",
-  "switch-2 rail-rider": "unmatched",
+  "switch-2 rail-rider": "needs review",
   "switch-2 star-dust": "updated",
 });
 check("unmatched entries fail the run", first.failed, true);
@@ -305,10 +305,24 @@ check(
   ["Nintendo Switch 2 Edition | switch-2 |  | WORLDWIDE 2025-07-01", "Standard (default) | switch |  | "]
 );
 check("a plan row reviewed as skip adds nothing", await releasesOf("cave-x"), ["Standard (default) | switch |  | "]);
+const reviewSheet = `decision,game,family_slug,family_date,switch_2_release,igdb_game,edition_name,switch_2_cover,notes
+,Rail Rider,rail-rider,2020-01-01,2025-06-05,rail-rider #9500,,,
+`;
 check(
-  "a plan row nobody reviewed is reported",
-  first.entries.find((entry) => entry.label === "switch-2 rail-rider")?.detail,
-  "no reviewed Switch 2 edition for this game"
+  "a plan row nobody reviewed lands in the review CSV next to the plan, in the reviewed sheet's columns, and nothing is made for it",
+  [first.switch2ReviewOut, readFileSync(join(dirname(planPath), "switch-2-editions-to-review.csv"), "utf8"), await releasesOf("rail-rider")],
+  [join(dirname(planPath), "switch-2-editions-to-review.csv"), reviewSheet, ["Standard (default) | switch |  | "]]
+);
+const reviewOut = join(dirname(planPath), "elsewhere.csv");
+const planOnly = await applyCuratedCatalog(
+  prisma,
+  { games: [], dlcs: [], editions: [], releaseFixes: [], switch2Editions: fixtureCatalog.switch2Editions },
+  { apply: true, switch2Plan: planPath, switch2ReviewOut: reviewOut }
+);
+check(
+  "an unreviewed plan row doesn't fail the run; --switch2-review-out picks the file",
+  [planOnly.failed, planOnly.counts["needs review"], readFileSync(reviewOut, "utf8"), await releasesOf("rail-rider")],
+  [false, 1, reviewSheet, ["Standard (default) | switch |  | "]]
 );
 
 console.log("rerun");

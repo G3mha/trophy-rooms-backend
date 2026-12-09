@@ -15,11 +15,13 @@
  * With --switch2-plan (import-platform-games.ts --plan-out), each
  * needs-edition-name row is named from the reviewed switch2Editions rows: an
  * "added" row is an Edition entry with one Switch 2 Release; a "skip" row adds
- * nothing; a row nobody reviewed is unmatched, unless the Game already has a
- * Switch 2 Release.
+ * nothing. A row nobody reviewed is new IGDB data, not a failed entry: it's
+ * reported "needs review" and written, in the reviewed sheet's columns with the
+ * decision blank, to --switch2-review-out (default: switch-2-editions-to-review.csv
+ * next to the plan), unless the Game already has a Switch 2 Release.
  *
  * Every entry is reported created, updated, removed, unchanged, absent (a
- * removal with nothing to remove) or unmatched. Any unmatched entry makes the
+ * removal with nothing to remove), unmatched or needs review. Any unmatched entry makes the
  * run exit non-zero; the others still apply. A change to an Edition's
  * included DLC, a Release moved between Editions and a removal settle the
  * Releases' trophies (settleReleaseTrophies). The whole run is one
@@ -27,9 +29,11 @@
  * does. A second --apply changes nothing.
  *
  * Usage:
- *   npx tsx scripts/apply-curated-catalog.ts [--switch2-plan plan.csv] [--apply]
+ *   npx tsx scripts/apply-curated-catalog.ts [--switch2-plan plan.csv [--switch2-review-out review.csv]] [--apply]
  */
 
+import { writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DLCType, GameType, PrismaClient, Region, type Prisma } from "@prisma/client";
 import { getCoverUrl, igdb } from "../src/lib/igdb.js";
@@ -40,7 +44,8 @@ import { dlcName, findOrCreateDlc } from "./lib/dlc.js";
 import { readReviewSheet } from "./lib/review-sheet.js";
 import type { Cover, CuratedCatalog, CuratedRelease, GameRef } from "./data/curated-catalog.js";
 
-export type Status = "created" | "updated" | "removed" | "unchanged" | "absent" | "unmatched";
+// "needs review": a Switch 2 plan row nobody has reviewed yet, written to the review CSV; it doesn't fail the run
+export type Status = "created" | "updated" | "removed" | "unchanged" | "absent" | "unmatched" | "needs review";
 export interface EntryResult {
   label: string;
   status: Status;
@@ -49,7 +54,13 @@ export interface EntryResult {
 export interface ApplyOptions {
   apply?: boolean;
   switch2Plan?: string;
+  // Where the unreviewed plan rows go; <plan file dir>/switch-2-editions-to-review.csv by default
+  switch2ReviewOut?: string;
 }
+
+// The columns of the reviewed sheet scripts/data/curated-catalog.ts's switch2Editions came from
+const REVIEW_COLUMNS = ["decision", "game", "family_slug", "family_date", "switch_2_release", "igdb_game", "edition_name", "switch_2_cover", "notes"] as const;
+const csvCell = (value: string) => (/[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
 
 type Tx = Prisma.TransactionClient;
 type IgdbGame = { id: number; summary?: string; cover?: string };
@@ -391,8 +402,11 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
   const problems = validateCatalog(catalog, new Set(platforms.map((row) => row.slug)));
   if (problems.length > 0) throw new Error(`The curated data has problems, nothing was applied:\n  ${problems.join("\n  ")}`);
   const plan = options.switch2Plan
-    ? readReviewSheet(options.switch2Plan, ["platform", "action", "game", "family_slug", "igdb_game"], []).filter((row) => row.values.action === "needs-edition-name")
+    ? readReviewSheet(options.switch2Plan, ["platform", "action", "game", "family_slug", "family_date", "switch_2_release", "igdb_game", "notes"], []).filter(
+        (row) => row.values.action === "needs-edition-name"
+      )
     : [];
+  const toReview: Array<(typeof plan)[number]["values"]> = [];
 
   const coverSlugs = (cover?: Cover) => (cover && "igdbSlugs" in cover ? cover.igdbSlugs : []);
   const releaseSlugs = (releases?: CuratedRelease[]) => (releases ?? []).flatMap((release) => coverSlugs(release.cover));
@@ -523,13 +537,15 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
           catalog.switch2Editions.find((row) => row.game === values.family_slug) ??
           (igdbId !== undefined ? catalog.switch2Editions.find((row) => row.igdbId === igdbId) : undefined);
         const game = await findGame(tx, { game: values.family_slug, igdbId, title: values.game });
-        if (!game) return out.problem("no such game");
-        const editions = await editionsOf(tx, game.id);
+        const editions = game ? await editionsOf(tx, game.id) : [];
         const holder = editions.find((edition) => edition.releases.some((release) => release.platformId === switch2));
         if (!reviewed) {
+          // New IGDB data, not a curated entry: listed for review, unless the Game already has its Switch 2 Release
           if (holder) return;
-          return out.problem("no reviewed Switch 2 edition for this game");
+          toReview.push(values);
+          return { label: `switch-2 ${values.family_slug}`, status: "needs review", detail: "no reviewed row; listed for review" };
         }
+        if (!game) return out.problem("no such game");
         if (reviewed.decision === "skip") return;
         // A Switch 2 Release the import already made is the one being named
         const onlySwitch2 = holder && !holder.isDefault && holder.releases.every((release) => release.platformId === switch2);
@@ -559,10 +575,18 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
     if (error !== ROLLBACK) throw error;
   });
 
+  // Written in a dry run too: it's for a person, not the database
+  const switch2ReviewOut = options.switch2Plan ? (options.switch2ReviewOut ?? join(dirname(options.switch2Plan), "switch-2-editions-to-review.csv")) : undefined;
+  if (switch2ReviewOut) {
+    const rows = toReview.map((values) => REVIEW_COLUMNS.map((column) => csvCell(column in values ? values[column as keyof typeof values] : "")).join(","));
+    writeFileSync(switch2ReviewOut, `${[REVIEW_COLUMNS.join(","), ...rows].join("\n")}\n`);
+    log(`\nSwitch 2 rows needing review: ${toReview.length}, written to ${switch2ReviewOut}`);
+  }
+
   const counts = Object.fromEntries(
-    (["created", "updated", "removed", "unchanged", "absent", "unmatched"] as const).map((status) => [status, entries.filter((entry) => entry.status === status).length])
+    (["created", "updated", "removed", "unchanged", "absent", "unmatched", "needs review"] as const).map((status) => [status, entries.filter((entry) => entry.status === status).length])
   ) as Record<Status, number>;
-  return { entries, counts, failed: counts.unmatched > 0 };
+  return { entries, counts, failed: counts.unmatched > 0, switch2ReviewOut };
 }
 
 function parseArgs(args: string[]): ApplyOptions {
@@ -574,6 +598,10 @@ function parseArgs(args: string[]): ApplyOptions {
       const value = args[++i];
       if (value === undefined) throw new Error("--switch2-plan needs a file");
       options.switch2Plan = value.trim();
+    } else if (arg === "--switch2-review-out") {
+      const value = args[++i];
+      if (value === undefined) throw new Error("--switch2-review-out needs a file");
+      options.switch2ReviewOut = value.trim();
     } else throw new Error(`Unknown option: ${arg}`);
   }
   return options;
