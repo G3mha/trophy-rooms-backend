@@ -47,12 +47,12 @@ git push origin main
 One-off database scripts live in `scripts/` and run with `npx tsx scripts/<name>.ts`. Conventions:
 
 - `check-*.ts` - read-only inspection of current data
-- `import-*.ts` - add new games/bundles (idempotent: skip records that already exist)
+- `import-*.ts` - add new games, editions, releases and products (idempotent: skip records that already exist)
 - `fix-*.ts` - correct existing data (verify no user data is attached before deleting anything)
 
 Game metadata (covers, descriptions, release dates) comes from IGDB via `src/lib/igdb.ts`.
 
-**When a script creates Game rows, set `searchTitle` (via `normalizeForSearch` from `src/lib/normalize-search.ts`) or run `scripts/backfill-search-titles.ts` afterwards.** Games without it rank last in search and can be pushed out of results entirely.
+**When a script creates Game rows, set `searchTitle` with `normalizeForSearch` from `src/lib/normalize-search.ts`.** Games without it rank last in search and can be pushed out of results entirely.
 
 ## Game Data Model Rules
 
@@ -76,6 +76,7 @@ The catalog is Game, Edition and Release, plus the Products that were sold. A Ru
 - A release's gating lists are the AchievementSets linked to it that count toward the trophy: `countsTowardTrophy` set, and published if CUSTOM (`trophyEligibleSetWhere`). A list that belongs to a DLC also needs the release's Edition to include that DLC. If the list isn't linked to the release, or the Edition doesn't include its DLC, it's visible and tickable but doesn't gate.
 - When a run reaches 100%, its `completedAt` is set. If the user has no Trophy for that release yet, they get one pointing at this run. A trophy's history is the user's runs of that release with `completedAt` set.
 - Unticking in the earning run, or deleting it, moves the Trophy to the earliest other complete run of that release. If there's none, the Trophy goes.
+- A raised bar (a new list or achievement, `countsTowardTrophy` turned on, a DLC added to an Edition) never takes a trophy away. Only unticking an item in one of the release's gating lists can clear a run's `completedAt`. Unticking an item in a private, non-counting or excluded-DLC list never does.
 - A release with no gating lists has no trophy to earn. A PS1 game needs a completionist list before anyone can 100% it.
 - Status `COMPLETED` means the game was finished. It's independent of `completedAt` and never creates or removes a Trophy.
 

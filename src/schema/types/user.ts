@@ -13,8 +13,8 @@ builder.prismaObject("User", {
   fields: (t) => ({
     id: t.exposeID("id"),
     // Email is PII. User is reachable from public queries (user(id:)) and
-    // from public relations (Trophy.user, UserAchievement.user, ...), so the
-    // field itself has to be gated rather than the queries that lead to it.
+    // from public relations (Product.createdBy), so the field itself has to
+    // be gated rather than the queries that lead to it.
     //
     // Unauthorised callers, and accounts with no email (Steam), get "" rather
     // than null: shipped iOS builds decode this into a non-optional String, and

@@ -8,7 +8,7 @@ import {
 type Db = Prisma.TransactionClient;
 
 /**
- * Achievement sets that count towards a game's trophy: official and
+ * Achievement sets that count towards a release's trophy: official and
  * completionist sets, plus custom sets their creator has made public, less
  * any set whose `countsTowardTrophy` has been cleared.
  *
@@ -31,8 +31,9 @@ type Db = Prisma.TransactionClient;
  * only ever raise the bar, never lower it, which is why the escape hatch is
  * an explicit flag rather than a rule the data can trip on its own.
  *
- * Both the earned and the total side of progress read this same filter
- * (queries/game-progress.ts), so they cannot drift apart.
+ * Both the ticked and the total side of progress read this same filter
+ * (through gatingSetsWhere, in runProgress and the batched Run.progress), so
+ * they cannot drift apart.
  */
 export const trophyEligibleSetWhere = {
   countsTowardTrophy: true,
@@ -47,9 +48,10 @@ export const trophyEligibleSetWhere = {
  *
  * A list's Platinum-tier achievement is the trophy itself, under the game's
  * own name ("Jump Up, Super Star!"). It stands for finishing everything else,
- * so it is derived: awardTrophyIfComplete completes it for the player, and
- * neither progress nor the trophy rule counts it. Counting it would make the
- * trophy require a tick that means "you have the trophy".
+ * so it is derived: the release's Trophy stands for it, it can't be ticked by
+ * hand (setRunAchievement refuses), and neither progress nor the trophy rule
+ * counts it. Counting it would make the trophy require a tick that means "you
+ * have the trophy".
  *
  * Spread this into every Achievement filter that feeds progress or awarding,
  * next to trophyEligibleSetWhere on the set.
