@@ -900,7 +900,7 @@ export const games: CuratedGame[] = [
     firstReleaseDate: "1990-04-27",
     releases: [{ platform: "nes", dates: { JAPAN: "1990-04-27" } }],
   },
-  { game: "final-fantasy-iii", igdbId: 393, igdbSlug: "final-fantasy-iii", title: "Final Fantasy III", releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2006-11-14" } }] },
+  { game: "final-fantasy-iii", igdbId: 393, igdbSlug: "final-fantasy-iii", title: "Final Fantasy III", firstReleaseDate: "2006-11-14", releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2006-11-14" } }] },
   // The SNES Release is #387, sold in North America as Final Fantasy II; the PS1 one #282725, in Final Fantasy Chronicles
   {
     game: "final-fantasy-iv-1",
@@ -1365,6 +1365,7 @@ export const games: CuratedGame[] = [
     igdbId: 4450,
     igdbSlug: "shanghai-ii-dragon-s-eye",
     title: "Shanghai II: Dragon's Eye",
+    firstReleaseDate: "1990-12-31",
     releases: [
       { platform: "snes", igdbId: 406086, dates: { NORTH_AMERICA: "1993-02-01" } },
       { platform: "genesis", igdbId: 406087, dates: { NORTH_AMERICA: "1994-03-01" } },
@@ -1376,6 +1377,7 @@ export const games: CuratedGame[] = [
     igdbId: 22566,
     igdbSlug: "dogz-your-computer-pet--1",
     title: "Dogz: Your Computer Pet",
+    firstReleaseDate: "1995-11-01",
     releases: [{ platform: "game-boy-color", igdbId: 131393, date: "1999-12-01", cover: { igdbSlugs: ["dogz--1"] } }],
   },
   // Its switch2Editions row (Standard): the platform import skips #373491 as non-retail (an itch.io and App Store link), so the
@@ -1416,6 +1418,7 @@ export const games: CuratedGame[] = [
     igdbId: 3816,
     igdbSlug: "teenage-mutant-ninja-turtles-ii-the-arcade-game",
     title: "Teenage Mutant Ninja Turtles II: The Arcade Game",
+    firstReleaseDate: "1990-12-01",
     releases: [{ platform: "nes", dates: { NORTH_AMERICA: "1990-12-01", EUROPE: "1991-11-14" } }],
   },
   // The Lunar Complete remakes (#13905, #44998) of the Sega CD games, which aren't on a catalog platform, so the import never
@@ -1426,6 +1429,7 @@ export const games: CuratedGame[] = [
     igdbId: 13905,
     igdbSlug: "lunar-silver-star-story-complete",
     title: "Lunar: Silver Star Story Complete",
+    firstReleaseDate: "1999-05-28",
     releases: [
       { platform: "ps1", dates: { NORTH_AMERICA: "1999-05-28" } },
       ...["switch", "ps4", "xbox-one", "pc"].map((platform) => ({ platform, igdbId: 328113, date: "2025-04-18" })),
@@ -1436,6 +1440,7 @@ export const games: CuratedGame[] = [
     igdbId: 44998,
     igdbSlug: "lunar-2-eternal-blue-complete",
     title: "Lunar 2: Eternal Blue Complete",
+    firstReleaseDate: "2000-12-15",
     releases: [
       { platform: "ps1", dates: { NORTH_AMERICA: "2000-12-15" } },
       ...["switch", "ps4", "xbox-one", "pc"].map((platform) => ({ platform, igdbId: 328114, date: "2025-04-18" })),
