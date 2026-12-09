@@ -16,7 +16,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { DLCType, Region, RunStatus } from "@prisma/client";
+import { DLCType, GameRelationKind, Region, RunStatus } from "@prisma/client";
 import { check, finish, prisma, resetDatabase } from "./lib/verify.js";
 import { fakeClock } from "./lib/igdb-fake.js";
 
@@ -130,6 +130,13 @@ async function seedCatalog() {
   await release(remix.editions[0]!.id, "pc", 9962);
   await game("old-timer", "Old Timer", 9970, "2010-01-01");
   await game("old-timer-1", "Old Timer", 9971, "2005-01-01");
+  // A remake import-game-relations.ts linked REMAKE_OF its original
+  const dreamIsle = await game("dream-isle", "Dream Isle", 9720, "1993-06-06");
+  const dreamRemake = await game("dream-isle-1", "Dream Isle", 9721, "2019-09-20");
+  await prisma.gameRelation.create({ data: { fromGameId: dreamRemake.id, toGameId: dreamIsle.id, kind: GameRelationKind.REMAKE_OF } });
+  // The import already made the Switch 2 Release of a reviewed row the plan doesn't name
+  const kart = await game("kart", "Kart", 9730);
+  await release(kart.editions[0]!.id, "switch-2", 9730);
   // IGDB's regional dates on two Releases
   const regio = await game("regio", "Regio", 9680);
   await release(regio.editions[0]!.id, "switch", 9680, [[Region.JAPAN, "2020-01-01"], [Region.EUROPE, "2020-02-02"]]);
@@ -149,6 +156,7 @@ const fixtureCatalog: Catalog = {
     { game: "accident", title: "Accident", target: 9960, sources: [9961, 9962, 9963], note: "Switch, PS4 and Xbox One, PC" },
     { game: "old-timer", title: "Old Timer", target: 9970, sources: [9971], note: "older source" },
     { game: "missing", title: "Missing", target: 9990, sources: [9991], note: "no target" },
+    { game: "dream-isle", title: "Dream Isle", target: 9720, sources: [9721], note: "the 2019 remake" },
   ],
   dlcs: [{ game: "hero-quest", name: "Hero Quest: Lost Lands", type: DLCType.EXPANSION }],
   editions: [
@@ -190,6 +198,7 @@ const fixtureCatalog: Catalog = {
     { game: "cave-x", igdbId: 9400, decision: "skip", note: "Switch game played on Switch 2" },
     { game: "star-dust", igdbId: 9700, decision: "added", name: "Nintendo Switch 2 Edition", date: "2025-07-01", note: "eShop" },
     { game: "moon-fall", igdbId: 9200, decision: "added", name: "Nintendo Switch 2 Edition", date: "2026-01-01", note: "not in the plan" },
+    { game: "kart", igdbId: 9730, decision: "added", name: "Standard", note: "not in the plan, already on Switch 2" },
   ],
 };
 
@@ -296,6 +305,8 @@ check("every entry and plan row gets a status", statuses(first), {
   "switch-2 rail-rider": "needs review",
   "switch-2 star-dust": "updated",
   "switch-2 moon-fall": "unmatched",
+  "switch-2 kart": "unchanged",
+  "merge dream-isle": "unchanged",
   "game twin-1": "updated",
   "merge accident": "updated",
   "merge old-timer": "unmatched",
@@ -405,15 +416,34 @@ check(
 const noPlan = await applyCuratedCatalog(prisma, { games: [], dlcs: [], editions: [], releaseFixes: [], merges: [], switch2Editions: fixtureCatalog.switch2Editions }, {});
 check(
   "without --switch2-plan every added row is unmatched and skip rows aren't reported",
-  [noPlan.failed, noPlan.entries.map((entry) => `${entry.label} ${entry.status} ${entry.detail}`)],
+  [noPlan.failed, noPlan.entries.map((entry) => `${entry.label} ${entry.status}${entry.detail ? ` ${entry.detail}` : ""}`)],
   [
     true,
     [
-      "switch-2 sky-saga-old unmatched no --switch2-plan given",
+      // Its Switch 2 Release (IGDB #9101) exists since the first apply
+      "switch-2 sky-saga-old unchanged",
       "switch-2 star-dust unmatched no --switch2-plan given",
       "switch-2 moon-fall unmatched no --switch2-plan given",
+      "switch-2 kart unchanged",
     ],
   ]
+);
+
+console.log("fix round 2");
+check(
+  "a reviewed added row whose Switch 2 Release exists is unchanged, though the plan doesn't name it",
+  first.entries.find((entry) => entry.label === "switch-2 kart"),
+  { label: "switch-2 kart", status: "unchanged" }
+);
+const remakeOnly = await applyCuratedCatalog(
+  prisma,
+  { games: [], dlcs: [], editions: [], releaseFixes: [], switch2Editions: [], merges: fixtureCatalog.merges.filter((merge) => merge.game === "dream-isle") },
+  { apply: true }
+);
+check(
+  "a merge of Games linked REMAKE_OF is kept apart, and that doesn't fail the run",
+  [remakeOnly.failed, remakeOnly.entries, await prisma.game.count({ where: { igdbId: { in: [9720, 9721] } } })],
+  [false, [{ label: "merge dream-isle", status: "unchanged", detail: "IGDB #9721 (dream-isle-1): remake, kept apart" }], 2]
 );
 check("a move with neither Release makes the target one under Standard", await releasesOf("kukoo"), [
   "Standard (default) | ps4 |  | WORLDWIDE 2022-12-06",

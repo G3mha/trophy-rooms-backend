@@ -135,14 +135,18 @@ export interface CuratedCatalog {
 }
 
 export const merges: CuratedMerge[] = [
-  // scripts/data/ambiguous-families-2026-10-06.csv, rows marked keep: one family over several IGDB games. Target: the earliest (date, then lowest id); note: the row's editions_by_igdb_game
+  // scripts/data/ambiguous-families-2026-10-06.csv, rows marked keep: one family over several IGDB games. Target: the earliest
+  // (date, then lowest id); note: the row's editions_by_igdb_game. Left out (R18a): compilations, which Task 7 makes
+  // Products; different games that share a title; the FF III and IV Pixel Remasters, which aren't the DS remakes
   { game: "accident", title: "Accident", target: 202774, sources: [97907], note: "accident #97907: PlayStation 4 2022-12-09, Xbox One 2022-12-09 | accident--1 #202774: Nintendo Switch 2022-09-16" },
-  { game: "ace-attorney-investigations-miles-edgeworth", title: "Ace Attorney Investigations: Miles Edgeworth", target: 1430, sources: [384241], note: "ace-attorney-investigations-miles-edgeworth #1430: Nintendo DS 2010-02-16 | ace-attorney-investigations-miles-edgeworth--2 #384241: Nintendo Switch 2024-09-06, PlayStation 4 2024-09-06, Xbox One 2024-09-06, Steam 2024-09-06" },
+  // ace-attorney-investigations-miles-edgeworth: ace-attorney-investigations-miles-edgeworth--2 #384241 is Task 7 (compilation)
+  // ace-attorney-investigations-miles-edgeworth: nothing left to merge
   { game: "adventures-of-lolo", title: "Adventures of Lolo", target: 3662, sources: [191467], note: "adventures-of-lolo #3662: Nintendo 3DS 2014-10-16, NES 1989-04-20, Wii 2007-06-08, Wii U 2014-05-15 | adventures-of-lolo--1 #191467: Game Boy 1995-12-31" },
   { game: "alone-in-the-dark-the-new-nightmare", title: "Alone in the Dark: The New Nightmare", target: 1960, sources: [266501], note: "alone-in-the-dark-the-new-nightmare #1960: PlayStation Portable 2010-08-04, PlayStation 2001-05-18, PlayStation 3 2010-08-04 | alone-in-the-dark-the-new-nightmare--2 #266501: PC 2001-06-22" },
   { game: "americas-next-top-model-1", title: "America's Next Top Model", target: 78528, sources: [50613], note: "americas-next-top-model--1 #78528: Nintendo DS 2010-06-01 | americas-next-top-model #50613: Wii 2010-07-23" },
   { game: "animaniacs", title: "Animaniacs", target: 228407, sources: [7756], note: "animaniacs #7756: Super Nintendo 1994-11-01 | animaniacs--2 #228407: Sega Genesis 1994-05-14" },
-  { game: "apollo-justice-ace-attorney", title: "Apollo Justice: Ace Attorney", target: 1429, sources: [253010], note: "apollo-justice-ace-attorney #1429: Nintendo DS 2008-02-19, Nintendo 3DS 2017-11-21 | apollo-justice-ace-attorney--1 #253010: Nintendo Switch 2024-01-25, PlayStation 4 2024-01-25, Xbox One 2024-01-25, Steam 2024-01-25" },
+  // apollo-justice-ace-attorney: apollo-justice-ace-attorney--1 #253010 is Task 7 (compilation)
+  // apollo-justice-ace-attorney: nothing left to merge
   { game: "around-the-world-in-80-days", title: "Around the World in 80 Days", target: 6309, sources: [80445], note: "around-the-world-in-80-days #6309: Game Boy Advance 2004-07-05 | around-the-world-in-80-days--2 #80445: Nintendo DS 2008-12-22" },
   { game: "arthur-and-the-invisibles", title: "Arthur and the Invisibles", target: 21437, sources: [200689], note: "arthur-and-the-invisibles #21437: Game Boy Advance 2007-01-09, PlayStation Portable 2007-01-09, PlayStation 2 2007-02-02 | arthur-and-the-invisibles--1 #200689: Nintendo DS 2007-01-09, Game Boy Color 2007-02-02" },
   { game: "backyard-hockey", title: "Backyard Hockey", target: 49244, sources: [122753], note: "backyard-hockey #49244: Game Boy Advance 2003-11-09 | backyard-hockey--1 #122753: Nintendo DS 2007-10-02" },
@@ -157,13 +161,13 @@ export const merges: CuratedMerge[] = [
   { game: "breath-of-fire", title: "Breath of Fire", target: 11617, sources: [276017], note: "breath-of-fire #11617: Super Nintendo 1994-08-10, Wii U 2014-11-27 | breath-of-fire--1 #276017: Game Boy Advance 2001-07-06" },
   { game: "breath-of-fire-ii", title: "Breath of Fire II", target: 6337, sources: [276018], note: "breath-of-fire-ii #6337: Super Nintendo 1995-12-10, Wii 2007-08-10, Wii U 2013-09-05 | breath-of-fire-ii--1 #276018: Game Boy Advance 2001-12-14" },
   { game: "burning-secrets-a-bara-visual-novel", title: "Burning Secrets: A Bara Visual Novel", target: 236398, sources: [275891], note: "burning-secrets-a-bara-visual-novel #236398: PlayStation 5 2023-11-10 | burning-secrets-a-bara-visual-novel--1 #275891: Nintendo Switch 2023-11-10" },
-  { game: "cabelas-outdoor-adventures-2", title: "Cabela's Outdoor Adventures", target: 3844, sources: [91390], note: "cabelas-outdoor-adventures--2 #3844: PlayStation 2 2005-09-13, GameCube 2005-09-13, Xbox 2005-09-13 | cabelas-outdoor-adventures #91390: Xbox 360 2009-09-08, Wii 2009-09-08, PlayStation 3 2009-09-08" },
+  // cabelas-outdoor-adventures-2 (cabelas-outdoor-adventures--2 #3844, cabelas-outdoor-adventures #91390): different games, same title
   { game: "captain-planet-and-the-planeteers-1", title: "Captain Planet and the Planeteers", target: 4384, sources: [203494], note: "captain-planet-and-the-planeteers--1 #4384: NES 1991-09-01 | captain-planet-and-the-planeteers--2 #203494: Sega Genesis 1992-02-19" },
   { game: "chaotic-shadow-warriors-1", title: "Chaotic: Shadow Warriors", target: 24339, sources: [197894], note: "chaotic-shadow-warriors--1 #197894: Nintendo DS 2009-11-17 | chaotic-shadow-warriors #24339: Xbox 360 2009-12-10, Wii 2009-11-17, PlayStation 3 2009-11-17" },
   { game: "cheetahmen", title: "Cheetahmen", target: 243939, sources: [245125], note: "cheetahmen #243939: NES 1991-09-01 | cheetahmen--1 #245125: Sega Genesis 1993-05-28" },
   { game: "chessmaster-1", title: "Chessmaster", target: 342981, sources: [23714, 206921], note: "chessmaster--1 #206921: Game Boy Advance 2002-03-22 | chessmaster--2 #342981: Game Boy Color 1999-11-15 | chessmaster #23714: PlayStation 2 2003-04-25, Xbox 2004-10-26" },
   { game: "cliffhanger", title: "Cliffhanger", target: 5370, sources: [346266], note: "cliffhanger #5370: Super Nintendo 1993-10-01, Sega Genesis 1993-11-01 | cliffhanger--4 #346266: NES 1993-11-01" },
-  { game: "conan", title: "Conan", target: 3862, sources: [9006], note: "conan #3862: PlayStation 2 2004-05-07, PlayStation 3 2007-09-28, GameCube 2005-04-15, Xbox 2004-04-08 | conan--1 #9006: Xbox 360 2007-09-28" },
+  // conan (conan #3862, conan--1 #9006): different games, same title
   { game: "criss-cross", title: "Criss Cross", target: 152756, sources: [67520], note: "criss-cross #67520: PlayStation 4 2023-12-02, PlayStation 5 2023-12-02 | criss-cross--1 #152756: Nintendo Switch 2023-11-25" },
   { game: "crowd-city", title: "Crowd City", target: 268535, sources: [118715], note: "crowd-city #118715: PlayStation 4 2024-05-17 | crowd-city--1 #268535: Nintendo Switch 2023-09-08, Xbox Series X|S 2025-07-24" },
   { game: "ct-special-forces-3-bioterror-1", title: "CT Special Forces 3: BioTerror", target: 43898, sources: [49253], note: "ct-special-forces-3-bioterror--1 #49253: Game Boy Advance 2004-11-05 | ct-special-forces-3-bioterror #43898: PlayStation 2004-04-05" },
@@ -178,14 +182,18 @@ export const merges: CuratedMerge[] = [
   { game: "donkey-kong-country-tropical-freeze", title: "Donkey Kong Country: Tropical Freeze", target: 2923, sources: [85576], note: "donkey-kong-country-tropical-freeze #2923: Wii U 2014-02-21 | donkey-kong-country-tropical-freeze--1 #85576: Nintendo Switch 2018-05-04" },
   { game: "donkey-kong-jungle-beat", title: "Donkey Kong Jungle Beat", target: 1097, sources: [84699], note: "donkey-kong-jungle-beat #1097: GameCube 2005-03-14 | donkey-kong-jungle-beat--1 #84699: Wii 2009-05-04" },
   { game: "drawn-to-life-the-next-chapter", title: "Drawn to Life: The Next Chapter", target: 4820, sources: [240140], note: "drawn-to-life-the-next-chapter #4820: Nintendo DS 2009-10-08 | drawn-to-life-the-next-chapter--1 #240140: Wii 2009-10-08" },
-  { game: "dynasty-warriors-1", title: "Dynasty Warriors", target: 2982, sources: [100279], note: "dynasty-warriors--1 #100279: PlayStation Portable 2005-03-16 | dynasty-warriors #2982: PlayStation 1997-06-06" },
+  // dynasty-warriors-1 (dynasty-warriors #2982, dynasty-warriors--1 #100279): different games, same title
   { game: "ecw-hardcore-revolution-1", title: "ECW Hardcore Revolution", target: 3483, sources: [200887], note: "ecw-hardcore-revolution--1 #200887: Game Boy Color 2000-01-31 | ecw-hardcore-revolution #3483: PlayStation 2000-01-31, Nintendo 64 2000-01-31, Dreamcast 2000-01-31" },
-  { game: "final-fantasy", title: "Final Fantasy", target: 385, sources: [158980, 380632], note: "final-fantasy #385: NES 1990-07-12, Wii 2009-10-05 | final-fantasy--7 #380632: PlayStation 2003-04-08 | final-fantasy--3 #158980: Steam 2021-07-28, PlayStation 4 2023-04-19, Nintendo Switch 2023-04-19" },
-  { game: "final-fantasy-ii", title: "Final Fantasy II", target: 380633, sources: [158981], note: "final-fantasy-ii--7 #380633: PlayStation 2003-04-08 | final-fantasy-ii--3 #158981: Steam 2021-07-28, PlayStation 4 2023-04-19, Nintendo Switch 2023-04-19" },
-  { game: "final-fantasy-iii", title: "Final Fantasy III", target: 393, sources: [158982], note: "final-fantasy-iii #393: Nintendo DS 2006-11-14 | final-fantasy-iii--3 #158982: PlayStation 4 2023-04-19, Nintendo Switch 2023-04-19" },
-  { game: "final-fantasy-iv", title: "Final Fantasy IV", target: 399, sources: [158983], note: "final-fantasy-iv #399: Nintendo DS 2008-07-22 | final-fantasy-iv--2 #158983: PlayStation 4 2023-04-19, Nintendo Switch 2023-04-19" },
-  { game: "final-fantasy-v", title: "Final Fantasy V", target: 288349, sources: [158984], note: "final-fantasy-v--3 #288349: PlayStation 1999-09-30 | final-fantasy-v--2 #158984: PlayStation 4 2023-04-19, Nintendo Switch 2023-04-19" },
-  { game: "final-fantasy-vi", title: "Final Fantasy VI", target: 288348, sources: [158985], note: "final-fantasy-vi--4 #288348: PlayStation 1999-09-30 | final-fantasy-vi--2 #158985: PlayStation 4 2023-04-19, Nintendo Switch 2023-04-19" },
+  // final-fantasy: final-fantasy--7 #380632 is Task 7 (compilation)
+  { game: "final-fantasy", title: "Final Fantasy", target: 385, sources: [158980], note: "final-fantasy #385: NES 1990-07-12, Wii 2009-10-05 | final-fantasy--7 #380632: PlayStation 2003-04-08 | final-fantasy--3 #158980: Steam 2021-07-28, PlayStation 4 2023-04-19, Nintendo Switch 2023-04-19" },
+  // final-fantasy-ii: final-fantasy-ii--7 #380633 is Task 7 (compilation)
+  // final-fantasy-ii: nothing left to merge
+  // final-fantasy-iii: the Pixel Remaster (final-fantasy-iii--3 #158982) isn't the DS remake (#393); not merged
+  // final-fantasy-iv: the Pixel Remaster (final-fantasy-iv--2 #158983) isn't the DS remake (#399); not merged
+  // final-fantasy-v: final-fantasy-v--3 #288349 is Task 7 (compilation)
+  // final-fantasy-v: nothing left to merge
+  // final-fantasy-vi: final-fantasy-vi--4 #288348 is Task 7 (compilation)
+  // final-fantasy-vi: nothing left to merge
   { game: "final-fantasy-vii", title: "Final Fantasy VII", target: 427, sources: [207026], note: "final-fantasy-vii #427: PlayStation 1997-09-07 | final-fantasy-vii--6 #207026: PlayStation 4 2015-12-05, Nintendo Switch 2019-03-26, Xbox One 2019-03-26" },
   { game: "from-shadows", title: "From Shadows", target: 29680, sources: [147675], note: "from-shadows #29680: PlayStation 4 2021-05-26, Nintendo Switch 2021-03-24 | from-shadows--1 #147675: Xbox One 2021-03-24" },
   { game: "gi-joe-the-rise-of-cobra", title: "G.I. Joe: The Rise of Cobra", target: 4877, sources: [200914], note: "gi-joe-the-rise-of-cobra #200914: Nintendo DS 2009-08-04 | g-i-joe-the-rise-of-cobra #4877: PlayStation Portable 2009-08-04, PlayStation 2 2009-08-04, Xbox 360 2009-08-04, Wii 2009-08-04, PlayStation 3 2009-08-04" },
@@ -196,11 +204,11 @@ export const merges: CuratedMerge[] = [
   { game: "green-lantern-rise-of-the-manhunters", title: "Green Lantern: Rise of the Manhunters", target: 4896, sources: [196504], note: "green-lantern-rise-of-the-manhunters--1 #196504: Nintendo DS 2011-06-07, Nintendo 3DS 2011-06-07 | green-lantern-rise-of-the-manhunters #4896: PlayStation 3 2011-06-07" },
   { game: "guess-the-word-1", title: "Guess the Word", target: 115339, sources: [277341], note: "guess-the-word--1 #277341: PlayStation 5 2023-11-22 | guess-the-word #115339: Nintendo Switch 2019-02-14" },
   { game: "gunship-2", title: "Gunship", target: 133964, sources: [20295], note: "gunship--2 #20295: PlayStation 1996-12-31 | gunship--3 #133964: Sega Genesis 1994-01-01" },
-  { game: "hidden-agenda", title: "Hidden Agenda", target: 245669, sources: [37092], note: "hidden-agenda #37092: PlayStation 4 2017-10-24 | hidden-agenda--2 #245669: Sega Genesis 2016-12-31" },
+  // hidden-agenda (hidden-agenda--2 #245669, hidden-agenda #37092): different games, same title
   { game: "international-athletics", title: "International Athletics", target: 20321, sources: [268173], note: "international-athletics #20321: Nintendo DS 2009-03-16, PlayStation Portable 2008-08-01 | international-athletics--1 #268173: Wii 2010-06-25" },
   { game: "international-track-and-field-1", title: "International Track & Field", target: 20406, sources: [266553], note: "international-track-and-field--1 #266553: Game Boy Color 2000-12-31 | international-track-and-field #20406: PlayStation 1996-06-15, PlayStation 3 2008-08-07" },
   { game: "iron-man-2-2", title: "Iron Man 2", target: 4936, sources: [80414, 200998], note: "iron-man-2--2 #200998: Nintendo DS 2010-04-30 | iron-man-2 #4936: Xbox 360 2010-04-30, PlayStation 3 2010-04-30 | iron-man-2--1 #80414: Wii 2010-04-30" },
-  { game: "jeopardy-8", title: "Jeopardy!", target: 3396, sources: [146802], note: "jeopardy--8 #146802: PlayStation 1998-12-10 | jeopardy #3396: Nintendo 64 1998-02-25" },
+  // jeopardy-8 (jeopardy #3396, jeopardy--8 #146802): different games, same title
   { game: "jonny-moseley-mad-trix", title: "Jonny Moseley: Mad Trix", target: 210006, sources: [49336], note: "jonny-moseley-mad-trix #49336: Game Boy Advance 2002-03-12 | jonny-moseley-mad-trix--1 #210006: PlayStation 2 2001-12-31" },
   { game: "jurassic-park-1", title: "Jurassic Park", target: 4519, sources: [11067, 25880, 134299], note: "jurassic-park--1 #11067: Super Nintendo 1993-10-01 | jurassic-park--3 #25880: NES 1993-12-31 | jurassic-park #4519: Sega Genesis 1993-08-26 | jurassic-park--6 #134299: Master System 1993-12-31, Game Gear 1993-12-31" },
   { game: "jurassic-park-part-2-the-chaos-continues-1", title: "Jurassic Park Part 2: The Chaos Continues", target: 10677, sources: [147052], note: "jurassic-park-part-2-the-chaos-continues--1 #147052: Game Boy 1995-02-01 | jurassic-park-part-2-the-chaos-continues #10677: Super Nintendo 1995-01-01" },
@@ -217,7 +225,8 @@ export const merges: CuratedMerge[] = [
   { game: "mario-tennis-1", title: "Mario Tennis", target: 3406, sources: [128874], note: "mario-tennis--1 #128874: Nintendo 3DS 2013-12-26, Game Boy Color 2001-01-16 | mario-tennis #3406: Nintendo 64 2000-08-28, Wii 2010-06-18, Wii U 2015-07-09" },
   { game: "mario-vs-donkey-kong", title: "Mario vs. Donkey Kong", target: 6505, sources: [266674], note: "mario-vs-donkey-kong #6505: Game Boy Advance 2004-05-24, Nintendo 3DS 2013-05-09, Wii U 2015-09-17 | mario-vs-donkey-kong--1 #266674: Nintendo Switch 2024-02-16" },
   { game: "marvel-ultimate-alliance-2-1", title: "Marvel: Ultimate Alliance 2", target: 568, sources: [200963], note: "marvel-ultimate-alliance-2--1 #200963: Nintendo DS 2009-09-15 | marvel-ultimate-alliance-2 #568: PlayStation Portable 2009-09-22, PlayStation 2 2009-09-15, Xbox 360 2009-09-15, PlayStation 4 2016-07-26, Wii 2009-09-15, PlayStation 3 2009-09-15, Xbox One 2016-07-28" },
-  { game: "metal-slug-x", title: "Metal Slug X", target: 18840, sources: [191478], note: "metal-slug-x #18840: Neo Geo 1999-05-27 | metal-slug-x--1 #191478: PlayStation 2001-05-15" },
+  // metal-slug-x: metal-slug-x--1 #191478 is Task 7 (compilation)
+  // metal-slug-x: nothing left to merge
   { game: "midnight-club-street-racing", title: "Midnight Club: Street Racing", target: 6509, sources: [194265], note: "midnight-club-street-racing--1 #194265: Game Boy Advance 2001-11-14 | midnight-club-street-racing #6509: PlayStation 2 2000-10-26, PlayStation 3 2013-05-06" },
   { game: "mighty-morphin-power-rangers-fa4e8d30-d1cf-46cb-8c9c-e8dd087abaa8", title: "Mighty Morphin Power Rangers", target: 3324, sources: [75974, 75979], note: "mighty-morphin-power-rangers-fa4e8d30-d1cf-46cb-8c9c-e8dd087abaa8 #3324: Super Nintendo 1994-11-23 | mighty-morphin-power-rangers--1 #75974: Sega Genesis 1994-11-23 | mighty-morphin-power-rangers--3 #75979: Game Gear 1994-12-31" },
   { game: "mighty-morphin-power-rangers-the-movie", title: "Mighty Morphin Power Rangers: The Movie", target: 3288, sources: [75980, 75982], note: "mighty-morphin-power-rangers-the-movie #3288: Super Nintendo 1995-06-30 | mighty-morphin-power-rangers-the-movie--1 #75980: Sega Genesis 1995-09-01 | mighty-morphin-power-rangers-the-movie--3 #75982: Game Gear 1995-12-31" },
@@ -230,18 +239,24 @@ export const merges: CuratedMerge[] = [
   { game: "paper-mario-the-thousand-year-door", title: "Paper Mario: The Thousand-Year Door", target: 3349, sources: [266690], note: "paper-mario-the-thousand-year-door #3349: GameCube 2004-10-11 | paper-mario-the-thousand-year-door--1 #266690: Nintendo Switch 2024-05-23" },
   { game: "perfect-dark-2", title: "Perfect Dark", target: 1463, sources: [1464], note: "perfect-dark--2 #1464: Game Boy Color 2000-08-28 | perfect-dark #1463: Nintendo 64 2000-05-22" },
   { game: "petanque-pro-1", title: "Petanque Pro", target: 362493, sources: [92622], note: "petanque-pro--1 #362493: PlayStation 2 2007-03-23 | petanque-pro #92622: Wii 2009-09-06" },
-  { game: "phoenix-wright-ace-attorney", title: "Phoenix Wright: Ace Attorney", target: 1426, sources: [221285], note: "phoenix-wright-ace-attorney #1426: Nintendo DS 2005-10-11 | phoenix-wright-ace-attorney--3 #221285: Nintendo 3DS 2014-04-17, Nintendo Switch 2019-04-09, PlayStation 4 2019-04-09, Xbox One 2019-04-09, Steam 2019-04-09" },
-  { game: "phoenix-wright-ace-attorney-dual-destinies", title: "Phoenix Wright: Ace Attorney - Dual Destinies", target: 1432, sources: [253012], note: "phoenix-wright-ace-attorney-dual-destinies #1432: Nintendo 3DS 2013-10-24 | phoenix-wright-ace-attorney-dual-destinies--1 #253012: Nintendo Switch 2024-01-25, PlayStation 4 2024-01-25, Xbox One 2024-01-25, Steam 2024-01-25" },
-  { game: "phoenix-wright-ace-attorney-spirit-of-justice", title: "Phoenix Wright: Ace Attorney - Spirit of Justice", target: 12077, sources: [253014], note: "phoenix-wright-ace-attorney-spirit-of-justice #12077: Nintendo 3DS 2016-09-08 | phoenix-wright-ace-attorney-spirit-of-justice--1 #253014: Nintendo Switch 2024-01-25, PlayStation 4 2024-01-25, Xbox One 2024-01-25, Steam 2024-01-25" },
-  { game: "phoenix-wright-ace-attorney-trials-and-tribulations", title: "Phoenix Wright: Ace Attorney - Trials and Tribulations", target: 1428, sources: [221287], note: "phoenix-wright-ace-attorney-trials-and-tribulations #1428: Wii 2010-05-10, Nintendo DS 2007-10-23 | phoenix-wright-ace-attorney-trials-and-tribulations--1 #221287: Nintendo 3DS 2014-04-17, Nintendo Switch 2019-04-09, PlayStation 4 2019-04-09, Xbox One 2019-04-09" },
+  // phoenix-wright-ace-attorney: phoenix-wright-ace-attorney--3 #221285 is Task 7 (compilation)
+  // phoenix-wright-ace-attorney: nothing left to merge
+  // phoenix-wright-ace-attorney-dual-destinies: phoenix-wright-ace-attorney-dual-destinies--1 #253012 is Task 7 (compilation)
+  // phoenix-wright-ace-attorney-dual-destinies: nothing left to merge
+  // phoenix-wright-ace-attorney-spirit-of-justice: phoenix-wright-ace-attorney-spirit-of-justice--1 #253014 is Task 7 (compilation)
+  // phoenix-wright-ace-attorney-spirit-of-justice: nothing left to merge
+  // phoenix-wright-ace-attorney-trials-and-tribulations: phoenix-wright-ace-attorney-trials-and-tribulations--1 #221287 is Task 7 (compilation)
+  // phoenix-wright-ace-attorney-trials-and-tribulations: nothing left to merge
   { game: "pixel-paint-1", title: "Pixel Paint", target: 84818, sources: [85592, 223521], note: "pixel-paint--1 #85592: Nintendo 3DS 2016-08-25 | pixel-paint--2 #223521: Nintendo Switch 2022-10-31 | pixel-paint #84818: Wii U 2014-10-30" },
   { game: "popn-twinbee-2", title: "Pop'n TwinBee", target: 51948, sources: [144657], note: "popn-twinbee--2 #144657: Game Boy 1994-09-01 | popn-twinbee #51948: Super Nintendo 1993-11-01, Wii U 2014-10-07" },
   { game: "popstars-1", title: "Popstars", target: 268384, sources: [92843], note: "popstars--1 #268384: Nintendo DS 2010-01-01, Wii 2010-01-01 | popstars #92843: PlayStation 3 2011-01-12" },
   { game: "power-rangers-lightspeed-rescue-1", title: "Power Rangers: Lightspeed Rescue", target: 248766, sources: [3290, 275179], note: "power-rangers-lightspeed-rescue--1 #248766: Game Boy Color 2000-06-26 | power-rangers-lightspeed-rescue--2 #275179: PlayStation 2000-09-27 | power-rangers-lightspeed-rescue #3290: Nintendo 64 2000-09-28" },
   { game: "power-strike-ii", title: "Power Strike II", target: 46337, sources: [80837], note: "power-strike-ii #46337: Master System 1993-09-01 | power-strike-ii--1 #80837: Game Gear 1993-12-31" },
   { game: "rambo-iii-2", title: "Rambo III", target: 18145, sources: [136726], note: "rambo-iii--2 #136726: Sega Genesis 1989-12-01 | rambo-iii--1 #18145: Master System 1988-12-01" },
-  { game: "resident-evil", title: "Resident Evil", target: 424, sources: [8254, 24869, 288943], note: "resident-evil--1 #24869: GameCube 2002-04-30 | resident-evil #424: PlayStation 1996-03-30 | resident-evil--3 #8254: PlayStation 3 2015-01-20, Xbox 360 2015-01-20, PlayStation 4 2015-01-20, Xbox One 2015-01-20, Nintendo Switch 2019-05-21 | resident-evil--4 #288943: Sega Saturn 1997-08-31" },
-  { game: "resident-evil-4", title: "Resident Evil 4", target: 974, sources: [20065, 145191], note: "resident-evil-4 #974: GameCube 2005-01-11 | resident-evil-4--2 #145191: PlayStation 2 2005-10-25 | resident-evil-4--3 #20065: PlayStation 3 2011-09-20, Xbox 360 2011-09-20, Xbox One 2016-08-30, Nintendo Switch 2019-05-21" },
+  // resident-evil: resident-evil--3 #8254 is Task 7 (compilation)
+  { game: "resident-evil", title: "Resident Evil", target: 424, sources: [24869, 288943], note: "resident-evil--1 #24869: GameCube 2002-04-30 | resident-evil #424: PlayStation 1996-03-30 | resident-evil--3 #8254: PlayStation 3 2015-01-20, Xbox 360 2015-01-20, PlayStation 4 2015-01-20, Xbox One 2015-01-20, Nintendo Switch 2019-05-21 | resident-evil--4 #288943: Sega Saturn 1997-08-31" },
+  // resident-evil-4: resident-evil-4--3 #20065 is Task 7 (compilation)
+  { game: "resident-evil-4", title: "Resident Evil 4", target: 974, sources: [145191], note: "resident-evil-4 #974: GameCube 2005-01-11 | resident-evil-4--2 #145191: PlayStation 2 2005-10-25 | resident-evil-4--3 #20065: PlayStation 3 2011-09-20, Xbox 360 2011-09-20, Xbox One 2016-08-30, Nintendo Switch 2019-05-21" },
   { game: "rio-1", title: "Rio", target: 94083, sources: [209217], note: "rio--1 #209217: Nintendo DS 2011-04-07 | rio #94083: Xbox 360 2011-04-07, Wii 2011-04-07, PlayStation 3 2011-04-07" },
   { game: "risk", title: "Risk", target: 16458, sources: [82434], note: "risk #16458: PlayStation 4 2015-02-03 | risk--4 #82434: Nintendo Switch 2018-10-30, Xbox One 2015-02-03" },
   { game: "road-rash-jailbreak", title: "Road Rash: Jailbreak", target: 44897, sources: [49178], note: "road-rash-jailbreak #49178: Game Boy Advance 2003-10-17 | road-rash-jailbreak--1 #44897: PlayStation 2000-01-26" },
@@ -250,8 +265,10 @@ export const merges: CuratedMerge[] = [
   { game: "shanghai-ii-dragon-s-eye", title: "Shanghai II: Dragon's Eye", target: 406086, sources: [406087], note: "shanghai-ii-dragons-eye--1 #406086: Super Nintendo 1993-02-01 | shanghai-ii-dragons-eye--2 #406087: Wii 2009-11-01, Sega Genesis 1994-03-01" },
   { game: "shooting-gallery-6", title: "Shooting Gallery", target: 79985, sources: [245091], note: "shooting-gallery--6 #245091: NES 1991-09-01 | shooting-gallery--3 #79985: Master System 1987-12-31" },
   { game: "shrek-the-third-1", title: "Shrek the Third", target: 200881, sources: [3669], note: "shrek-the-third--1 #200881: Game Boy Advance 2007-05-15, Nintendo DS 2007-05-08 | shrek-the-third #3669: PlayStation Portable 2007-05-15, PlayStation 2 2007-05-15, Xbox 360 2007-05-15, Wii 2007-05-15" },
-  { game: "silent-hill-2", title: "Silent Hill 2", target: 481, sources: [222485], note: "silent-hill-2 #481: PlayStation 2 2001-09-24 | silent-hill-2--2 #222485: PlayStation 3 2012-03-20, Xbox 360 2012-03-20" },
-  { game: "silent-hill-3", title: "Silent Hill 3", target: 482, sources: [222486], note: "silent-hill-3 #482: PlayStation 2 2003-08-05 | silent-hill-3--1 #222486: PlayStation 3 2012-03-20, Xbox 360 2012-03-20" },
+  // silent-hill-2: silent-hill-2--2 #222485 is Task 7 (compilation)
+  // silent-hill-2: nothing left to merge
+  // silent-hill-3: silent-hill-3--1 #222486 is Task 7 (compilation)
+  // silent-hill-3: nothing left to merge
   { game: "slalom", title: "Slalom", target: 14589, sources: [245138], note: "slalom #14589: NES 1987-08-01 | slalom--1 #245138: Sega Genesis 1993-05-28" },
   { game: "sled-storm-1", title: "Sled Storm", target: 81484, sources: [8264], note: "sled-storm--1 #81484: PlayStation 1999-07-31 | sled-storm #8264: PlayStation 2 2002-03-11" },
   { game: "small-soldiers-1", title: "Small Soldiers", target: 166528, sources: [71671], note: "small-soldiers--1 #166528: Game Boy 1998-11-01 | small-soldiers #71671: PlayStation 1998-11-02" },
@@ -268,8 +285,10 @@ export const merges: CuratedMerge[] = [
   { game: "street-fighter-6", title: "Street Fighter 6", target: 191692, sources: [343673], note: "street-fighter-6 #191692: PlayStation 5 2023-06-02, Xbox Series X|S 2023-06-02 | street-fighter-6--1 #343673: Nintendo Switch 2 2025-06-05" },
   { game: "stuart-little-2", title: "Stuart Little 2", target: 121606, sources: [49218], note: "stuart-little-2 #49218: Game Boy Advance 2002-08-12 | stuart-little-2--1 #121606: PlayStation 2002-07-17" },
   { game: "super-black-bass", title: "Super Black Bass", target: 207214, sources: [49085], note: "super-black-bass #49085: Game Boy 1998-12-01 | super-black-bass--1 #207214: Super Nintendo 1993-12-31" },
-  { game: "super-mario-3d-world", title: "Super Mario 3D World", target: 2180, sources: [229339], note: "super-mario-3d-world #2180: Wii U 2013-11-21 | super-mario-3d-world--1 #229339: Nintendo Switch 2021-02-12" },
-  { game: "super-mario-galaxy-2", title: "Super Mario Galaxy 2", target: 1078, sources: [366900], note: "super-mario-galaxy-2 #1078: Wii 2010-05-23, Wii U 2015-01-13 | super-mario-galaxy-2--1 #366900: Nintendo Switch 2025-10-02" },
+  // super-mario-3d-world: super-mario-3d-world--1 #229339 is Task 7 (compilation)
+  // super-mario-3d-world: nothing left to merge
+  // super-mario-galaxy-2: super-mario-galaxy-2--1 #366900 is Task 7 (compilation)
+  // super-mario-galaxy-2: nothing left to merge
   { game: "table-football-1", title: "Table Football", target: 85421, sources: [88895], note: "table-football--1 #88895: PlayStation Vita 2012-12-31 | table-football #85421: Wii 2008-08-15" },
   { game: "taxi-3-1", title: "Taxi 3", target: 282673, sources: [138156], note: "taxi-3--1 #282673: Game Boy Color 2003-01-30 | taxi-3 #138156: PlayStation 2 2003-02-23, GameCube 2003-02-23" },
   { game: "tecmo-super-bowl-2", title: "Tecmo Super Bowl", target: 16595, sources: [80373], note: "tecmo-super-bowl--2 #80373: PlayStation 1996-08-10 | tecmo-super-bowl--1 #16595: NES 1991-12-01" },

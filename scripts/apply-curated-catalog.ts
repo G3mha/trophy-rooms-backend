@@ -35,7 +35,7 @@
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DLCType, GameType, PrismaClient, Region, type Prisma } from "@prisma/client";
+import { DLCType, GameRelationKind, GameType, PrismaClient, Region, type Prisma } from "@prisma/client";
 import { getCoverUrl, igdb } from "../src/lib/igdb.js";
 import { normalizeForSearch } from "../src/lib/normalize-search.js";
 import { settleReleaseTrophies } from "../src/lib/trophies.js";
@@ -502,7 +502,7 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
       const result = (await work(out)) ?? out.result(label);
       for (const releaseId of out.settle) await settleReleaseTrophies(tx, releaseId);
       entries.push(result);
-      if (result.status !== "unchanged") log(`  ${result.status.padEnd(9)} ${label}${result.detail ? `: ${result.detail}` : ""}`);
+      if (result.status !== "unchanged" || result.detail) log(`  ${result.status.padEnd(9)} ${label}${result.detail ? `: ${result.detail}` : ""}`);
     };
 
     // First, so the entries below find the folded Games
@@ -512,12 +512,22 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
         const original = await gameByIgdbId(tx, merge.target);
         if (!original) return out.problem(`no Game for IGDB #${merge.target}`);
         let folded = false;
+        let keptApart = false;
         for (const id of merge.sources) {
           const source = await tx.game.findUnique({ where: { igdbId: id } });
           if (!source || source.id === original.id) {
             // Folded already or never made a Game: absent. A Release of a third Game isn't
             const owner = source ? null : await gameByIgdbId(tx, id);
             if (owner && owner.id !== original.id) out.problem(`IGDB #${id} is a Release of ${owner.slug}`);
+            continue;
+          }
+          // import-game-relations.ts linked it from IGDB's remakes: a remake is its own Game
+          const remake = await tx.gameRelation.count({
+            where: { kind: GameRelationKind.REMAKE_OF, OR: [{ fromGameId: source.id, toGameId: original.id }, { fromGameId: original.id, toGameId: source.id }] },
+          });
+          if (remake > 0) {
+            out.notes.push(`IGDB #${id} (${source.slug}): remake, kept apart`);
+            keptApart = true;
             continue;
           }
           // Task 5's rule for a port: Standard when the titles match, else the name past the target's
@@ -541,7 +551,7 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
           out.update(`folded ${source.slug} (${name || "Standard"})`);
           folded = true;
         }
-        if (!folded && !out.failed) return { label: `merge ${merge.game}`, status: "absent" };
+        if (!folded && !keptApart && !out.failed) return { label: `merge ${merge.game}`, status: "absent" };
       });
     }
 
@@ -664,7 +674,11 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
     if (!options.switch2Plan) log("\nNo --switch2-plan: the reviewed Switch 2 rows can't be applied");
     for (const row of catalog.switch2Editions) {
       if (row.decision !== "added" || named.has(row)) continue;
-      await record(`switch-2 ${row.game}`, async (out) => out.problem(options.switch2Plan ? "not in the Switch 2 plan" : "no --switch2-plan given"));
+      await record(`switch-2 ${row.game}`, async (out) => {
+        // Named on an earlier run, or made by the import: the plan only lists Switch 2 games without a Release
+        if (row.igdbId !== undefined && (await tx.release.count({ where: { igdbId: row.igdbId, platformId: switch2 } })) > 0) return;
+        out.problem(options.switch2Plan ? "not in the Switch 2 plan" : "no --switch2-plan given");
+      });
     }
     if (!options.apply) throw ROLLBACK;
   };
