@@ -1420,18 +1420,14 @@ export const games: CuratedGame[] = [
     releases: [{ platform: "nes", dates: { NORTH_AMERICA: "1990-12-01", EUROPE: "1991-11-14" } }],
   },
   // The Lunar Complete remakes (#13905, #44998) of the Sega CD games, which aren't on a catalog platform, so the import never
-  // makes them: their PlayStation releases, and their 2025 remasters (#328113, #328114) on the Lunar Remastered Collection's
-  // platforms, which carry those ids so import-game-relations.ts doesn't make them again
+  // makes them, with their PlayStation releases. Their 2025 remasters are each one's Remastered Edition (editions)
   {
     game: "lunar-silver-star-story-complete",
     igdbId: 13905,
     igdbSlug: "lunar-silver-star-story-complete",
     title: "Lunar: Silver Star Story Complete",
     firstReleaseDate: "1999-05-28",
-    releases: [
-      { platform: "ps1", dates: { NORTH_AMERICA: "1999-05-28" } },
-      ...["switch", "ps4", "xbox-one", "pc"].map((platform) => ({ platform, igdbId: 328113, date: "2025-04-18" })),
-    ],
+    releases: [{ platform: "ps1", dates: { NORTH_AMERICA: "1999-05-28" } }],
   },
   {
     game: "lunar-2-eternal-blue-complete",
@@ -1439,10 +1435,7 @@ export const games: CuratedGame[] = [
     igdbSlug: "lunar-2-eternal-blue-complete",
     title: "Lunar 2: Eternal Blue Complete",
     firstReleaseDate: "2000-12-15",
-    releases: [
-      { platform: "ps1", dates: { NORTH_AMERICA: "2000-12-15" } },
-      ...["switch", "ps4", "xbox-one", "pc"].map((platform) => ({ platform, igdbId: 328114, date: "2025-04-18" })),
-    ],
+    releases: [{ platform: "ps1", dates: { NORTH_AMERICA: "2000-12-15" } }],
   },
 ];
 
@@ -1998,6 +1991,19 @@ export const editions: CuratedEdition[] = [
       ...["pc", "ps4", "ps5", "switch", "xbox-one", ...(series ? ["xbox-series"] : [])].map((platform) => ({ platform, igdbId: remaster, date: "2021-11-11" })),
       ...["ios", "android"].map((platform) => ({ platform, igdbId: remaster, date: "2023-12-14" })),
     ],
+  })),
+  // R37: the Lunar Complete remasters (IGDB, fetched 2026-12-09: #328113 and #328114, no version title, so Remastered by
+  // Task 5's rule), each its original's Remastered Edition, on the Lunar Remastered Collection's platforms 2025-04-18
+  ...(
+    [
+      ["lunar-silver-star-story-complete", 13905, 328113],
+      ["lunar-2-eternal-blue-complete", 44998, 328114],
+    ] as const
+  ).map(([game, igdbId, remaster]) => ({
+    game,
+    igdbId,
+    name: "Remastered",
+    releases: ["switch", "ps4", "xbox-one", "pc"].map((platform) => ({ platform, igdbId: remaster, date: "2025-04-18" })),
   })),
   // R19 (11b): the Pixel Remasters of II to VI as an Edition of each original, as FF I's. IGDB ids and dates as IGDB has them
   // (fetched 2026-12-09): PC, iOS and Android first, PS4 and Switch 2023-04-19, Xbox Series 2024-09-26. V's and VI's were
@@ -2729,8 +2735,8 @@ export const compilations: CuratedCompilation[] = [
     // PC, 2025-04-18 (fetched 2026-12-09): the PS5 and Xbox Series packages the script listed would have made backward
     // compatibility Releases, so Steam takes their place
     members: [
-      { game: "lunar-silver-star-story-complete", igdbId: 13905 },
-      { game: "lunar-2-eternal-blue-complete", igdbId: 44998 },
+      { game: "lunar-silver-star-story-complete", igdbId: 13905, edition: "Remastered" },
+      { game: "lunar-2-eternal-blue-complete", igdbId: 44998, edition: "Remastered" },
     ],
     products: [...["switch", "ps4", "xbox-one"].map((platform) => physical(platform)), steam()],
     note: "remaster collection",
