@@ -700,6 +700,61 @@ try {
     check("unticking a gating item clears completedAt and the trophy", [cleared.run?.completedAt, cleared.trophy], [null, null]);
   }
 
+  console.log("Progress batched per request");
+
+  {
+    // Four runs of one user on two releases, with ticks the filters must drop:
+    // a list that doesn't count and a Platinum
+    const f = await fixture();
+    const g = await fixture();
+    const onG = { user: f.user, release: g.release };
+    const fList = await list(f, { count: 3, platinum: true });
+    const fRestating = await list(f, { count: 1, counts: false });
+    const gList = await list(g, { count: 2 });
+    const runs = [await newRun(f), await newRun(f), await newRun(onG), await newRun(onG)];
+    await tick(runs[0].id, [...fList.achievements.slice(0, 2), ...fRestating.achievements]);
+    await tick(runs[1].id, fList.achievements);
+    await tick(runs[2].id, gList.achievements.slice(0, 1));
+    const expected = Object.fromEntries(await Promise.all(runs.map(async (row) => [row.id, await runProgress(prisma, row.id)])));
+    check("runProgress on the fixture", runs.map((row) => expected[row.id]), [
+      { ticked: 2, total: 3 },
+      { ticked: 3, total: 3 },
+      { ticked: 1, total: 2 },
+      { ticked: 0, total: 2 },
+    ]);
+
+    // The context's client records every query the request makes
+    const { graphql } = await import("graphql");
+    const { schema } = await import("../src/schema/index.js");
+    const queries: string[] = [];
+    const counted = prisma.$extends({
+      query: {
+        $allModels: {
+          $allOperations({ model, operation, args, query }) {
+            queries.push(`${model}.${operation}`);
+            return query(args);
+          },
+        },
+      },
+    });
+    const listed = await graphql({
+      schema,
+      source: "{ myRuns { id progress { ticked total } } }",
+      contextValue: { prisma: counted, user: f.user, authUserId: null },
+    });
+    const rows = (listed.data as { myRuns: Array<{ id: string; progress: { ticked: number; total: number } }> }).myRuns;
+    check(
+      "myRuns { progress } matches runProgress for every run",
+      Object.fromEntries(rows.map((row) => [row.id, { ...row.progress }])),
+      expected
+    );
+    check(
+      "and costs one grouped tick count plus one total per release",
+      queries.sort(),
+      ["Achievement.count", "Achievement.count", "Run.findMany", "RunAchievement.groupBy"]
+    );
+  }
+
   console.log("Trophies on profiles");
 
   {

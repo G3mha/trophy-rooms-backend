@@ -1,7 +1,7 @@
 import { RunStatus, Subscription } from "@prisma/client";
 import { builder } from "../builder.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
-import { runProgress } from "../../lib/trophies.js";
+import { loadRunProgress } from "../../lib/trophies.js";
 import { PlayMethodEnum } from "./platform.js";
 
 export const RunStatusEnum = builder.enumType(RunStatus, { name: "RunStatus" });
@@ -46,7 +46,8 @@ export const RunObject = builder.prismaObject("Run", {
     // Set when every gating list is ticked; independent of status
     completedAt: t.expose("completedAt", { type: "DateTime", nullable: true }),
     notes: t.string({ nullable: true, resolve: (run, _args, ctx) => (run.userId === ctx.user?.id ? run.notes : null) }),
-    progress: t.field({ type: RunProgress, resolve: (run, _args, ctx) => runProgress(ctx.prisma, run.id) }),
+    // Batched per request: a list of runs costs a fixed number of queries
+    progress: t.field({ type: RunProgress, resolve: (run, _args, ctx) => loadRunProgress(ctx, run) }),
     // Ticks in lists the viewer can't see (someone's private list) stay hidden
     achievements: t.relation("achievements", {
       query: (_args, ctx) => ({

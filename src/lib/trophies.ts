@@ -90,8 +90,10 @@ export function gatingSetsWhere(releaseId: string): Prisma.AchievementSetWhereIn
   };
 }
 
+type Progress = { ticked: number; total: number };
+
 /** How many of a run's achievements are ticked, out of all the release's gating ones. */
-export async function runProgress(db: Db, runId: string): Promise<{ ticked: number; total: number }> {
+export async function runProgress(db: Db, runId: string): Promise<Progress> {
   const run = await db.run.findUniqueOrThrow({ where: { id: runId }, select: { releaseId: true } });
   const achievement = { achievementSet: gatingSetsWhere(run.releaseId), ...notPlatinum };
   const [ticked, total] = await Promise.all([
@@ -99,6 +101,62 @@ export async function runProgress(db: Db, runId: string): Promise<{ ticked: numb
     db.achievement.count({ where: achievement }),
   ]);
   return { ticked, total };
+}
+
+type ProgressRequest = { run: { id: string; releaseId: string }; resolve: (progress: Progress) => void; reject: (error: unknown) => void };
+
+/**
+ * runProgress for many runs at once, with the same filters: one grouped count
+ * of ticks for all of them, and one gating total per distinct release.
+ */
+async function batchProgress(db: Db, runs: { id: string; releaseId: string }[]): Promise<Map<string, Progress>> {
+  const releaseIds = [...new Set(runs.map((run) => run.releaseId))];
+  const [ticks, totals] = await Promise.all([
+    db.runAchievement.groupBy({
+      by: ["runId"],
+      where: {
+        runId: { in: runs.map((run) => run.id) },
+        OR: releaseIds.map((releaseId) => ({
+          run: { releaseId },
+          achievement: { achievementSet: gatingSetsWhere(releaseId), ...notPlatinum },
+        })),
+      },
+      _count: { _all: true },
+    }),
+    Promise.all(
+      releaseIds.map((releaseId) => db.achievement.count({ where: { achievementSet: gatingSetsWhere(releaseId), ...notPlatinum } }))
+    ),
+  ]);
+  const ticked = new Map(ticks.map((row) => [row.runId, row._count._all]));
+  const total = new Map(releaseIds.map((releaseId, index) => [releaseId, totals[index]]));
+  return new Map(runs.map((run) => [run.id, { ticked: ticked.get(run.id) ?? 0, total: total.get(run.releaseId) ?? 0 }]));
+}
+
+// One queue per request context. Results aren't cached, so a mutation that
+// ticks and then reads progress in the same request sees the new count.
+const progressQueues = new WeakMap<object, ProgressRequest[]>();
+
+/**
+ * Run.progress for GraphQL: every run a request resolves in the same turn of
+ * the event loop is answered by one batchProgress call instead of three
+ * queries each. Single-run callers (settling) keep using runProgress.
+ */
+export function loadRunProgress(ctx: { prisma: Db }, run: { id: string; releaseId: string }): Promise<Progress> {
+  return new Promise((resolve, reject) => {
+    let batch = progressQueues.get(ctx);
+    if (!batch) {
+      const requests: ProgressRequest[] = (batch = []);
+      progressQueues.set(ctx, requests);
+      setImmediate(() => {
+        progressQueues.delete(ctx);
+        batchProgress(ctx.prisma, requests.map((request) => request.run)).then(
+          (progress) => requests.forEach((request) => request.resolve(progress.get(request.run.id)!)),
+          (error) => requests.forEach((request) => request.reject(error))
+        );
+      });
+    }
+    batch.push({ run, resolve, reject });
+  });
 }
 
 /**
