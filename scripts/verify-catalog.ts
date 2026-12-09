@@ -464,7 +464,22 @@ const seeded = await run<{ platforms: { slug: string; compatibleWith: { platform
   null,
   `{ platforms { slug compatibleWith { platform { slug } method } } }`
 );
+check("the seed makes 41 platforms and 41 compatibility rows", afterFirst, [41, 41]);
+check(
+  "Steam, Epic and GOG are storefronts, not platforms",
+  await prisma.platform.count({ where: { slug: { in: ["steam", "epic", "gog"] } } }),
+  0
+);
 check("ps2 plays ps1 by backward compatibility", seeded.platforms.find((x) => x.slug === "ps2")?.compatibleWith, [{ platform: { slug: "ps1" }, method: "BACKWARD_COMPATIBLE" }]);
+const plays = (slug: string) =>
+  seeded.platforms.find((x) => x.slug === slug)?.compatibleWith.map((row) => `${row.platform.slug} ${row.method}`).sort();
+const nso = ["game-boy", "game-boy-color", "gba", "genesis", "n64", "nes", "snes"].map((slug) => `${slug} OFFICIAL_EMULATION`);
+check("Switch plays the NSO libraries without GameCube", plays("switch"), nso);
+check(
+  "Switch 2 plays the same plus GameCube, and Switch releases",
+  plays("switch-2"),
+  [...nso, "gamecube OFFICIAL_EMULATION", "switch BACKWARD_COMPATIBLE"].sort()
+);
 check(
   "Steam Deck, Analogue Pocket and MiSTer hold no releases",
   (await prisma.platform.findMany({ where: { hasReleases: false }, orderBy: { slug: "asc" } })).map((x) => x.slug),

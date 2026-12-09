@@ -5,6 +5,10 @@
  * src/lib/igdb.ts and later import scripts match on), plus the three devices
  * that only play other platforms' releases (hasReleases=false).
  *
+ * Steam, Epic Games Store and GOG are storefronts, not platforms: Plan 2 maps
+ * the old steam/epic/gog rows to `pc` with DIGITAL products whose storefront
+ * is Steam, Epic or GOG.
+ *
  * Launch dates (PlatformRelease) and pictures aren't seeded: the old scripts
  * fetch most dates from IGDB, so they come with the import in Plan 2.
  *
@@ -54,9 +58,6 @@ export const PLATFORMS: Seed[] = [
   { name: "PC (Windows)", slug: "pc", kind: PC },
   { name: "macOS", slug: "macos", kind: PC },
   { name: "Linux", slug: "linux", kind: PC },
-  { name: "Steam", slug: "steam", kind: PC },
-  { name: "Epic Games Store", slug: "epic", kind: PC },
-  { name: "GOG", slug: "gog", kind: PC },
   { name: "iOS", slug: "ios", kind: MOBILE },
   { name: "Android", slug: "android", kind: MOBILE },
   { name: "Atari 2600", slug: "atari-2600", kind: CONSOLE },
@@ -70,10 +71,13 @@ export const PLATFORMS: Seed[] = [
 ];
 
 const { BACKWARD_COMPATIBLE, OFFICIAL_EMULATION, FPGA, NATIVE } = PlayMethod;
+// Nintendo Switch Online's classic libraries; its GameCube library is Switch 2 only
+const NSO = ["nes", "snes", "n64", "game-boy", "game-boy-color", "gba", "genesis"];
 // [device slugs, played slugs, method]
 const COMPATIBILITY: [string[], string[], PlayMethod][] = [
   [["ps2", "ps3"], ["ps1"], BACKWARD_COMPATIBLE],
-  [["switch"], ["nes", "snes", "n64", "game-boy", "gba", "game-boy-color", "genesis", "gamecube"], OFFICIAL_EMULATION],
+  [["switch"], NSO, OFFICIAL_EMULATION],
+  [["switch-2"], [...NSO, "gamecube"], OFFICIAL_EMULATION],
   [["switch-2"], ["switch"], BACKWARD_COMPATIBLE],
   [["wii"], ["gamecube"], BACKWARD_COMPATIBLE],
   [["wii-u"], ["wii"], BACKWARD_COMPATIBLE],
