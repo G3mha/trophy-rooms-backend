@@ -782,6 +782,30 @@ check(
   [0, ["Game of the Year Edition | ps3 |  | WORLDWIDE 2012-05-29", "Standard (default) | pc |  | "]]
 );
 
+console.log("task 11b");
+// import-game-relations.ts made the GBA port an Edition of Arc with an undated Release; the port's games entry dates it
+const arc = await game("arc", "Arc", 9880, "1986-08-06");
+await release(arc.editions[0]!.id, "nes", 9880);
+const arcPort = await prisma.edition.create({ data: { gameId: arc.id, name: "Classic Series: Arc", slug: "classic-series-arc" } });
+await release(arcPort.id, "gba", 9881);
+const arcCatalog: Catalog = { ...empty, games: [{ game: "classic-arc", igdbId: 9881, title: "Classic Series: Arc", releases: [{ platform: "gba", date: "2004-10-25" }] }] };
+const arcRun = await applyCuratedCatalog(prisma, arcCatalog, { apply: true });
+check(
+  "a games entry found through another Edition's Release dates that Release when it carries the entry's IGDB id",
+  [statuses(arcRun), await releasesOf("arc")],
+  [{ "game classic-arc": "updated" }, ["Classic Series: Arc | gba |  | WORLDWIDE 2004-10-25", "Standard (default) | nes |  | "]]
+);
+// A remaster on the original's platform, folded in as an Edition: its entry dates the remaster's Release, not Standard's
+const orb = await game("orb", "Orb", 9890);
+await release(orb.editions[0]!.id, "ps4", 9890, [[Region.WORLDWIDE, "2014-01-01"]]);
+const orbRemaster = await prisma.edition.create({ data: { gameId: orb.id, name: "Remastered", slug: "remastered" } });
+await release(orbRemaster.id, "ps4", 9891);
+await applyCuratedCatalog(prisma, { ...empty, games: [{ game: "orb-remastered", igdbId: 9891, title: "Orb Remastered", releases: [{ platform: "ps4", date: "2020-02-02" }] }] }, { apply: true });
+check("a remaster's games entry dates the remaster's Release on the platform, and leaves the original's", await releasesOf("orb"), [
+  "Remastered | ps4 |  | WORLDWIDE 2020-02-02",
+  "Standard (default) | ps4 |  | WORLDWIDE 2014-01-01",
+]);
+
 console.log("real data against an empty catalog");
 await resetDatabase();
 await seedPlatforms(prisma, true);
