@@ -155,10 +155,11 @@ builder.queryField("globalSearch", (t) =>
       const exact = exactProducts.slice(0, limit).map(productItem);
       const otherProducts = products.filter((product) => !exactIds.has(product.id)).map(productItem);
 
+      // Each group's quota rounds up, so the shares can add up past the limit
       const items: SearchItem[] = [
         ...exact,
         ...shareOut<SearchItem>([gameItems, releaseItems, dlcItems, otherProducts], limit - exact.length),
-      ];
+      ].slice(0, limit);
       return { items, totalCount: items.length };
     },
   })

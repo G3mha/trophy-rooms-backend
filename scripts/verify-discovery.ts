@@ -83,6 +83,17 @@ const kinds = crowded.items.map((i) => i.type);
 check("a crowded search keeps a release, a DLC and a product", [`RELEASE:${windRelease.id}`, `DLC:${windDlc.id}`, `PRODUCT:${windProduct.id}`].every((id) => crowded.items.some((i) => `${i.type}:${i.id}` === id)), true);
 check("a crowded search still lists games, within the limit", [kinds.includes("GAME"), crowded.items.length <= 8], [true, true]);
 check("totalCount is what came back", crowded.totalCount, crowded.items.length);
+// Three or more of every type: four rounded-up quotas of 3 would make 12
+for (let i = 2; i <= 3; i++) {
+  const extraEdition = await prisma.edition.create({ data: { gameId: other.id, name: `Windfall Edition ${i}`, slug: `windfall-${i}` } });
+  const extraRelease = await prisma.release.create({ data: { editionId: extraEdition.id, platformId: gc.id } });
+  await prisma.dLC.create({ data: { gameId: other.id, name: `Windfall Pack ${i}`, slug: `windfall-pack-${i}` } });
+  await prisma.product.create({
+    data: { name: `Windfall disc ${i}`, platformId: gc.id, format: ProductFormat.DISC, region: Region.NORTH_AMERICA, releases: { connect: { id: extraRelease.id } } },
+  });
+}
+const ten = (await run<Search>(null, `query($q: String!) { globalSearch(query: $q, limit: 10) { totalCount items { type id } } }`, { q: "windfall" })).globalSearch;
+check("limit 10 with four full types returns 10, all four types", [ten.items.length, ten.totalCount, [...new Set(ten.items.map((i) => i.type))].sort()], [10, 10, ["DLC", "GAME", "PRODUCT", "RELEASE"]]);
 
 console.log("autocomplete");
 const AUTO = `query($q: String!) { autocompleteAchievements(query: $q) { id title } }`;
