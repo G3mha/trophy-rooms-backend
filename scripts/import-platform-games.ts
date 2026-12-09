@@ -72,6 +72,9 @@ export interface ImportOptions {
   includeJapaneseTitles?: boolean;
   planOut?: string;
   apply?: boolean;
+  // The IGDB games to consider per IGDB platform id, instead of each platform's
+  // whole catalog (import-game-relations.ts brings remakes in through here)
+  games?: ReadonlyMap<number, IgdbCandidateGame[]>;
 }
 
 export interface DecisionRow {
@@ -185,7 +188,7 @@ async function importPlatform(
   let games: IgdbCandidateGame[] = [];
   for (const igdbId of igdbIds) {
     for (let offset = 0; !(options.limit && games.length >= options.limit); offset += PAGE) {
-      const page = await fetchPlatformGames(igdbId, { offset });
+      const page = options.games ? (offset ? [] : (options.games.get(igdbId) ?? [])) : await fetchPlatformGames(igdbId, { offset });
       for (const game of page) {
         if (looksNonRetail(game)) drop(game, "non-retail");
         else games.push(game);
