@@ -16,3 +16,4 @@ import "./sell-list.js";
 import "./play-sessions.js";
 import "./global-search.js";
 import "./autocomplete.js";
+import "./leaderboard.js";
