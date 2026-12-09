@@ -1,0 +1,109 @@
+/**
+ * Check global search, autocomplete, leaderboards, the activity feeds and
+ * profile showcases: that they find and rank what they should, and leak
+ * nothing private (another user's private custom list, run notes, copies).
+ *
+ *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_dev \
+ *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_dev \
+ *   npx tsx scripts/verify-discovery.ts
+ *
+ * It empties every table first. Exits non-zero if any check fails.
+ */
+
+import { AchievementSetType, AchievementSetVisibility, ProductFormat, Region, RunStatus } from "@prisma/client";
+import { check, finish, prisma, resetDatabase, run } from "./lib/verify.js";
+
+await resetDatabase();
+
+const game = await prisma.game.create({ data: { title: "Zelda Wind", slug: "zelda-wind", searchTitle: "zeldawind" } });
+const other = await prisma.game.create({ data: { title: "Mario Sunshine", slug: "mario-sunshine", searchTitle: "mariosunshine" } });
+const edition = await prisma.edition.create({ data: { gameId: game.id, name: "Standard", slug: "standard", isDefault: true } });
+const special = await prisma.edition.create({ data: { gameId: game.id, name: "Wanderer Edition", slug: "wanderer" } });
+const otherEdition = await prisma.edition.create({ data: { gameId: other.id, name: "Standard", slug: "standard", isDefault: true } });
+const gc = await prisma.platform.create({ data: { name: "GameCube", slug: "gamecube" } });
+const release = await prisma.release.create({ data: { editionId: edition.id, platformId: gc.id } });
+const specialRelease = await prisma.release.create({ data: { editionId: special.id, platformId: gc.id } });
+const otherRelease = await prisma.release.create({ data: { editionId: otherEdition.id, platformId: gc.id } });
+await prisma.dLC.create({ data: { gameId: game.id, name: "Tower of Gales", slug: "tower" } });
+const product = await prisma.product.create({
+  data: { name: "Zelda Wind Waker disc", platformId: gc.id, format: ProductFormat.DISC, region: Region.NORTH_AMERICA, serial: "DL-DOL-GZLE-USA", releases: { connect: { id: release.id } } },
+});
+
+const alice = await prisma.user.create({ data: { supabaseId: "d-alice", name: "Alice" } });
+const bob = await prisma.user.create({ data: { supabaseId: "d-bob", name: "Bob" } });
+
+const makeSet = (title: string, visibility: AchievementSetVisibility, createdByUserId: string | null, achievement: string, type = AchievementSetType.CUSTOM) =>
+  prisma.achievementSet.create({
+    data: { title, type, visibility, gameId: game.id, createdByUserId, achievements: { create: { title: achievement } } },
+    include: { achievements: true },
+  });
+await makeSet("Official", AchievementSetVisibility.PUBLIC, null, "Zephyr official", AchievementSetType.OFFICIAL);
+const privateSet = await makeSet("Alice private", AchievementSetVisibility.PRIVATE, alice.id, "Zephyr secret");
+const publicSet = await makeSet("Alice public", AchievementSetVisibility.PUBLIC, alice.id, "Zephyr shared");
+
+// Alice: two trophies and a run with notes. Bob: one trophy.
+const runs = {
+  aliceZelda: await prisma.run.create({ data: { userId: alice.id, releaseId: release.id, status: RunStatus.COMPLETED, notes: "SECRET NOTE", finishedAt: new Date(), achievements: { create: [{ achievementId: privateSet.achievements[0].id }, { achievementId: publicSet.achievements[0].id }] } } }),
+  aliceMario: await prisma.run.create({ data: { userId: alice.id, releaseId: otherRelease.id, status: RunStatus.COMPLETED } }),
+  bobZelda: await prisma.run.create({ data: { userId: bob.id, releaseId: release.id, status: RunStatus.PLAYING, notes: "BOB NOTE" } }),
+  bobBacklog: await prisma.run.create({ data: { userId: bob.id, releaseId: otherRelease.id, status: RunStatus.BACKLOG } }),
+};
+const aliceTrophy = await prisma.trophy.create({ data: { userId: alice.id, releaseId: release.id, runId: runs.aliceZelda.id } });
+await prisma.trophy.create({ data: { userId: alice.id, releaseId: otherRelease.id, runId: runs.aliceMario.id } });
+await prisma.trophy.create({ data: { userId: bob.id, releaseId: release.id, runId: runs.bobZelda.id } });
+
+console.log("globalSearch");
+const SEARCH = `query($q: String!) { globalSearch(query: $q) { totalCount items { type id title subtitle } } }`;
+type Search = { globalSearch: { totalCount: number; items: { type: string; id: string; title: string }[] } };
+const search = async (q: string) => (await run<Search>(null, SEARCH, { q })).globalSearch.items.map((i) => `${i.type}:${i.id}`);
+check("finds a product by serial", await search("GZLE"), [`PRODUCT:${product.id}`]);
+check("finds a game by title", (await search("mario sunshine")).includes(`GAME:${other.id}`), true);
+check("finds a release by its edition name", (await search("wanderer")).includes(`RELEASE:${specialRelease.id}`), true);
+check("finds a DLC by name", (await search("tower of gales")).some((i) => i.startsWith("DLC:")), true);
+check("a one-letter query finds nothing", await search("z"), []);
+
+console.log("autocomplete");
+const AUTO = `query($q: String!) { autocompleteAchievements(query: $q) { id title } }`;
+type Auto = { autocompleteAchievements: { id: string; title: string }[] };
+const titles = async (viewer: typeof alice | null) => (await run<Auto>(viewer, AUTO, { q: "zephyr" })).autocompleteAchievements.map((a) => a.title).sort();
+check("a stranger sees official and public, not private", await titles(bob), ["Zephyr official", "Zephyr shared"]);
+check("signed out sees the same", await titles(null), ["Zephyr official", "Zephyr shared"]);
+const mixed = await run<{ autocomplete: { type: string; title: string }[] }>(bob, `query { autocomplete(query: "zephyr") { type title } }`);
+check("universal autocomplete hides it too", mixed.autocomplete.some((i) => i.title === "Zephyr secret"), false);
+
+console.log("leaderboards");
+const BOARD = `query { leaderboardByTrophies { rank userId userName value secondaryValue } leaderboardByGamesPlayed { userId value } leaderboardByAchievements { userId value } }`;
+const board = await run<Record<string, { rank: number; userId: string; userName: string; value: number; secondaryValue: number }[]>>(null, BOARD);
+check("trophies are counted per user", board.leaderboardByTrophies.map((e) => [e.userName, e.value, e.rank]), [["Alice", 2, 1], ["Bob", 1, 2]]);
+check("games played counts runs, not backlog entries", board.leaderboardByGamesPlayed.map((e) => [e.userId, e.value]), [[alice.id, 2], [bob.id, 1]]);
+check("achievements count only public lists", board.leaderboardByAchievements.map((e) => [e.userId, e.value]), [[alice.id, 1]]);
+
+console.log("activity");
+const FEED = `query { activityFeed { id type userName gameTitle platformSlug runStatus } recentTrophyActivity { userName gameTitle } recentRunActivity { userName gameTitle runStatus } }`;
+type Feed = { activityFeed: { id: string; type: string; userName: string; runStatus: string | null }[]; recentTrophyActivity: unknown[]; recentRunActivity: { runStatus: string }[] };
+const feedResult = await run<Feed>(bob, FEED);
+const trophies = feedResult.activityFeed.filter((e) => e.type === "trophy");
+const runEntries = feedResult.activityFeed.filter((e) => e.type === "run");
+check("the feed lists the trophies", trophies.length, 3);
+check("the feed lists runs that were started, not the backlog", runEntries.map((e) => e.runStatus).sort(), ["COMPLETED", "COMPLETED", "PLAYING"]);
+check("trophy activity has the same trophies", feedResult.recentTrophyActivity.length, 3);
+check("run activity leaves the backlog out", feedResult.recentRunActivity.length, 3);
+const raw = JSON.stringify(feedResult);
+check("no run notes in the feed", raw.includes("SECRET NOTE") || raw.includes("BOB NOTE"), false);
+const feedFields = (await run<{ __type: { fields: { name: string }[] } }>(null, `{ __type(name: "ActivityEntry") { fields { name } } }`)).__type.fields.map((f) => f.name);
+check("the feed entry has no notes or copy field", feedFields.filter((n) => /notes|copy/i.test(n)), []);
+
+console.log("showcase");
+const SHOW = `query($id: ID!, $list: ShowcaseList!) { user(id: $id) { showcase(list: $list) { id } } }`;
+const SET = `mutation($list: ShowcaseList!, $ids: [ID!]!) { setProfileShowcase(list: $list, gameIds: $ids) { success } }`;
+const showcase = async (list: string) => (await run<{ user: { showcase: { id: string }[] } }>(null, SHOW, { id: alice.id, list })).user.showcase.map((g) => g.id);
+await run(alice, SET, { list: "PLATINUMS", ids: [other.id, game.id] });
+check("PLATINUMS keeps the chosen order", await showcase("PLATINUMS"), [other.id, game.id]);
+await prisma.trophy.delete({ where: { id: aliceTrophy.id } });
+check("PLATINUMS drops a game whose only trophy is gone", await showcase("PLATINUMS"), [other.id]);
+check("COLLECTION is empty without a copy", await showcase("COLLECTION"), []);
+await prisma.copy.create({ data: { userId: alice.id, productId: product.id } });
+await run(alice, SET, { list: "COLLECTION", ids: [game.id] });
+check("COLLECTION lists a game with a copy of its product", await showcase("COLLECTION"), [game.id]);
+
+await finish();
