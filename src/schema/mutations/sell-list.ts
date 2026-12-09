@@ -53,10 +53,11 @@ const LISTING_URL_MAX_LENGTH = 2000;
 const checkUrl = (url: string | null | undefined) =>
   url && url.length > LISTING_URL_MAX_LENGTH ? fail(ErrorCode.VALIDATION_ERROR, "That link is too long", "listingUrl") : null;
 
-/** A write that matched nothing: sold items are history, anything else isn't mine. */
+/** A write that matched nothing: a sold item is history, a removed one is no longer listed, anything else isn't mine. */
 async function missed(ctx: Context, userId: string, id: string): Promise<CatalogResult> {
   const row = await ctx.prisma.sellListItem.findFirst({ where: { id, userId }, select: { status: true } });
-  return row ? fail(ErrorCode.VALIDATION_ERROR, "That item is already sold") : notFound("Sell list item");
+  if (!row) return notFound("Sell list item");
+  return fail(ErrorCode.VALIDATION_ERROR, row.status === SellListItemStatus.SOLD ? "That item is already sold" : "That item is no longer listed");
 }
 
 builder.mutationField("addToSellList", (t) =>

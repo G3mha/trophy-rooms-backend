@@ -16,7 +16,8 @@ const orderBy = (order: typeof SellListOrderBy.$inferType | null | undefined): P
   }
 };
 
-// The sell list is private: every query is scoped to the signed-in user
+// The sell list is private: every query is scoped to the signed-in user.
+// Withdrawn (REMOVED) items only show when asked for by status.
 builder.queryField("mySellList", (t) =>
   t.prismaField({
     type: ["SellListItem"],
@@ -25,7 +26,7 @@ builder.queryField("mySellList", (t) =>
       ctx.user
         ? ctx.prisma.sellListItem.findMany({
             ...query,
-            where: { userId: ctx.user.id, status: args.filter?.status ?? undefined },
+            where: { userId: ctx.user.id, status: args.filter?.status ?? { not: SellListItemStatus.REMOVED } },
             orderBy: orderBy(args.orderBy),
           })
         : [],
