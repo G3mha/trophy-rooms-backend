@@ -108,3 +108,84 @@ builder.queryField("leaderboardByGamesPlayed", (t) =>
       board(ctx.prisma, await ctx.prisma.$queryRaw<Row[]>(GAMES_PLAYED(cleanLimit(a.limit))), trophyCounts(ctx.prisma)),
   })
 );
+
+const FastestCompletionEntry = builder.objectRef<{
+  rank: number;
+  userId: string;
+  userName: string | null;
+  gameId: string;
+  gameTitle: string;
+  releaseId: string;
+  platformName: string;
+  platformSlug: string;
+  completionTimeHours: number;
+  completedAt: Date;
+}>("FastestCompletionEntry");
+
+FastestCompletionEntry.implement({
+  fields: (t) => ({
+    rank: t.exposeInt("rank"),
+    userId: t.exposeString("userId"),
+    userName: t.exposeString("userName", { nullable: true }),
+    gameId: t.exposeString("gameId"),
+    gameTitle: t.exposeString("gameTitle"),
+    releaseId: t.exposeString("releaseId"),
+    platformName: t.exposeString("platformName"),
+    platformSlug: t.exposeString("platformSlug"),
+    completionTimeHours: t.exposeFloat("completionTimeHours"),
+    completedAt: t.expose("completedAt", { type: "DateTime" }),
+  }),
+});
+
+// Hours from the first tick in the earning run to the Trophy. Trophies whose
+// run has no ticks are skipped, and so is anything under a minute, which is a
+// bulk write rather than play.
+builder.queryField("fastestCompletions", (t) =>
+  t.field({
+    type: [FastestCompletionEntry],
+    args: { limit: t.arg.int({ defaultValue: 10 }) },
+    resolve: async (_root, args, ctx) => {
+      const limit = cleanLimit(args.limit);
+      const rows = await ctx.prisma.$queryRaw<{ id: string; hours: number }[]>`
+        SELECT t.id, EXTRACT(EPOCH FROM (t."earnedAt" - min(ra."earnedAt"))) / 3600 AS hours
+        FROM "Trophy" t
+        JOIN "RunAchievement" ra ON ra."runId" = t."runId"
+        GROUP BY t.id
+        HAVING t."earnedAt" - min(ra."earnedAt") >= interval '1 minute'
+        ORDER BY hours, t.id
+        LIMIT ${limit}`;
+      const trophies = await ctx.prisma.trophy.findMany({
+        where: { id: { in: rows.map((row) => row.id) } },
+        select: {
+          id: true,
+          earnedAt: true,
+          user: { select: { id: true, name: true } },
+          release: {
+            select: {
+              id: true,
+              platform: { select: { name: true, slug: true } },
+              edition: { select: { game: { select: { id: true, title: true } } } },
+            },
+          },
+        },
+      });
+      const byId = new Map(trophies.map((trophy) => [trophy.id, trophy]));
+      return rows.flatMap((row, index) => {
+        const trophy = byId.get(row.id);
+        if (!trophy) return [];
+        return {
+          rank: index + 1,
+          userId: trophy.user.id,
+          userName: trophy.user.name,
+          gameId: trophy.release.edition.game.id,
+          gameTitle: trophy.release.edition.game.title,
+          releaseId: trophy.release.id,
+          platformName: trophy.release.platform.name,
+          platformSlug: trophy.release.platform.slug,
+          completionTimeHours: Math.round(Number(row.hours) * 10) / 10,
+          completedAt: trophy.earnedAt,
+        };
+      });
+    },
+  })
+);

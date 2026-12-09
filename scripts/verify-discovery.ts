@@ -78,6 +78,25 @@ check("trophies are counted per user", board.leaderboardByTrophies.map((e) => [e
 check("games played counts runs, not backlog entries", board.leaderboardByGamesPlayed.map((e) => [e.userId, e.value]), [[alice.id, 2], [bob.id, 1]]);
 check("achievements count only public lists", board.leaderboardByAchievements.map((e) => [e.userId, e.value]), [[alice.id, 1]]);
 
+console.log("fastestCompletions");
+// Alice's Zelda run was ticked 5 hours before her trophy, Bob's 90 minutes
+// before. Alice's Mario trophy has a run with no ticks and is skipped.
+const at = (iso: string) => new Date(iso);
+await prisma.runAchievement.updateMany({ where: { runId: runs.aliceZelda.id }, data: { earnedAt: at("2026-01-01T10:00:00Z") } });
+await prisma.trophy.update({ where: { id: aliceTrophy.id }, data: { earnedAt: at("2026-01-01T15:00:00Z") } });
+await prisma.runAchievement.create({ data: { runId: runs.bobZelda.id, achievementId: publicSet.achievements[0].id, earnedAt: at("2026-02-01T10:00:00Z") } });
+await prisma.trophy.updateMany({ where: { userId: bob.id, releaseId: release.id }, data: { earnedAt: at("2026-02-01T11:30:00Z") } });
+const fastest = await run<{ fastestCompletions: { rank: number; userName: string; gameTitle: string; platformSlug: string; completionTimeHours: number }[] }>(
+  null,
+  `query($limit: Int) { fastestCompletions(limit: $limit) { rank userName gameTitle platformSlug completionTimeHours } }`,
+  { limit: 10 }
+);
+check(
+  "fastest first, in hours, skipping runs with no ticks",
+  fastest.fastestCompletions.map((e) => [e.rank, e.userName, e.gameTitle, e.platformSlug, e.completionTimeHours]),
+  [[1, "Bob", "Zelda Wind", "gamecube", 1.5], [2, "Alice", "Zelda Wind", "gamecube", 5]]
+);
+
 console.log("activity");
 const FEED = `query { activityFeed { id type userName gameTitle platformSlug runStatus } recentTrophyActivity { userName gameTitle } recentRunActivity { userName gameTitle runStatus } }`;
 type Feed = { activityFeed: { id: string; type: string; userName: string; runStatus: string | null }[]; recentTrophyActivity: unknown[]; recentRunActivity: { runStatus: string }[] };
