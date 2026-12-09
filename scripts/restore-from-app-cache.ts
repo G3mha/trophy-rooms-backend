@@ -14,7 +14,10 @@
  *   name names. No name is the default Edition, or the Game's only Release on
  *   the platform. A name that only adds physical extras (Sifu's Vengeance
  *   Edition) is the default Edition, and the Copy's Product carries the name
- *   as its variant. A name the Game lacks is its only Edition, if it has one.
+ *   as its variant. A name with "Remake" in it names the remake, its own Game
+ *   (REMAKE_OF): the Game itself when it's a remake, else its one remake with
+ *   a Release on the platform. Another name the Game lacks is its only
+ *   Edition, if it has one.
  *   Both guesses (the only Edition, a Release off the default Edition) are
  *   listed in review.csv too.
  * - A library entry on Switch 2 whose copy is a Switch copy is a Run of the
@@ -55,7 +58,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BuylistPriority, PlayMethod, PrismaClient, ProductFormat, Region, RunStatus, type Prisma } from "@prisma/client";
+import { BuylistPriority, GameRelationKind, PlayMethod, PrismaClient, ProductFormat, Region, RunStatus, type Prisma } from "@prisma/client";
 import { fetchGameByCoverImageId } from "../src/lib/igdb.js";
 import { runProgress, settleRun } from "../src/lib/trophies.js";
 import { PHYSICAL_EXTRAS_EDITION } from "./lib/catalog-import.js";
@@ -206,7 +209,17 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
     const trophiesBefore = await tx.trophy.count({ where: { userId } });
 
     type CatalogGame = NonNullable<Awaited<ReturnType<typeof loadGame>>>;
-    const loadGame = (where: Prisma.GameWhereUniqueInput) => tx.game.findUnique({ where, include: { editions: { include: { releases: true } } } });
+    const withReleases = { editions: { include: { releases: true } } } as const;
+    const loadGame = (where: Prisma.GameWhereUniqueInput) =>
+      tx.game.findUnique({
+        where,
+        include: {
+          ...withReleases,
+          // A remake is its own Game: whether this one is, and its remakes
+          relationsFrom: { where: { kind: GameRelationKind.REMAKE_OF }, select: { id: true } },
+          relationsTo: { where: { kind: GameRelationKind.REMAKE_OF }, select: { fromGame: { include: withReleases } } },
+        },
+      });
     async function findGame(url: string | null | undefined, title: string | undefined): Promise<CatalogGame | string> {
       const id = coverImageId(url);
       if (!id) return "no IGDB cover";
@@ -226,9 +239,17 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       return (gameIds[0] && (await loadGame({ id: gameIds[0] }))) || `IGDB #${igdbId} isn't in the catalog`;
     }
 
-    function findRelease(game: CatalogGame, name: string | null | undefined, slug: string) {
+    function findRelease(found: CatalogGame, cachedName: string | null | undefined, slug: string) {
       const platformId = platformIds.get(platformSlug(slug));
       if (!platformId) return `unknown platform ${slug}`;
+      let game: Pick<CatalogGame, "id" | "title" | "editions"> = found;
+      let name = cachedName;
+      // The old "Remake" version names the remake, now its own Game: this one when it's a remake, else its one remake on the platform
+      const remakes = found.relationsTo.map((row) => row.fromGame).filter((remake) => remake.editions.some((row) => row.releases.some((r) => r.platformId === platformId)));
+      if (name && /\bremake\b/i.test(name) && (found.relationsFrom.length > 0 || remakes.length === 1)) {
+        game = found.relationsFrom.length > 0 ? found : remakes[0]!;
+        name = null;
+      }
       const variant = name && isPhysicalExtras(game.title, name) ? name : null;
       const named = name && !variant ? game.editions.find((edition) => edition.name.toLowerCase() === name.toLowerCase()) : undefined;
       // A name the Game lacks (the old "Remake" version of what is now its own Game) can only be its one Edition
@@ -237,14 +258,14 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       const release = edition.releases.find((row) => row.platformId === platformId);
       if (release) {
         const guess = name && !variant && !named ? `no Edition by that name; on the Game's only Edition, ${edition.name}` : undefined;
-        return { release, edition, variant, guess };
+        return { game, release, edition, variant, guess };
       }
       if (!name) {
         // No version cached and no default Release here: the Game's one Release on the platform, under another Edition
         const onPlatform = game.editions.flatMap((row) => row.releases).filter((row) => row.platformId === platformId);
         if (onPlatform.length > 1) return `several candidate Releases on ${slug}`;
         const other = onPlatform[0] && game.editions.find((row) => row.id === onPlatform[0]!.editionId);
-        if (other) return { release: onPlatform[0]!, edition: other, variant, guess: `no version cached; on the Game's only ${platformSlug(slug)} Release, ${other.name}` };
+        if (other) return { game, release: onPlatform[0]!, edition: other, variant, guess: `no version cached; on the Game's only ${platformSlug(slug)} Release, ${other.name}` };
       }
       return `no ${edition.name} Release on ${platformSlug(slug)}`;
     }
@@ -312,7 +333,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
         }
         if (found.guess) review.push({ ...row, reason: found.guess });
         // The name is in the key: an owner-made bundle Product holds this Release too
-        const name = found.edition.isDefault ? game.title : `${game.title} ${found.edition.name}`;
+        const name = found.edition.isDefault ? found.game.title : `${found.game.title} ${found.edition.name}`;
         const key = { createdByUserId: userId, name, platformId: found.release.platformId, region, format, variant: found.variant };
         product =
           (await tx.product.findFirst({ where: { ...key, releases: { some: { id: found.release.id } } }, include: { releases: { select: { id: true } } }, orderBy: OLDEST })) ??
@@ -365,6 +386,8 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       // A Switch copy played on Switch 2 is the Switch Release, backward compatible: a Run's copy must hold its Release
       let release = deviceId === switch2 && copy ? releases.find((row) => row.platformId === switch1 && copy.releaseIds.has(row.id)) : undefined;
       let method: PlayMethod = PlayMethod.NATIVE;
+      // The Release's Game, which a cached "Remake" makes the remake
+      let gameId = game.id;
       if (release) {
         method = PlayMethod.BACKWARD_COMPATIBLE;
         review.push({
@@ -384,6 +407,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
         }
         if (found.guess) review.push({ ...row, reason: found.guess });
         release = found.release;
+        gameId = found.game.id;
       }
 
       const sets = cachedSets(entry.gameId);
@@ -407,7 +431,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       }
       for (const title of (sets ?? []).flatMap((set) => set.achievements.filter((a) => a.isCompleted && a.tier !== "PLATINUM").map((a) => a.title))) {
         const matches = await tx.achievement.findMany({
-          where: { title, tier: { not: "PLATINUM" }, achievementSet: { gameId: game.id, releases: { some: { id: release.id } } } },
+          where: { title, tier: { not: "PLATINUM" }, achievementSet: { gameId, releases: { some: { id: release.id } } } },
           select: { id: true },
         });
         if (matches.length !== 1) {

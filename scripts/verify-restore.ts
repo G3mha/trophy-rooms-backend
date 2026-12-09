@@ -28,7 +28,21 @@ const FIXTURES = new URL("./fixtures/restore/", import.meta.url);
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(name, FIXTURES), "utf8"));
 
 // IGDB game ids by cover image id; cosky is shared by two titles, so it's never asked
-const COVERS: Record<string, number> = { costar: 9001, cohero: 9002, cotrio: 9003, cokart: 9004, coboulder: 9005, cosifu: 9006, cowild: 9007, costorm: 9008, cotwin: 9009, coghost: 9999, coold: 9001 };
+const COVERS: Record<string, number> = {
+  costar: 9001,
+  cohero: 9002,
+  cotrio: 9003,
+  cokart: 9004,
+  coboulder: 9005,
+  cosifu: 9006,
+  cowild: 9007,
+  costorm: 9008,
+  cotwin: 9009,
+  coghost: 9999,
+  coold: 9001,
+  cotale: 9020,
+  cotale2: 9021,
+};
 const asked: string[] = [];
 // Set to make every IGDB call fail this way
 let failure: "network" | 500 | 401 | null = null;
@@ -61,9 +75,9 @@ for (const name of ["library.json", "collection.json", "buylist.json", "game_old
 await resetDatabase();
 await seedPlatforms(prisma, true);
 const platformId = async (slug: string) => (await prisma.platform.findUniqueOrThrow({ where: { slug } })).id;
-async function game(title: string, igdbId: number, platforms: string[]) {
+async function game(title: string, igdbId: number, platforms: string[], slug = title.toLowerCase().replace(/\W+/g, "-")) {
   const created = await prisma.game.create({
-    data: { title, slug: title.toLowerCase().replace(/\W+/g, "-"), igdbId, editions: { create: { name: "Standard", slug: "standard", isDefault: true } } },
+    data: { title, slug, igdbId, editions: { create: { name: "Standard", slug: "standard", isDefault: true } } },
     include: { editions: true },
   });
   const releases = new Map<string, string>();
@@ -92,6 +106,12 @@ const stormSwitch2 = await prisma.release.create({ data: { editionId: stormEditi
 const twin = await game("Twin Edge", 9009, ["switch"]);
 const twinEdition = await prisma.edition.create({ data: { gameId: twin.id, name: "Nintendo Switch 2 Edition", slug: "nintendo-switch-2-edition" } });
 await prisma.release.create({ data: { editionId: twinEdition.id, platformId: await platformId("switch-2") } });
+// Old Tale's DS remake is its own Game, with a second Edition on the DS
+const oldTale = await game("Old Tale", 9020, ["nes"]);
+const taleRemake = await game("Old Tale", 9021, ["nds"], "old-tale-ds");
+const taleDeluxe = await prisma.edition.create({ data: { gameId: taleRemake.id, name: "Deluxe", slug: "deluxe" } });
+await prisma.release.create({ data: { editionId: taleDeluxe.id, platformId: await platformId("nds") } });
+await prisma.gameRelation.create({ data: { fromGameId: taleRemake.id, toGameId: oldTale.id, kind: "REMAKE_OF" } });
 const trioSwitch = await prisma.product.create({
   data: { name: "Trio Pack", platformId: await platformId("switch"), format: ProductFormat.CARTRIDGE, region: Region.WORLDWIDE, releases: { connect: { id: trio.releases.get("switch")! } } },
 });
@@ -149,7 +169,7 @@ const tables = async () => ({
 });
 const reviewRows = () => readFileSync(join(recoveryDir, "review.csv"), "utf8").trim().split("\n").slice(1);
 const reasonFor = (title: string) => reviewRows().filter((row) => row.includes(title));
-const expected = { users: 1, products: 6, copies: 8, runs: 10, ticks: 4, trophies: 1, buylistItems: 2 };
+const expected = { users: 1, products: 8, copies: 10, runs: 11, ticks: 4, trophies: 1, buylistItems: 2 };
 
 console.log("\nArguments");
 // The owner id comes from a file, so it's never in argv, ps or a traced shell's output
@@ -172,7 +192,11 @@ console.log("\nDry run");
 const dry = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir });
 check("a dry run writes nothing", await tables(), { users: 0, products: 0, copies: 0, runs: 0, ticks: 0, trophies: 0, buylistItems: 0 });
 check("a dry run reports what --apply creates", dry.counts, expected);
-check("IGDB is asked once per cover, never for a shared one", [...asked].sort(), ["coboulder", "cohero", "cokart", "conone", "cosifu", "costar", "costorm", "cotrio", "cotwin", "cowild", "coghost"].sort());
+check(
+  "IGDB is asked once per cover, never for a shared one",
+  [...asked].sort(),
+  ["coboulder", "cohero", "cokart", "conone", "cosifu", "costar", "costorm", "cotrio", "cotwin", "cowild", "coghost", "cotale", "cotale2"].sort()
+);
 check("the lookups are kept in cover-ids.json", JSON.parse(readFileSync(join(recoveryDir, "cover-ids.json"), "utf8")).conone, null);
 
 console.log("\nApply");
@@ -235,7 +259,7 @@ check("both are listed as Switch copies played on Switch 2", ["run,Sky Galaxy,",
 check("a shared cover whose title no one Game has goes to the review file", reasonFor("run,Sky Galaxy 3,").map((row) => row.split(",").slice(4).join(",")), ["cover shared by Sky Galaxy and Sky Galaxy 2 and Sky Galaxy 3"]);
 check("a cover IGDB places outside the catalog goes to the review file", reasonFor("Ghost Title").some((row) => row.includes("isn't in the catalog")), true);
 check("a cover IGDB doesn't know goes to the review file", reasonFor("Nowhere").some((row) => row.includes("no IGDB game")), true);
-check("no Release is made for them", await prisma.release.count(), 16);
+check("no Release is made for them", await prisma.release.count(), 19);
 
 console.log("\nGuessed Releases");
 const runReasons = (title: string) => reviewRows().filter((row) => row.startsWith(`run,${title},`)).map((row) => row.split(",").slice(4).join(",").replace(/^"|"$/g, "").replace(/""/g, '"'));
@@ -247,6 +271,17 @@ check("a Switch 2 entry whose Switch copy didn't restore goes to review, not to 
   await prisma.run.count({ where: { release: { edition: { gameId: twin.id } } } }),
   runReasons("Twin Edge"),
 ], [0, ["Switch copy played on Switch 2, but the copy wasn't restored on a Switch Release of this Game"]]);
+
+console.log("\nRemakes");
+const taleCopies = await prisma.copy.findMany({ where: { product: { name: "Old Tale" } }, include: { product: { include: { releases: true } } }, orderBy: { createdAt: "asc" } });
+check(
+  "a cached Remake of the original, and of the remake itself, is the remake Game's default Release on the platform",
+  taleCopies.map((copy) => copy.product.releases.map((r) => r.id)),
+  [[taleRemake.releases.get("nds")!], [taleRemake.releases.get("nds")!]]
+);
+const taleRun = await prisma.run.findFirst({ where: { createdAt: new Date("2026-01-23T10:00:00.000Z") } });
+check("its run with no version cached plays that Release with that copy", [taleRun?.releaseId, taleRun?.copyId], [taleRemake.releases.get("nds")!, taleCopies[0]?.id]);
+check("neither is listed for review", reasonFor("Old Tale"), []);
 
 console.log("\nBundles");
 const trioRun = await prisma.run.findFirstOrThrow({ where: { releaseId: trio.releases.get("switch")! }, include: { copy: true } });
