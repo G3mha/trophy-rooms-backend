@@ -194,6 +194,7 @@ const BAD_BLOOD = {
   description: "A new story as T-Bone Grady, on the run from Blume in Chicago.",
 };
 
+// No IGDB id for this game anywhere in the repo, so the slug finds it
 const GAME = { slug: "watch-dogs" };
 
 export const lists: ListData[] = withIcons(

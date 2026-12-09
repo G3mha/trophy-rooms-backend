@@ -5,8 +5,10 @@
  * apply-curated-catalog.ts.
  *
  * - A list's Game is found by IGDB id (the Game's own, else one of its
- *   Releases'), then by slug. A list whose Game isn't there is reported
- *   "missing game" and makes the run exit non-zero; the others still apply.
+ *   Releases'), then by slug. The id wins: a slug whose Game carries another
+ *   IGDB id is a different game (an old or collision-suffixed slug), so it's
+ *   never the fallback. A list whose Game isn't there is reported "missing
+ *   game" and makes the run exit non-zero; the others still apply.
  * - Each list links to every Release of its Game. A DLC's list gets its DLC
  *   through findOrCreateDlc; whether it gates a Release is the trophy rule's
  *   call (the Release's Edition must include the DLC), so no Edition is linked
@@ -86,7 +88,10 @@ async function findGame(tx: Prisma.TransactionClient, ref: ListData["game"]) {
     const holders = await tx.game.findMany({ where: { editions: { some: { releases: { some: { igdbId: ref.igdbId } } } } }, take: 2 });
     if (holders.length === 1) return holders[0]!;
   }
-  return tx.game.findUnique({ where: { slug: ref.slug } });
+  const bySlug = await tx.game.findUnique({ where: { slug: ref.slug } });
+  // With the id not found above, a slug Game carrying an IGDB id carries another one
+  if (ref.igdbId !== undefined && bySlug && bySlug.igdbId !== null) return null;
+  return bySlug;
 }
 
 export async function importAchievementLists(db: PrismaClient, lists: ListData[], options: ImportOptions) {

@@ -122,6 +122,7 @@ const ICONS: Record<string, string> = {
 };
 
 export const lists: ListData[] = withIcons(
+  // No IGDB id for this game anywhere in the repo, so the slug finds it
   [{ game: { slug: "elden-ring" }, type: AchievementSetType.OFFICIAL, ...BASE_SET }],
   ICONS,
   ICON_BASE

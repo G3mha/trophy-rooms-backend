@@ -203,7 +203,8 @@ const RESISTANCE_MODE = {
   description: "A free update that adds Resistance Mode, the game's hardest difficulty.",
 };
 
-const GAME = { slug: "watch-dogs-legion" };
+// IGDB id: release-dates-2026-10-06.json at 8979e21 ("watch-dogs-legion #100413")
+const GAME = { slug: "watch-dogs-legion", igdbId: 100413 };
 
 export const lists: ListData[] = withIcons(
   [

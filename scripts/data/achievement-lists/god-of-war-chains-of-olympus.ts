@@ -78,6 +78,7 @@ const GAME_ICON = "https://media.retroachievements.org/Images/120499.png";
 
 export const lists: ListData[] = [
   {
+    // No IGDB id for this game anywhere in the repo, so the slug finds it
     game: { slug: "god-of-war-chains-of-olympus" },
     type: AchievementSetType.COMPLETIONIST,
     title: "Completionist list",

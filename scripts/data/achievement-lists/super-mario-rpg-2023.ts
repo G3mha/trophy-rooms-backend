@@ -3,8 +3,7 @@
  *
  * Transcribed from import-super-mario-rpg-completionist.ts (titles,
  * descriptions, tiers, order; gates the trophy) and
- * fix-super-mario-rpg-achievement-icons.ts (icons). The slug is the one
- * scripts/data/curated-catalog.ts gives the remake.
+ * fix-super-mario-rpg-achievement-icons.ts (icons).
  */
 
 import { AchievementSetType, AchievementTier } from "@prisma/client";
@@ -126,6 +125,8 @@ const ICONS: Record<string, string> = {
 export const lists: ListData[] = withIcons(
   [
     {
+      // No IGDB id for the remake anywhere in the repo (curated-catalog.ts and the old import-super-mario-rpg.ts
+      // name it by this slug and title only), so the slug finds it
       game: { slug: "super-mario-rpg-2023" },
       type: AchievementSetType.COMPLETIONIST,
       title: "Completionist list",

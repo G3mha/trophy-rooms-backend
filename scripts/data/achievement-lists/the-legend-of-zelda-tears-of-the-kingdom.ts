@@ -108,6 +108,7 @@ const ICONS: Record<string, string> = {
 export const lists: ListData[] = withIcons(
   [
     {
+      // No IGDB id for this game anywhere in the repo, so the slug finds it
       game: { slug: "the-legend-of-zelda-tears-of-the-kingdom" },
       type: AchievementSetType.COMPLETIONIST,
       title: "Completionist list",

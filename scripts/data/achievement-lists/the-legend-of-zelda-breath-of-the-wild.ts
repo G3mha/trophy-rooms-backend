@@ -136,6 +136,7 @@ const EXPANSION_PASS = {
   description: "Both DLC packs: The Master Trials, with Master Mode, and The Champions' Ballad.",
 };
 
+// No IGDB id for this game anywhere in the repo, so the slug finds it
 const GAME = { slug: "the-legend-of-zelda-breath-of-the-wild" };
 
 export const lists: ListData[] = withIcons(

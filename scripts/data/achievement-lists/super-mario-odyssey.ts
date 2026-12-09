@@ -3,7 +3,6 @@
  *
  * Transcribed from import-mario-odyssey-completionist.ts (titles, descriptions,
  * tiers, order; gates the trophy) and fix-odyssey-achievement-icons.ts (icons).
- * The IGDB id is the one scripts/data/curated-catalog.ts uses for this game.
  */
 
 import { AchievementSetType, AchievementTier } from "@prisma/client";
@@ -147,6 +146,8 @@ const ICONS: Record<string, string> = {
 export const lists: ListData[] = withIcons(
   [
     {
+      // IGDB id: scripts/data/curated-catalog.ts (releaseFixes, super-mario-odyssey) and
+      // patch-only-editions-2026-10-05.csv at 8979e21 ("super-mario-odyssey #26758")
       game: { slug: "super-mario-odyssey", igdbId: 26758 },
       type: AchievementSetType.COMPLETIONIST,
       title: "Completionist list",

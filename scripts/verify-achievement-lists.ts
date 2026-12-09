@@ -304,6 +304,19 @@ try {
     check("a list's earlier id is kept", (await listOf(hero.game.id, PSN.title)).id, psn.id);
   }
 
+  console.log("IGDB id over slug");
+  {
+    // The old slug now names another game; IGDB's id is what the list is about
+    const oldNamesake = await game("comet", "Comet (1990)", 9500, ["nes"]);
+    const comet = await game("comet-1", "Comet", 9501, ["switch"]);
+    const moved: ListData = { ...STAR, game: { slug: "comet", igdbId: 9501 } };
+    const unknown: ListData = { ...STAR, title: "Other list", game: { slug: "comet", igdbId: 9599 } };
+    const result = await importAchievementLists(prisma, [moved, unknown], { apply: true, urlCheck: okUrls, log: quiet });
+    const where = async (gameId: string) => prisma.achievementSet.count({ where: { gameId } });
+    check("a list whose slug names a different Game than its igdbId lands on the igdbId's Game", [await where(comet.game.id), await where(oldNamesake.game.id)], [1, 0]);
+    check("an id no Game has never falls back to a slug whose Game has another id", result.entries.map((entry) => entry.status), ["created", "missing game"]);
+  }
+
   console.log("Real data");
   const real = await loadLists();
   {

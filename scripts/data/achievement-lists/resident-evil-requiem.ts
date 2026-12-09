@@ -5,8 +5,7 @@
  * descriptions, tiers, order; gates the trophy), fix-requiem-merge-lists.ts
  * and fix-requiem-final-puzzle-icon.ts (The Final Puzzle and its icon),
  * fix-cup-platinum-icons.ts (the Platinum's redrawn icon) and Steam (the
- * other icons, below). The IGDB id is the one
- * scripts/data/curated-catalog.ts uses for this game.
+ * other icons, below).
  *
  * This is the real PSN list, not a hand-authored completionist set: 50
  * trophies, 1 Platinum / 3 Gold / 6 Silver / 40 Bronze. Steam and Xbox ship
@@ -160,6 +159,8 @@ const ASSETS = "https://assets.trophyrooms.org/achievements/resident-evil-requie
 export const lists: ListData[] = withIcons(
   [
     {
+      // IGDB id: scripts/data/curated-catalog.ts (games, resident-evil-requiem) and family-dates-2026-10-06.json
+      // at 8979e21 ("resident-evil-requiem #347668")
       game: { slug: "resident-evil-requiem", igdbId: 347668 },
       type: AchievementSetType.OFFICIAL,
       title: "PSN Trophy List",

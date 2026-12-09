@@ -3,8 +3,7 @@
  *
  * Transcribed from import-metroid-dread-completionist.ts (titles, descriptions,
  * tiers, order; gates the trophy) and fix-metroid-dread-achievement-icons.ts
- * (icons). The IGDB id is the one scripts/data/curated-catalog.ts uses for
- * this game.
+ * (icons).
  */
 
 import { AchievementSetType, AchievementTier } from "@prisma/client";
@@ -110,6 +109,8 @@ const ICONS: Record<string, string> = {
 export const lists: ListData[] = withIcons(
   [
     {
+      // IGDB id: scripts/data/curated-catalog.ts (games, metroid-dread) and family-dates-review-2026-10-06.csv
+      // at 8979e21 ("metroid-dread #15698")
       game: { slug: "metroid-dread", igdbId: 15698 },
       type: AchievementSetType.COMPLETIONIST,
       title: "Completionist list",

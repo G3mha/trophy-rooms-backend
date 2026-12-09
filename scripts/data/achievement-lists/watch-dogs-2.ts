@@ -206,6 +206,7 @@ const PACKS = [
   },
 ];
 
+// No IGDB id for this game anywhere in the repo, so the slug finds it
 const GAME = { slug: "watch-dogs-2" };
 
 export const lists: ListData[] = withIcons(

@@ -186,6 +186,7 @@ const EXPANSION_PASS = {
   description: "A three-part pass. Part 1, Bubbly Basin, adds an underwater area to explore with Dive.",
 };
 
+// No IGDB id for this game anywhere in the repo, so the slug finds it
 const GAME = { slug: "pokemon-pokopia" };
 
 export const lists: ListData[] = withIcons(
