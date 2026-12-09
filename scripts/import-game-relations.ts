@@ -24,10 +24,11 @@
  *
  * Edition names: IGDB's version title, else "Remastered" for a remaster,
  * else the name past the original's. A child or port with the original's own
- * name goes under the default Edition. Editions are matched by (Game, slug),
- * DLC by (Game, slug of its name) and Releases by (Edition, platform); a
- * Release carries the IGDB id of the entry it came from. ReleaseDates are
- * every region's earliest shipped date on the platform.
+ * name goes under the default Edition. DLC are named by the part past the
+ * Game's title ("Watch Dogs: Bad Blood" is Watch Dogs' "Bad Blood"). Editions
+ * are matched by (Game, slug), DLC by (Game, slug of that name) and Releases
+ * by (Edition, platform); a Release carries the IGDB id of the entry it came
+ * from. ReleaseDates are every region's earliest shipped date on the platform.
  *
  * Each Game's writes, and each fold, are one transaction, so a crash leaves
  * whole games and a rerun finishes the job. A second run changes nothing.
@@ -66,7 +67,7 @@ import {
   slugify,
   type GameDates,
 } from "./lib/catalog-import.js";
-import { findOrCreateDlc } from "./lib/dlc.js";
+import { dlcName, findOrCreateDlc } from "./lib/dlc.js";
 import { importPlatformGames } from "./import-platform-games.js";
 
 export interface RelationsOptions {
@@ -487,7 +488,7 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
         ];
         for (const { id, type } of addOns) {
           const dlc = dlcDetails.get(id);
-          const slug = slugify(dlc?.name ?? "");
+          const slug = slugify(dlc ? dlcName(dlc.name, game.title) : "");
           if (!dlc || !slug) {
             skip(id, dlc?.name ?? "", dlc ? "no-slug" : "not-on-igdb");
             continue;
@@ -501,7 +502,7 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
             if (probe) throw NEEDS_WRITE;
             known = { id: plannedId("dlc"), releaseIds: new Set() };
             if (tx) {
-              const created = await findOrCreateDlc(tx, { gameId: game.id, name: dlc.name.trim(), type, description: dlc.summary?.trim() || null, coverUrl: coverOf(dlc) });
+              const created = await findOrCreateDlc(tx, { gameId: game.id, gameTitle: game.title, name: dlc.name, type, description: dlc.summary?.trim() || null, coverUrl: coverOf(dlc) });
               known.id = created.id;
             }
             dlcRows.set(`${game.id} ${slug}`, known);

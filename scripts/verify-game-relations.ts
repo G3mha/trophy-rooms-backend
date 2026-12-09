@@ -250,21 +250,22 @@ const dlcs = await prisma.dLC.findMany({
   orderBy: { slug: "asc" },
 });
 check(
-  "DLC and expansions land on the Game's Releases on their platforms; standalone expansions aren't DLC",
+  "DLC and expansions, named past the game's title, land on the Game's Releases on their platforms; standalone expansions aren't DLC",
   dlcs.map((dlc) => [dlc.name, dlc.slug, dlc.type, dlc.description, dlc.coverUrl, dlc.releases.map((release) => `${release.platform.slug} #${release.igdbId}`).sort()]),
   [
-    ["Hero Quest: Dragon Pack", "hero-quest-dragon-pack", "DLC", "Dragons.", cover("co5050"), ["ps4 #5001", "ps4 #5002"]],
-    ["Hero Quest: Lost Lands", "hero-quest-lost-lands", "EXPANSION", null, null, ["pc #5002", "ps4 #5001", "ps4 #5002"]],
+    ["Dragon Pack", "dragon-pack", "DLC", "Dragons.", cover("co5050"), ["ps4 #5001", "ps4 #5002"]],
+    ["Lost Lands", "lost-lands", "EXPANSION", null, null, ["pc #5002", "ps4 #5001", "ps4 #5002"]],
   ]
 );
 check("no Edition includes DLC here", await prisma.edition.count({ where: { includedDlcs: { some: {} } } }), 0);
 
 const heroQuest = await prisma.game.findUniqueOrThrow({ where: { slug: "hero-quest" } });
 const again = await findOrCreateDlc(prisma, { gameId: heroQuest.id, name: "Hero Quest: Dragon Pack", type: DLCType.EXPANSION, description: "Other" });
+const short = await findOrCreateDlc(prisma, { gameId: heroQuest.id, gameTitle: "Hero Quest", name: "Dragon Pack", type: DLCType.DLC });
 check(
-  "findOrCreateDlc returns the existing row on a second call",
-  [again.id, again.type, again.description, await prisma.dLC.count()],
-  [dlcs[0]!.id, "DLC", "Dragons.", 2]
+  "findOrCreateDlc returns the existing row on a second call, named with or without the game's title",
+  [again.id, again.type, again.description, short.id, await prisma.dLC.count()],
+  [dlcs[0]!.id, "DLC", "Dragons.", dlcs[0]!.id, 2]
 );
 const complete = await snapshot();
 
@@ -272,7 +273,6 @@ console.log("rerun");
 const rerun = await importGameRelations(prisma, { apply: true });
 check("a second apply creates and updates nothing", rerun.counts, {});
 check("a second apply leaves the catalog as it was", await snapshot(), complete);
-
 console.log("crash and rerun");
 await seedCatalog();
 let transactions = 0;
