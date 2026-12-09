@@ -10,6 +10,7 @@ import type { Context } from "../../context.js";
 import { hasRequiredRole } from "../../context.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
+import { invalidateAchievementCaches } from "../../lib/cache.js";
 import { settleReleaseTrophies } from "../../lib/trophies.js";
 import { AchievementSetTypeEnum, AchievementSetVisibilityEnum } from "../types/achievement-set.js";
 import { CatalogMutationResult, fail, needRole, notFound, ok, type CatalogResult } from "./catalog.js";
@@ -117,6 +118,8 @@ builder.mutationField("createAchievementSet", (t) =>
           releases: { connect: releaseIds.map((id) => ({ id })) },
         },
       });
+      // Achievement searches cache their ids for minutes
+      await invalidateAchievementCaches().catch(() => {});
       return ok(set.id);
     },
   })
@@ -170,6 +173,8 @@ builder.mutationField("updateAchievementSet", (t) =>
           for (const releaseId of new Set([...before, ...(releaseIds ?? [])])) await settleReleaseTrophies(tx, releaseId);
         }
       });
+      // Achievement searches cache their ids for minutes
+      await invalidateAchievementCaches().catch(() => {});
       return ok(set.id);
     },
   })
@@ -188,6 +193,8 @@ builder.mutationField("deleteAchievementSet", (t) =>
         await tx.achievementSet.delete({ where: { id: found.set.id } });
         for (const releaseId of found.releaseIds) await settleReleaseTrophies(tx, releaseId);
       });
+      // Achievement searches cache their ids for minutes
+      await invalidateAchievementCaches().catch(() => {});
       return ok(found.set.id);
     },
   })

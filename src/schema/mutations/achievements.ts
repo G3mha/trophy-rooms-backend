@@ -1,6 +1,7 @@
 import { AchievementTier } from "@prisma/client";
 import { builder } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
+import { invalidateAchievementCaches } from "../../lib/cache.js";
 import { settleReleaseTrophies } from "../../lib/trophies.js";
 import { AchievementTierEnum } from "../types/achievement.js";
 import { CatalogMutationResult, fail, isUniqueViolation, notFound, ok } from "./catalog.js";
@@ -49,6 +50,8 @@ builder.mutationField("createAchievement", (t) =>
             tier: input.tier ?? AchievementTier.BRONZE,
           },
         });
+        // Achievement searches cache their ids for minutes
+        await invalidateAchievementCaches().catch(() => {});
         return ok(achievement.id);
       } catch (error) {
         if (isUniqueViolation(error)) {
@@ -93,6 +96,8 @@ builder.mutationField("updateAchievement", (t) =>
         }
         throw error;
       }
+      // Achievement searches cache their ids for minutes
+      await invalidateAchievementCaches().catch(() => {});
       return ok(achievement.id);
     },
   })
@@ -113,6 +118,8 @@ builder.mutationField("deleteAchievement", (t) =>
         await tx.achievement.delete({ where: { id: achievement.id } });
         for (const releaseId of found.releaseIds) await settleReleaseTrophies(tx, releaseId);
       });
+      // Achievement searches cache their ids for minutes
+      await invalidateAchievementCaches().catch(() => {});
       return ok(achievement.id);
     },
   })
