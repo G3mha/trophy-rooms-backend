@@ -1578,19 +1578,21 @@ export const dlcs: CuratedDlc[] = [
 ];
 
 export const editions: CuratedEdition[] = [
-  // import-switch1-special-editions.ts, with covers from fix-split-shared-edition-versions.ts (Deluxe)
+  // import-switch1-special-editions.ts, with covers from fix-split-shared-edition-versions.ts (Deluxe). 11c: a Release
+  // carries its IGDB game where the owner's cached copy names it. IGDB (fetched 2026-12-09) has NSMBU Deluxe #109457, MK8
+  // Deluxe #26764 and Pokkén Tournament DX #36794 as expanded games (game_type 10), which no import step makes
   {
     game: "new-super-mario-bros-u",
     title: "New Super Mario Bros. U",
     name: "Deluxe",
     cover: { igdbSlugs: ["new-super-mario-bros-u-deluxe"] },
-    releases: [{ platform: "switch" }],
+    releases: [{ platform: "switch", igdbId: 109457 }],
     note: "was its own family, New Super Mario Bros. U Deluxe (import-nsmbu-deluxe.ts made it from IGDB)",
   },
   { game: "hyrule-warriors", title: "Hyrule Warriors", name: "Definitive Edition", releases: [{ platform: "switch", date: "2018-05-18" }], note: "was its own family, Hyrule Warriors: Definitive Edition" },
-  { game: "mario-kart-8", title: "Mario Kart 8", name: "Deluxe", cover: { igdbSlugs: ["mario-kart-8-deluxe"] }, releases: [{ platform: "switch", date: "2017-04-28" }] },
+  { game: "mario-kart-8", title: "Mario Kart 8", name: "Deluxe", cover: { igdbSlugs: ["mario-kart-8-deluxe"] }, releases: [{ platform: "switch", igdbId: 26764, date: "2017-04-28" }] },
   { game: "pikmin-3", title: "Pikmin 3", name: "Deluxe", cover: { igdbSlugs: ["pikmin-3-deluxe"] }, releases: [{ platform: "switch", date: "2020-10-30" }] },
-  { game: "pokken-tournament", title: "Pokkén Tournament", name: "DX", cover: { igdbSlugs: ["pokken-tournament-dx"] }, releases: [{ platform: "switch", date: "2017-09-22" }] },
+  { game: "pokken-tournament", title: "Pokkén Tournament", name: "DX", cover: { igdbSlugs: ["pokken-tournament-dx"] }, releases: [{ platform: "switch", igdbId: 36794, date: "2017-09-22" }] },
   {
     game: "xenoblade-chronicles",
     title: "Xenoblade Chronicles",
@@ -1753,18 +1755,25 @@ export const editions: CuratedEdition[] = [
     releases: [{ platform: "switch-2", moveFrom: "Standard", date: "2026-08-28" }],
     includedDlcs: ["Shadow of the Erdtree"],
   },
-  // Cover also in fix-split-shared-edition-versions.ts (Director's Cut)
-  { game: "yakuza-0", title: "Yakuza 0", name: "Director's Cut", cover: { igdbSlugs: ["yakuza-0-directors-cut"] }, releases: [{ platform: "switch-2", date: "2025-06-05" }] },
+  // Cover also in fix-split-shared-edition-versions.ts (Director's Cut). IGDB #338084 is an expanded game (fetched 2026-12-09)
+  {
+    game: "yakuza-0",
+    title: "Yakuza 0",
+    name: "Director's Cut",
+    cover: { igdbSlugs: ["yakuza-0-directors-cut"] },
+    releases: [{ platform: "switch-2", igdbId: 338084, date: "2025-06-05" }],
+  },
   { game: "hitman-world-of-assassination", title: "Hitman: World of Assassination", name: "Signature Edition", releases: [{ platform: "switch-2", date: "2025-06-05" }] },
 
   // fix-kirby-switch2.ts (name, date; it replaced add-kirby-switch2.ts's "Deluxe Edition") and
-  // update-kirby-cover.ts. includedDlcs: fix-kirby-switch2.ts calls Star-Crossed World the DLC this Edition includes
+  // update-kirby-cover.ts. includedDlcs: fix-kirby-switch2.ts calls Star-Crossed World the DLC this Edition includes. IGDB
+  // #338074 is an expanded game (fetched 2026-12-09)
   {
     game: "kirby-and-the-forgotten-land",
     title: "Kirby and the Forgotten Land",
     name: "Nintendo Switch 2 Edition + Star-Crossed World",
     cover: { url: "https://images.igdb.com/igdb/image/upload/t_cover_big/co9m76.jpg" },
-    releases: [{ platform: "switch-2", date: "2025-08-28" }],
+    releases: [{ platform: "switch-2", igdbId: 338074, date: "2025-08-28" }],
     includedDlcs: ["Star-Crossed World"],
   },
 
