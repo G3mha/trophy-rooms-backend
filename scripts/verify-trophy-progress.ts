@@ -785,6 +785,60 @@ try {
     check("deleting the copy deletes its listing", [await prisma.copy.deleteMany({ where: { id: second.id } }).then((r) => r.count), await prisma.sellListItem.count({ where: { id: secondItem } })], [1, 0]);
   }
 
+  console.log("Play sessions");
+
+  {
+    const f = await fixture();
+    const other = await stranger();
+    const mine = await newRun(f);
+    const theirs = await newRun({ user: other, release: f.release });
+    type Session = { id: string; minutes: number; playedOn: string; notes: string | null; run: { id: string } };
+    type SessionResult = { success: boolean; error: Failure; session: Session | null };
+    const S = "success error { code field } session { id minutes playedOn notes run { id } }";
+    const LOG = `mutation($input: LogPlaySessionInput!) { logPlaySession(input: $input) { ${S} } }`;
+    const EDIT = `mutation($id: ID!, $input: UpdatePlaySessionInput!) { updatePlaySession(id: $id, input: $input) { ${S} } }`;
+    const DROP = `mutation($id: ID!) { deletePlaySession(id: $id) { ${S} } }`;
+    const day = "2026-12-01T00:00:00.000Z";
+
+    check("logPlaySession signed out is refused", code(await mutate(null, LOG, { input: { runId: mine.id, playedOn: day, minutes: 30 } })), "UNAUTHORIZED");
+    check("someone else's run is NOT_FOUND", code(await mutate(f.user, LOG, { input: { runId: theirs.id, playedOn: day, minutes: 30 } })), "NOT_FOUND");
+    check("an empty run id is NOT_FOUND", code(await mutate(f.user, LOG, { input: { runId: "", playedOn: day, minutes: 30 } })), "NOT_FOUND");
+    check("zero minutes is rejected", code(await mutate(f.user, LOG, { input: { runId: mine.id, playedOn: day, minutes: 0 } })), "VALIDATION_ERROR");
+    check("negative minutes are rejected", code(await mutate(f.user, LOG, { input: { runId: mine.id, playedOn: day, minutes: -5 } })), "VALIDATION_ERROR");
+    check("more than a day is rejected", code(await mutate(f.user, LOG, { input: { runId: mine.id, playedOn: day, minutes: 1441 } })), "VALIDATION_ERROR");
+    check("overlong notes are rejected", code(await mutate(f.user, LOG, { input: { runId: mine.id, playedOn: day, minutes: 5, notes: "x".repeat(2001) } })), "VALIDATION_ERROR");
+    check("the refusals logged nothing", await prisma.playSession.count(), 0);
+
+    const logged = await mutate<SessionResult>(f.user, LOG, { input: { runId: mine.id, playedOn: day, minutes: 90, notes: " boss fight " } });
+    check("logPlaySession stores the session", [logged.success, logged.session?.run.id, logged.session?.minutes, logged.session?.notes], [true, mine.id, 90, "boss fight"]);
+    const id = logged.session!.id;
+    check("another user can't edit it", code(await mutate(other, EDIT, { id, input: { minutes: 1 } })), "NOT_FOUND");
+    check("an edit to zero minutes is rejected", code(await mutate(f.user, EDIT, { id, input: { minutes: 0 } })), "VALIDATION_ERROR");
+    check("update changes minutes", (await mutate<SessionResult>(f.user, EDIT, { id, input: { minutes: 45 } })).session?.minutes, 45);
+    check("another user can't delete it", code(await mutate(other, DROP, { id })), "NOT_FOUND");
+    check("the session survived", await prisma.playSession.count({ where: { id } }), 1);
+
+    await mutate<SessionResult>(f.user, LOG, { input: { runId: mine.id, playedOn: "2026-12-02T00:00:00.000Z", minutes: 15 } });
+    const read = await gql<{ myPlaySessions: Array<{ id: string }>; myPlayStats: Record<string, number> }>(
+      f.user,
+      `query($runId: ID!) { myPlaySessions(runId: $runId) { id } myPlayStats { totalMinutes sessionCount daysLogged } }`,
+      { runId: mine.id }
+    );
+    check("myPlaySessions and stats read the journal", [read.myPlaySessions.length, read.myPlayStats], [2, { totalMinutes: 60, sessionCount: 2, daysLogged: 2 }]);
+    const theirSession = await prisma.playSession.create({ data: { runId: theirs.id, playedOn: new Date(day), minutes: 500 } });
+    check(
+      "another user's sessions stay out of my journal",
+      (await gql<{ myPlayStats: { totalMinutes: number } }>(f.user, `{ myPlayStats { totalMinutes } }`)).myPlayStats.totalMinutes,
+      60
+    );
+    check("logging never settles a trophy", await trophies(f), []);
+    check("or ticks anything", await prisma.runAchievement.count({ where: { runId: mine.id } }), 0);
+
+    check("deletePlaySession removes my session", code(await mutate(f.user, DROP, { id })), "OK");
+    check("deleting it again is NOT_FOUND", code(await mutate(f.user, DROP, { id })), "NOT_FOUND");
+    await prisma.run.delete({ where: { id: theirs.id } });
+    check("deleting a run deletes its sessions", await prisma.playSession.count({ where: { id: theirSession.id } }), 0);
+  }
 } finally {
   await finish();
 }
