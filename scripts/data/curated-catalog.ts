@@ -1361,6 +1361,22 @@ export const games: CuratedGame[] = [
     title: "Dogz: Your Computer Pet",
     releases: [{ platform: "game-boy-color", igdbId: 131393, date: "1999-12-01", cover: { igdbSlugs: ["dogz--1"] } }],
   },
+  // Its switch2Editions row (Standard): the platform import skips #373491 as non-retail (an itch.io and App Store link), so the
+  // Game is made here, with its Switch and Switch 2 releases (both 2026-08-20) and the PC release's date as its first
+  {
+    game: "dogpile-1",
+    igdbId: 373491,
+    igdbSlug: "dogpile--1",
+    title: "Dogpile",
+    firstReleaseDate: "2025-12-10",
+    releases: [
+      { platform: "switch", date: "2026-08-20" },
+      { platform: "switch-2", date: "2026-08-20" },
+    ],
+  },
+  // Its switch2Editions row (Standard): the remake (#417178, of GX Tag Force 3) comes from import-game-relations.ts with its
+  // Switch Release only; IGDB dates Switch 2 2027-02-16 too
+  { game: "yu-gi-oh-tag-force-gx", igdbId: 417178, title: "Yu-Gi-Oh! Tag Force GX", releases: [{ platform: "switch-2", igdbId: 417178, date: "2027-02-16" }] },
 ];
 
 export const relations: CuratedRelation[] = [
@@ -1527,6 +1543,15 @@ export const editions: CuratedEdition[] = [
       { platform: "ps5", date: "2022-12-14" },
       { platform: "xbox-series", date: "2022-12-14" },
     ],
+  },
+  // The Switch 2 Remastered (11b), its switch2Editions row's Edition. IGDB has it as an update (#415005, Switch 2 2026-09-29,
+  // fetched 2026-12-09), not on #1942's platforms, so the platform import's Switch 2 plan never lists it
+  {
+    game: "the-witcher-3-wild-hunt",
+    igdbId: 1942,
+    title: "The Witcher 3: Wild Hunt",
+    name: "Remastered",
+    releases: [{ platform: "switch-2", igdbId: 1942, date: "2026-09-29" }],
   },
   {
     game: "persona-5",
