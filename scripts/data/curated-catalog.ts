@@ -421,7 +421,8 @@ export const games: CuratedGame[] = [
   { game: "pokken-tournament", title: "Pokkén Tournament", igdbSlug: "pokken-tournament", releases: [{ platform: "wii-u", date: "2016-03-18" }] },
   { game: "xenoblade-chronicles-x", title: "Xenoblade Chronicles X", igdbSlug: "xenoblade-chronicles-x", releases: [{ platform: "wii-u", date: "2015-12-04" }] },
   { game: "dark-souls", title: "Dark Souls", igdbSlug: "dark-souls", releases: [{ platform: "ps3", date: "2011-10-04" }, { platform: "xbox-360", date: "2011-10-04" }] },
-  { game: "divinity-original-sin-2", title: "Divinity: Original Sin 2", igdbSlug: "divinity-original-sin-2", releases: [{ platform: "steam", date: "2017-09-14" }] },
+  // 11b: IGDB's slug is divinity-original-sin-ii (#11800, fetched 2026-12-09); the guessed one made a second Game
+  { game: "divinity-original-sin-2", igdbId: 11800, title: "Divinity: Original Sin 2", igdbSlug: "divinity-original-sin-ii", releases: [{ platform: "steam", date: "2017-09-14" }] },
   // Its slug was gta-the-trilogy-definitive-edition; a Game created here takes IGDB's
   {
     game: "grand-theft-auto-the-trilogy-the-definitive-edition",
@@ -851,9 +852,11 @@ export const games: CuratedGame[] = [
     releases: [{ platform: "3ds", date: "2017-10-05" }],
     note: "2017-10-06 in the script; release-dates-2026-10-06.json set IGDB's 2017-10-05",
   },
+  // The remake is mario-and-luigi-bowsers-inside-story #270315 on IGDB (fetched 2026-12-09), which import-game-relations.ts
+  // makes from the DS original's remakes; the slug this entry had is no IGDB game, so it made a second Game (11b)
   {
     game: "mario-and-luigi-bowsers-inside-story-plus-bowser-jrs-journey",
-    igdbSlug: "mario-and-luigi-bowsers-inside-story-plus-bowser-jrs-journey",
+    igdbId: 270315,
     title: "Mario & Luigi: Bowser's Inside Story + Bowser Jr.'s Journey",
     releases: [{ platform: "3ds", date: "2019-01-11" }],
   },
@@ -1374,6 +1377,9 @@ export const games: CuratedGame[] = [
       { platform: "switch-2", date: "2026-08-20" },
     ],
   },
+  // Kirby's Return to Dream Land Deluxe: IGDB lists #217565 under the Wii original's remakes, so it's its own Game (REMAKE_OF in
+  // relations), no longer a Deluxe Edition
+  { game: "kirbys-return-to-dream-land-deluxe", igdbId: 217565, title: "Kirby's Return to Dream Land Deluxe", releases: [{ platform: "switch", date: "2023-02-24" }] },
   // Its switch2Editions row (Standard): the remake (#417178, of GX Tag Force 3) comes from import-game-relations.ts with its
   // Switch Release only; IGDB dates Switch 2 2027-02-16 too
   { game: "yu-gi-oh-tag-force-gx", igdbId: 417178, title: "Yu-Gi-Oh! Tag Force GX", releases: [{ platform: "switch-2", igdbId: 417178, date: "2027-02-16" }] },
@@ -1427,10 +1433,20 @@ export const relations: CuratedRelation[] = [
   },
   {
     game: "mario-and-luigi-bowsers-inside-story-plus-bowser-jrs-journey",
+    igdbId: 270315,
     title: "Mario & Luigi: Bowser's Inside Story + Bowser Jr.'s Journey",
     kind: "REMAKE_OF",
-    of: { game: "mario-luigi-bowsers-inside-story", title: "Mario & Luigi: Bowser's Inside Story" },
+    // 11b: the DS original is mario-luigi-bowser-s-inside-story #3363 (IGDB, fetched 2026-12-09)
+    of: { game: "mario-luigi-bowser-s-inside-story", igdbId: 3363 },
     note: "import-mario-luigi-pass.ts: the 3DS remake",
+  },
+  // 11b: IGDB lists #217565 under #3725's remakes (fetched 2026-12-09)
+  {
+    game: "kirbys-return-to-dream-land-deluxe",
+    igdbId: 217565,
+    kind: "REMAKE_OF",
+    of: { game: "kirbys-return-to-dream-land", igdbId: 3725 },
+    note: "the Switch remake, an Edition of the original until 11b",
   },
   // Task 6c. The originals' IGDB ids from ambiguous-families-2026-10-06.csv and release-dates-2026-10-06.json. The Dead
   // Space (2023) remake (import-horror-passes.ts) has no IGDB id or slug recorded, so only IGDB's remakes can link it
@@ -1511,13 +1527,6 @@ export const editions: CuratedEdition[] = [
   { game: "hyrule-warriors", title: "Hyrule Warriors", name: "Definitive Edition", releases: [{ platform: "switch", date: "2018-05-18" }], note: "was its own family, Hyrule Warriors: Definitive Edition" },
   { game: "mario-kart-8", title: "Mario Kart 8", name: "Deluxe", cover: { igdbSlugs: ["mario-kart-8-deluxe"] }, releases: [{ platform: "switch", date: "2017-04-28" }] },
   { game: "pikmin-3", title: "Pikmin 3", name: "Deluxe", cover: { igdbSlugs: ["pikmin-3-deluxe"] }, releases: [{ platform: "switch", date: "2020-10-30" }] },
-  {
-    game: "kirbys-return-to-dream-land",
-    title: "Kirby's Return to Dream Land",
-    name: "Deluxe",
-    cover: { igdbSlugs: ["kirby-s-return-to-dream-land-deluxe", "kirbys-return-to-dream-land-deluxe"] },
-    releases: [{ platform: "switch", date: "2023-02-24" }],
-  },
   { game: "pokken-tournament", title: "Pokkén Tournament", name: "DX", cover: { igdbSlugs: ["pokken-tournament-dx"] }, releases: [{ platform: "switch", date: "2017-09-22" }] },
   {
     game: "xenoblade-chronicles",
@@ -1584,10 +1593,17 @@ export const editions: CuratedEdition[] = [
   },
   {
     game: "divinity-original-sin-2",
+    igdbId: 11800,
     title: "Divinity: Original Sin 2",
     name: "Definitive Edition",
-    cover: { igdbSlugs: ["divinity-original-sin-2-definitive-edition"] },
-    releases: [{ platform: "ps4", date: "2018-08-31" }, { platform: "xbox-one", date: "2018-08-31" }, { platform: "switch", date: "2019-09-04" }],
+    // 11b: IGDB's Definitive Edition is divinity-original-sin-ii-definitive-edition #103337, an expanded game the import skips;
+    // dates as IGDB has them (fetched 2026-12-09)
+    cover: { igdbSlugs: ["divinity-original-sin-ii-definitive-edition"] },
+    releases: [
+      { platform: "ps4", igdbId: 103337, date: "2018-08-31" },
+      { platform: "xbox-one", igdbId: 103337, date: "2018-08-31" },
+      { platform: "switch", igdbId: 103337, date: "2019-09-04" },
+    ],
   },
 
   // add-switch2-editions.ts (names, covers, the launch date it created them with), with the dates
@@ -1687,7 +1703,8 @@ export const editions: CuratedEdition[] = [
     game: "silent-hill-2",
     title: "Silent Hill 2",
     name: "Restless Dreams",
-    cover: { igdbSlugs: ["silent-hill-2-restless-dreams"] },
+    // 11b: IGDB's slug for #22066 (fetched 2026-12-09)
+    cover: { igdbSlugs: ["silent-hill-2-restless-dreams--1"] },
     releases: [{ platform: "xbox", date: "2001-12-20" }],
   },
   {
@@ -1855,7 +1872,8 @@ export const editions: CuratedEdition[] = [
     igdbId: 1028,
     title: "The Legend of Zelda: Link's Awakening",
     name: "DX",
-    cover: { igdbSlugs: ["the-legend-of-zelda-links-awakening-dx"] },
+    // 11b: IGDB's slug for #1027 (fetched 2026-12-09)
+    cover: { igdbSlugs: ["the-legend-of-zelda-link-s-awakening-dx"] },
     releases: [{ platform: "game-boy-color", date: "1998-12-01" }],
   },
   // import-metroid-prime-remastered.ts: a remaster of the GameCube game (its IGDB id from ambiguous-families-2026-10-06.csv)
