@@ -1445,6 +1445,26 @@ export const games: CuratedGame[] = [
     firstReleaseDate: "2000-12-15",
     releases: [{ platform: "ps1", dates: { NORTH_AMERICA: "2000-12-15" } }],
   },
+  // 11c: owned games the import never makes (IGDB, fetched 2026-12-09). Pokémon Emerald (#1517) and Platinum (#1519) are
+  // expanded games (game_type 10) of Ruby (#1557) and Diamond (#1560), which no import step makes. A third version sold and
+  // tracked as its own game is its own Game (R40): as an Edition, its list would gate Ruby's and Diamond's Releases too. No
+  // relation links them, since neither REMAKE_OF nor BASED_ON fits
+  {
+    game: "pokemon-emerald-version",
+    igdbId: 1517,
+    igdbSlug: "pokemon-emerald-version",
+    title: "Pokémon Emerald Version",
+    firstReleaseDate: "2005-05-01",
+    releases: [{ platform: "gba", dates: { NORTH_AMERICA: "2005-05-01", EUROPE: "2005-10-21" } }],
+  },
+  {
+    game: "pokemon-platinum-version",
+    igdbId: 1519,
+    igdbSlug: "pokemon-platinum-version",
+    title: "Pokémon Platinum Version",
+    firstReleaseDate: "2009-03-22",
+    releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2009-03-22", EUROPE: "2009-05-22" } }],
+  },
 ];
 
 export const relations: CuratedRelation[] = [
