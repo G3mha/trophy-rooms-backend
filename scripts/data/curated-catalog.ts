@@ -217,10 +217,7 @@ export const merges: CuratedMerge[] = [
   { game: "arthur-and-the-invisibles", title: "Arthur and the Invisibles", target: 21437, sources: [200689], note: "arthur-and-the-invisibles #21437: Game Boy Advance 2007-01-09, PlayStation Portable 2007-01-09, PlayStation 2 2007-02-02 | arthur-and-the-invisibles--1 #200689: Nintendo DS 2007-01-09, Game Boy Color 2007-02-02" },
   { game: "backyard-hockey", title: "Backyard Hockey", target: 49244, sources: [122753], note: "backyard-hockey #49244: Game Boy Advance 2003-11-09 | backyard-hockey--1 #122753: Nintendo DS 2007-10-02" },
   { game: "batman-forever", title: "Batman Forever", target: 19856, sources: [7769], note: "batman-forever #7769: Super Nintendo 1995-09-07 | batman-forever--3 #19856: Sega Genesis 1995-09-04" },
-  // batman-returns-3: sources reordered (11b). The import folds the SNES game (#121242) into the NES one (#121244) as a port,
-  // so #121244 goes first and takes #121242's Release with it; the other way round, a first pass reported #121242 as a
-  // Release of batman-returns-5
-  { game: "batman-returns-3", title: "Batman Returns", target: 4379, sources: [121244, 121242], note: "batman-returns--3 #121242: Super Nintendo 1993-04-01 | batman-returns--5 #121244: NES 1993-01-01 | batman-returns #4379: Sega Genesis 1992-02-19" },
+  { game: "batman-returns-3", title: "Batman Returns", target: 4379, sources: [121242, 121244], note: "batman-returns--3 #121242: Super Nintendo 1993-04-01 | batman-returns--5 #121244: NES 1993-01-01 | batman-returns #4379: Sega Genesis 1992-02-19" },
   { game: "batman-the-brave-and-the-bold-the-videogame", title: "Batman: The Brave and the Bold - The Videogame", target: 4707, sources: [343034], note: "batman-the-brave-and-the-bold-the-videogame #4707: Wii 2010-09-07 | batman-the-brave-and-the-bold-the-videogame--1 #343034: Nintendo DS 2010-09-07" },
   { game: "blade-2", title: "Blade", target: 122191, sources: [8719], note: "blade--2 #122191: Game Boy Color 2000-11-20 | blade #8719: PlayStation 2000-11-23" },
   // blind: dropped (11b), different games: #18378 is Tiny Bull Studios' 2018 VR narrative game (PS4), #216787 Happy Player's
@@ -290,9 +287,7 @@ export const merges: CuratedMerge[] = [
   { game: "iron-man-2-2", title: "Iron Man 2", target: 4936, sources: [80414, 200998], note: "iron-man-2--2 #200998: Nintendo DS 2010-04-30 | iron-man-2 #4936: Xbox 360 2010-04-30, PlayStation 3 2010-04-30 | iron-man-2--1 #80414: Wii 2010-04-30" },
   // jeopardy-8 (jeopardy #3396, jeopardy--8 #146802): different games, same title
   { game: "jonny-moseley-mad-trix", title: "Jonny Moseley: Mad Trix", target: 210006, sources: [49336], note: "jonny-moseley-mad-trix #49336: Game Boy Advance 2002-03-12 | jonny-moseley-mad-trix--1 #210006: PlayStation 2 2001-12-31" },
-  // jurassic-park-1: sources reordered (11b), as batman-returns-3: the import folds the SNES game (#11067) into the NES one
-  // (#25880, jurassic-park-3), so #25880 goes first
-  { game: "jurassic-park-1", title: "Jurassic Park", target: 4519, sources: [25880, 11067, 134299], note: "jurassic-park--1 #11067: Super Nintendo 1993-10-01 | jurassic-park--3 #25880: NES 1993-12-31 | jurassic-park #4519: Sega Genesis 1993-08-26 | jurassic-park--6 #134299: Master System 1993-12-31, Game Gear 1993-12-31" },
+  { game: "jurassic-park-1", title: "Jurassic Park", target: 4519, sources: [11067, 25880, 134299], note: "jurassic-park--1 #11067: Super Nintendo 1993-10-01 | jurassic-park--3 #25880: NES 1993-12-31 | jurassic-park #4519: Sega Genesis 1993-08-26 | jurassic-park--6 #134299: Master System 1993-12-31, Game Gear 1993-12-31" },
   { game: "jurassic-park-part-2-the-chaos-continues-1", title: "Jurassic Park Part 2: The Chaos Continues", target: 10677, sources: [147052], note: "jurassic-park-part-2-the-chaos-continues--1 #147052: Game Boy 1995-02-01 | jurassic-park-part-2-the-chaos-continues #10677: Super Nintendo 1995-01-01" },
   { game: "killzone-liberation", title: "Killzone: Liberation", target: 1868, sources: [408989], note: "killzone-liberation #1868: PlayStation Portable 2006-10-31 | killzone-liberation--1 #408989: PlayStation 4 2023-06-20, PlayStation 5 2023-06-20" },
   { game: "kirikou", title: "Kirikou", target: 220785, sources: [50028], note: "kirikou #50028: Game Boy Color 2001-12-16 | kirikou--1 #220785: PlayStation 2001-11-09" },
