@@ -29,9 +29,10 @@
  *   npx tsx scripts/import-platform-games.ts [--platform <slug>]... [--region NA|EU|JP] [--limit n]
  *     [--include-japanese-titles] [--plan-out plan.csv] [--apply]
  * Dry run unless --apply. The plan CSV has one row per game that got past the
- * filters, in the columns of scripts/data/switch-2-editions-to-add-2026-10-07.csv
- * plus platform, action and reason (switch_2_release is the date on the row's
- * platform).
+ * filters, in the columns of the old reviewed Switch 2 sheet (now switch2Editions
+ * in scripts/data/curated-catalog.ts, which apply-curated-catalog.ts
+ * --switch2-plan names the needs-edition-name rows from) plus platform, action
+ * and reason (switch_2_release is the date on the row's platform).
  */
 
 import { writeFileSync } from "node:fs";
