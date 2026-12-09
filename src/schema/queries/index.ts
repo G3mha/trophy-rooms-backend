@@ -8,3 +8,4 @@ import "./platforms.js";
 import "./collection.js";
 import "./library.js";
 import "./trophies.js";
+import "./buylist.js";

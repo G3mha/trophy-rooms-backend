@@ -12,3 +12,4 @@ import "./achievement-sets.js";
 import "./achievements.js";
 import "./copies.js";
 import "./runs.js";
+import "./buylist.js";

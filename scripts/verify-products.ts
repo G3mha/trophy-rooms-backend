@@ -251,4 +251,104 @@ check("it is gone", await prisma.product.findUnique({ where: { id: keep.id } }),
 check("its images were deleted", deleted.flatMap((call) => call.paths), [`${keep.id}/front.jpg`]);
 check("an unknown id is NOT_FOUND", code(await mutate(admin, DELETE, { id: keep.id })), "NOT_FOUND");
 
+console.log("Buylist");
+{
+  type Item = { id: string; priority: string; targetPrice: number | null; notes: string | null; product: { id: string } | null; release: { id: string } | null };
+  type ListResult = { success: boolean; item: Item | null; copy: { id: string; purchasePrice: number | null; product: { id: string } } | null; error: { code: string; field: string | null } | null };
+  const ITEM = "id priority targetPrice notes product { id } release { id }";
+  const R = `success error { code field } item { ${ITEM} } copy { id purchasePrice product { id } }`;
+  const ADD = `mutation($input: AddToBuylistInput!) { addToBuylist(input: $input) { ${R} } }`;
+  const UPDATE_ITEM = `mutation($id: ID!, $input: UpdateBuylistItemInput!) { updateBuylistItem(id: $id, input: $input) { ${R} } }`;
+  const REMOVE = `mutation($id: ID!) { removeFromBuylist(id: $id) { ${R} } }`;
+  const PURCHASED = `mutation($id: ID!, $input: MarkAsPurchasedInput!) { markAsPurchased(id: $id, input: $input) { ${R} } }`;
+  const call = async (user: typeof creator | null, source: string, variables: Record<string, unknown>) =>
+    Object.values(await run<Record<string, ListResult>>(user, source, variables))[0];
+  const verdict = (result: ListResult) => (result.success ? "OK" : result.error?.code);
+
+  const wanted = await prisma.product.create({
+    data: { name: "Wanted", platformId: gc.id, format: "DISC", region: "NORTH_AMERICA", releases: { connect: { id: rGC.id } } },
+  });
+  check("signed out is refused", verdict(await call(null, ADD, { input: { productId: wanted.id } })), "UNAUTHORIZED");
+  check("neither product nor release is rejected", verdict(await call(creator, ADD, { input: {} })), "VALIDATION_ERROR");
+  check("both product and release are rejected", verdict(await call(creator, ADD, { input: { productId: wanted.id, releaseId: rGC.id } })), "VALIDATION_ERROR");
+  check("empty-string ids count as missing", verdict(await call(creator, ADD, { input: { productId: wanted.id, releaseId: "" } })), "OK");
+  await prisma.buylistItem.deleteMany({ where: { userId: creator.id } });
+  check("an unknown product is NOT_FOUND", verdict(await call(creator, ADD, { input: { productId: "nope" } })), "NOT_FOUND");
+  check("an unknown release is NOT_FOUND", verdict(await call(creator, ADD, { input: { releaseId: "nope" } })), "NOT_FOUND");
+  check("a negative target price is rejected", verdict(await call(creator, ADD, { input: { productId: wanted.id, targetPrice: -1 } })), "VALIDATION_ERROR");
+  check("overlong notes are rejected", verdict(await call(creator, ADD, { input: { productId: wanted.id, notes: "x".repeat(2001) } })), "VALIDATION_ERROR");
+  check("nothing was saved by the refusals", await prisma.buylistItem.count({ where: { userId: creator.id } }), 0);
+
+  const byProduct = await call(creator, ADD, { input: { productId: wanted.id, priority: "HIGH", targetPrice: 30, notes: " gift " } });
+  check(
+    "a product item keeps priority, price and trimmed notes",
+    [byProduct.item?.product?.id, byProduct.item?.release, byProduct.item?.priority, byProduct.item?.targetPrice, byProduct.item?.notes],
+    [wanted.id, null, "HIGH", 30, "gift"]
+  );
+  const byRelease = await call(creator, ADD, { input: { releaseId: rWii.id } });
+  check("a release item defaults to MEDIUM", [byRelease.item?.release?.id, byRelease.item?.product, byRelease.item?.priority], [rWii.id, null, "MEDIUM"]);
+  const again = await call(creator, ADD, { input: { productId: wanted.id } });
+  check("adding the same product twice is ALREADY_EXISTS", verdict(again), "ALREADY_EXISTS");
+  check("adding the same release twice is ALREADY_EXISTS", verdict(await call(creator, ADD, { input: { releaseId: rWii.id } })), "ALREADY_EXISTS");
+  check("a second user may want the same product", verdict(await call(stranger, ADD, { input: { productId: wanted.id } })), "OK");
+
+  const mine = await run<{ myBuylist: Array<{ id: string }>; buylistStats: Record<string, number> }>(
+    creator,
+    `{ myBuylist { id } buylistStats { totalItems totalTargetCost highPriorityCount mediumPriorityCount lowPriorityCount productCount releaseCount } }`,
+    {}
+  );
+  check("myBuylist lists only my items", mine.myBuylist.map((row) => row.id).sort(), [byProduct.item!.id, byRelease.item!.id].sort());
+  check(
+    "buylistStats counts them",
+    mine.buylistStats,
+    { totalItems: 2, totalTargetCost: 30, highPriorityCount: 1, mediumPriorityCount: 1, lowPriorityCount: 0, productCount: 1, releaseCount: 1 }
+  );
+  check(
+    "priority order puts HIGH first",
+    (await run<{ myBuylist: Array<{ id: string }> }>(creator, `{ myBuylist(orderBy: PRIORITY_DESC) { id } }`, {})).myBuylist.map((row) => row.id),
+    [byProduct.item!.id, byRelease.item!.id]
+  );
+  check(
+    "isInBuylist sees a release item",
+    (await run<{ isInBuylist: boolean }>(creator, `{ isInBuylist(releaseId: "${rWii.id}") }`, {})).isInBuylist,
+    true
+  );
+  const seenByStranger = await run<{ userBuylist: Array<{ id: string; notes: string | null }> }>(
+    stranger,
+    `query($id: ID!) { userBuylist(userId: $id) { id notes } }`,
+    { id: creator.id }
+  );
+  check("another user sees the list without the notes", seenByStranger.userBuylist.map((row) => row.notes).sort(), [null, null]);
+  check(
+    "buylistItem is the owner's only",
+    [
+      (await run<{ buylistItem: unknown }>(stranger, `{ buylistItem(id: "${byProduct.item!.id}") { id } }`, {})).buylistItem,
+      (await run<{ buylistItem: { id: string } }>(creator, `{ buylistItem(id: "${byProduct.item!.id}") { id } }`, {})).buylistItem?.id,
+    ],
+    [null, byProduct.item!.id]
+  );
+
+  check("another user can't update it", verdict(await call(stranger, UPDATE_ITEM, { id: byProduct.item!.id, input: { priority: "LOW" } })), "NOT_FOUND");
+  check("another user can't remove it", verdict(await call(stranger, REMOVE, { id: byProduct.item!.id })), "NOT_FOUND");
+  check("a negative price on update is rejected", verdict(await call(creator, UPDATE_ITEM, { id: byProduct.item!.id, input: { targetPrice: -5 } })), "VALIDATION_ERROR");
+  const updated = await call(creator, UPDATE_ITEM, { id: byProduct.item!.id, input: { priority: "LOW", targetPrice: null, notes: "" } });
+  check("update changes, clears and keeps fields", [updated.item?.priority, updated.item?.targetPrice, updated.item?.notes, updated.item?.product?.id], ["LOW", null, null, wanted.id]);
+
+  check("markAsPurchased on a release item needs the product", verdict(await call(creator, PURCHASED, { id: byRelease.item!.id, input: {} })), "VALIDATION_ERROR");
+  check("markAsPurchased refuses a product that doesn't hold the release", verdict(await call(creator, PURCHASED, { id: byRelease.item!.id, input: { productId: wanted.id } })), "VALIDATION_ERROR");
+  check("another user can't mark it purchased", verdict(await call(stranger, PURCHASED, { id: byProduct.item!.id, input: {} })), "NOT_FOUND");
+  const bought = await call(creator, PURCHASED, { id: byProduct.item!.id, input: { purchasePrice: 25 } });
+  check("markAsPurchased makes a copy", [bought.success, bought.copy?.product.id, bought.copy?.purchasePrice], [true, wanted.id, 25]);
+  check(
+    "and takes the item off the buylist",
+    [await prisma.buylistItem.count({ where: { id: byProduct.item!.id } }), await prisma.copy.count({ where: { userId: creator.id, productId: wanted.id } })],
+    [0, 1]
+  );
+  check("removeFromBuylist removes my item", verdict(await call(creator, REMOVE, { id: byRelease.item!.id })), "OK");
+  check("removing it again is NOT_FOUND", verdict(await call(creator, REMOVE, { id: byRelease.item!.id })), "NOT_FOUND");
+  check("the other user's item stayed", await prisma.buylistItem.count({ where: { userId: stranger.id } }), 1);
+  await prisma.copy.deleteMany({ where: { userId: creator.id } });
+  await prisma.buylistItem.deleteMany({ where: { userId: stranger.id } });
+}
+
 await finish();
