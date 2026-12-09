@@ -14,6 +14,7 @@
     "db:seed-platforms": "tsx scripts/seed-platforms.ts",
     "db:import-platform-games": "tsx scripts/import-platform-games.ts",
     "db:import-game-relations": "tsx scripts/import-game-relations.ts",
+    "db:apply-curated-catalog": "tsx scripts/apply-curated-catalog.ts",
     "db:counts": "tsx scripts/platform-counts.ts",
     "db:populate-achievement-icons": "tsx scripts/populate-achievement-icons.ts",
     "db:import-retroachievements-set": "tsx scripts/import-retroachievements-set.ts",

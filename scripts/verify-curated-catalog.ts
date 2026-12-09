@@ -1,0 +1,342 @@
+/**
+ * Check apply-curated-catalog.ts offline: a small catalog written into
+ * trophy_test, a fixture curated catalog with an entry of each kind, a Switch
+ * 2 plan CSV like import-platform-games.ts writes, and IGDB answered by a fake
+ * transport. Also checks that the real scripts/data/curated-catalog.ts is
+ * valid and that every one of its entries gets a status against a catalog
+ * with only platforms.
+ *
+ *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   npx tsx scripts/verify-curated-catalog.ts
+ *
+ * It empties every table first. Exits non-zero if any check fails.
+ */
+
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DLCType, Region, RunStatus } from "@prisma/client";
+import { check, finish, prisma, resetDatabase } from "./lib/verify.js";
+import { fakeClock } from "./lib/igdb-fake.js";
+
+const { setIgdbClock, setIgdbTransport } = await import("../src/lib/igdb.js");
+const { seedPlatforms } = await import("./seed-platforms.js");
+const { applyCuratedCatalog, validateCatalog } = await import("./apply-curated-catalog.js");
+const real = await import("./data/curated-catalog.js");
+type Catalog = import("./data/curated-catalog.js").CuratedCatalog;
+
+const cover = (id: string) => `https://images.igdb.com/igdb/image/upload/t_cover_big/${id}.jpg`;
+const day = (date: Date) => date.toISOString().slice(0, 10);
+
+// IGDB games by slug, as apply-curated-catalog.ts asks for them
+const IGDB_GAMES = [
+  { id: 9300, slug: "star-drift", summary: "Drift between stars.", cover: { image_id: "costar" } },
+  { id: 9301, slug: "hero-quest-complete", cover: { image_id: "cocomplete" } },
+];
+const igdbCalls: string[] = [];
+setIgdbClock(fakeClock());
+setIgdbTransport({
+  fetchToken: async () => ({ access_token: "t", expires_in: 5_000_000 }),
+  post: async (endpoint, body) => {
+    igdbCalls.push(endpoint);
+    const slugs = new Set([...(/where slug = \(([^)]*)\)/.exec(body)?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((match) => match[1]));
+    const rows = endpoint === "games" ? IGDB_GAMES.filter((game) => slugs.has(game.slug)) : [];
+    return { status: 200, text: JSON.stringify(rows) };
+  },
+});
+
+const platform = async (slug: string) => (await prisma.platform.findUniqueOrThrow({ where: { slug } })).id;
+const release = async (editionId: string, slug: string, igdbId: number | null, dates: Array<[Region, string]> = []) =>
+  prisma.release.create({
+    data: {
+      editionId,
+      platformId: await platform(slug),
+      igdbId,
+      releaseDates: { create: dates.map(([region, date]) => ({ region, date: new Date(`${date}T00:00:00Z`) })) },
+    },
+  });
+const game = (slug: string, title: string, igdbId: number) =>
+  prisma.game.create({
+    data: { slug, title, igdbId, editions: { create: { name: "Standard", slug: "standard", isDefault: true } } },
+    include: { editions: true },
+  });
+
+// What the platform import and import-game-relations.ts would have left
+async function seedCatalog() {
+  await resetDatabase();
+  await seedPlatforms(prisma, true);
+  const user = await prisma.user.create({ data: { supabaseId: "verify-curated" } });
+
+  const hero = await game("hero-quest", "Hero Quest", 9001);
+  const standard = hero.editions[0]!.id;
+  await release(standard, "ps4", 9001, [[Region.NORTH_AMERICA, "2019-01-01"], [Region.EUROPE, "2019-01-04"]]);
+  await release(standard, "switch", 9001, [[Region.NORTH_AMERICA, "2019-03-01"]]);
+  await release(standard, "ps5", 9001);
+  const played = await release(standard, "xbox-series", 9001);
+  await prisma.run.create({ data: { userId: user.id, releaseId: played.id, status: RunStatus.PLAYING } });
+  // Editions named by IGDB's version titles
+  const goty = await prisma.edition.create({ data: { gameId: hero.id, name: "GOTY", slug: "goty" } });
+  await release(goty.id, "pc", 9002);
+  const remaster = await prisma.edition.create({ data: { gameId: hero.id, name: "Remaster", slug: "remaster" } });
+  await release(remaster.id, "xbox-one", 9003);
+  await prisma.dLC.create({ data: { gameId: hero.id, name: "Dragon Pack", slug: "dragon-pack", type: DLCType.EXPANSION } });
+
+  const moon = await game("moon-fall", "Moon Fall", 9200);
+  await release(moon.editions[0]!.id, "ps5", 9200, [[Region.NORTH_AMERICA, "2023-05-30"]]);
+  for (const [slug, title, igdbId] of [
+    ["sky-saga", "Sky Saga", 9100],
+    ["cave-x", "Cave X", 9400],
+    ["rail-rider", "Rail Rider", 9500],
+  ] as const) {
+    const switchGame = await game(slug, title, igdbId);
+    await release(switchGame.editions[0]!.id, "switch", igdbId);
+  }
+  // import-game-relations.ts made its Switch 2 Release from an IGDB version child
+  const dust = await game("star-dust", "Star Dust", 9700);
+  await release(dust.editions[0]!.id, "switch", 9700);
+  const dustS2 = await prisma.edition.create({ data: { gameId: dust.id, name: "Switch 2 Edition", slug: "switch-2-edition" } });
+  await release(dustS2.id, "switch-2", 9701);
+  // The import joined Duo on Switch 2 under Standard and made the Ultimate Edition's Switch 2 Release too
+  const duo = await game("duo", "Duo", 9800);
+  await release(duo.editions[0]!.id, "switch-2", 9800);
+  const ultimate = await prisma.edition.create({ data: { gameId: duo.id, name: "Ultimate Edition", slug: "ultimate-edition" } });
+  await release(ultimate.id, "switch-2", 9801);
+  // The import kept a Deluxe port apart from its game
+  const deluxe = await game("hero-quest-deluxe", "Hero Quest: Deluxe", 9010);
+  await release(deluxe.editions[0]!.id, "switch", 9010);
+}
+
+const fixtureCatalog: Catalog = {
+  games: [
+    { game: "star-drift", title: "Star Drift", igdbSlug: "star-drift", releases: [{ platform: "steam", date: "2020-02-02" }, { platform: "switch", date: "2021-03-03" }] },
+    { game: "ghost-game", igdbId: 9999, note: "no title or release to create it from" },
+    // pc is under the Game of the Year Edition: no Standard Release is added
+    { game: "hero-quest", firstReleaseDate: "2018-12-31", releases: [{ platform: "pc" }] },
+  ],
+  dlcs: [{ game: "hero-quest", name: "Hero Quest: Lost Lands", type: DLCType.EXPANSION }],
+  editions: [
+    { game: "hero-quest", name: "Game of the Year Edition", aliases: ["GOTY"], includedDlcs: ["Dragon Pack", "Lost Lands", "Sky Pack"], releases: [{ platform: "pc" }] },
+    { game: "hero-quest", name: "Remastered", releases: [{ platform: "xbox-one", igdbId: 9003, date: "2020-06-01" }] },
+    {
+      game: "hero-quest",
+      name: "Complete Edition",
+      cover: { igdbSlugs: ["hero-quest-missing", "hero-quest-complete"] },
+      releases: [{ platform: "switch", moveFrom: "Standard", date: "2019-03-01" }, { platform: "ps4", date: "2020-01-01" }],
+    },
+    { game: "hero-quest", name: "Standard", releases: [{ platform: "ps4", date: "2019-01-15" }] },
+    { game: "no-such-game", name: "Deluxe", releases: [{ platform: "switch" }] },
+    { game: "duo", name: "Ultimate Edition", releases: [{ platform: "switch-2", moveFrom: "Standard" }] },
+    { game: "hero-quest", name: "Deluxe", releases: [{ platform: "switch" }] },
+  ],
+  releaseFixes: [
+    { kind: "move", game: "moon-fall", from: "ps5", to: "ps4", date: "2024-03-14", note: "store sells the PS4 version only" },
+    { kind: "remove", game: "hero-quest", platform: "ps5", note: "backward compatibility" },
+    { kind: "remove", game: "hero-quest", platform: "xbox-series", note: "backward compatibility" },
+    { kind: "remove", game: "hero-quest", platform: "gamecube", note: "never there" },
+  ],
+  switch2Editions: [
+    { game: "sky-saga", igdbId: 9101, decision: "added", name: "Nintendo Switch 2 Edition", date: "2025-06-05", cover: cover("cosky2"), note: "eShop" },
+    { game: "cave-x", igdbId: 9400, decision: "skip", note: "Switch game played on Switch 2" },
+    { game: "star-dust", igdbId: 9700, decision: "added", name: "Nintendo Switch 2 Edition", date: "2025-07-01", note: "eShop" },
+  ],
+};
+
+const planPath = join(mkdtempSync(join(tmpdir(), "curated-")), "plan.csv");
+writeFileSync(
+  planPath,
+  [
+    "platform,action,reason,decision,game,family_slug,family_date,switch_2_release,igdb_game,edition_name,switch_2_cover,notes",
+    "switch-2,needs-edition-name,needs-edition-name,,Sky Saga,sky-saga,2020-01-01,2025-06-05,sky-saga-s2 #9101,,,",
+    "switch-2,needs-edition-name,needs-edition-name,,Cave X,cave-x,2020-01-01,2025-06-05,cave-x #9400,,,",
+    "switch-2,needs-edition-name,needs-edition-name,,Rail Rider,rail-rider,2020-01-01,2025-06-05,rail-rider #9500,,,",
+    "switch-2,needs-edition-name,needs-edition-name,,Star Dust,star-dust,2020-01-01,2025-07-01,star-dust #9700,,,",
+    "switch-2,create,new-game,,Other Game,other-game,2025-06-05,2025-06-05,other-game #9600,,,",
+  ].join("\n") + "\n"
+);
+
+// The catalog as rows that don't depend on generated ids
+async function snapshot() {
+  const releases = await prisma.release.findMany({
+    include: { platform: true, edition: { include: { game: true, includedDlcs: true } }, releaseDates: { orderBy: { region: "asc" } } },
+  });
+  const games = await prisma.game.findMany({ orderBy: { slug: "asc" } });
+  const dlcs = await prisma.dLC.findMany({ include: { game: true } });
+  return [
+    ...games.map((row) => [row.slug, row.title, row.searchTitle, row.igdbId, row.description, row.coverUrl, row.firstReleaseDate && day(row.firstReleaseDate)].join(" | ")),
+    ...releases.map((row) =>
+      [
+        row.edition.game.slug,
+        `${row.edition.name}${row.edition.isDefault ? " (default)" : ""}`,
+        row.edition.includedDlcs.map((dlc) => dlc.slug).sort().join(" "),
+        row.platform.slug,
+        row.igdbId,
+        row.coverUrl,
+        row.releaseDates.map((date) => `${date.region} ${day(date.date)}`).join(", "),
+      ].join(" | ")
+    ),
+    ...dlcs.map((dlc) => [dlc.game.slug, dlc.name, dlc.slug, dlc.type].join(" | ")),
+  ].sort();
+}
+
+const statuses = (result: Awaited<ReturnType<typeof applyCuratedCatalog>>) =>
+  Object.fromEntries(result.entries.map((entry) => [entry.label, entry.status]));
+const releasesOf = async (slug: string) =>
+  (
+    await prisma.release.findMany({
+      where: { edition: { game: { slug } } },
+      include: { platform: true, edition: true, releaseDates: { orderBy: { region: "asc" } } },
+    })
+  )
+    .map((row) =>
+      [
+        `${row.edition.name}${row.edition.isDefault ? " (default)" : ""}`,
+        row.platform.slug,
+        row.coverUrl ?? "",
+        row.releaseDates.map((date) => `${date.region} ${day(date.date)}`).join(", "),
+      ].join(" | ")
+    )
+    .sort();
+
+console.log("data");
+const platformSlugs = new Set((await import("./seed-platforms.js")).PLATFORMS.map((row) => row.slug));
+check("the real curated data is valid (platforms, dates, names, no duplicate entries)", validateCatalog(real, platformSlugs), []);
+check(
+  "invalid data is refused before anything is written",
+  validateCatalog(
+    {
+      ...fixtureCatalog,
+      editions: [{ game: "hero-quest", name: "Deluxe", releases: [{ platform: "dreamcast-2", date: "2020-13-01" }] }],
+      releaseFixes: [{ kind: "remove", game: "a", platform: "ps5", note: "x" }, { kind: "remove", game: "a", platform: "ps5", note: "y" }],
+    },
+    platformSlugs
+  ),
+  ["edition hero-quest / Deluxe: unknown platform dreamcast-2", "edition hero-quest / Deluxe: date 2020-13-01 isn't YYYY-MM-DD", "remove a / ps5: listed twice"]
+);
+
+console.log("dry run");
+await seedCatalog();
+const before = await snapshot();
+const dryRun = await applyCuratedCatalog(prisma, fixtureCatalog, { switch2Plan: planPath });
+check("a dry run writes nothing", await snapshot(), before);
+
+console.log("apply");
+const first = await applyCuratedCatalog(prisma, fixtureCatalog, { apply: true, switch2Plan: planPath });
+check("a dry run reports what the apply does", statuses(dryRun), statuses(first));
+check("every entry and plan row gets a status", statuses(first), {
+  "game star-drift": "created",
+  "game ghost-game": "unmatched",
+  "game hero-quest": "updated",
+  "dlc hero-quest / Hero Quest: Lost Lands": "created",
+  // renamed, and Sky Pack created for it
+  "edition hero-quest / Game of the Year Edition": "created",
+  "edition hero-quest / Remastered": "updated",
+  "edition hero-quest / Complete Edition": "created",
+  "edition hero-quest / Standard": "updated",
+  "edition no-such-game / Deluxe": "unmatched",
+  "edition duo / Ultimate Edition": "updated",
+  "edition hero-quest / Deluxe": "unmatched",
+  "move moon-fall ps5 -> ps4": "updated",
+  "remove hero-quest / ps5": "removed",
+  "remove hero-quest / xbox-series": "unmatched",
+  "remove hero-quest / gamecube": "absent",
+  "switch-2 sky-saga": "created",
+  "switch-2 cave-x": "unchanged",
+  "switch-2 rail-rider": "unmatched",
+  "switch-2 star-dust": "updated",
+});
+check("unmatched entries fail the run", first.failed, true);
+
+const starDrift = await prisma.game.findUniqueOrThrow({ where: { slug: "star-drift" } });
+check(
+  "a game the catalog lacks is created from a full entry, with IGDB's id, summary and cover, dated by its first release",
+  [starDrift.title, starDrift.searchTitle, starDrift.igdbId, starDrift.description, starDrift.coverUrl, day(starDrift.firstReleaseDate!)],
+  ["Star Drift", "stardrift", 9300, "Drift between stars.", cover("costar"), "2020-02-02"]
+);
+check("a steam release lands on pc", await releasesOf("star-drift"), [
+  "Standard (default) | pc |  | WORLDWIDE 2020-02-02",
+  "Standard (default) | switch |  | WORLDWIDE 2021-03-03",
+]);
+check(
+  "an entry without enough data to create its game is reported",
+  first.entries.find((entry) => entry.label === "game ghost-game")?.detail,
+  "not in the catalog, and a title and a release are needed to create it"
+);
+check("a game fix sets firstReleaseDate", day((await prisma.game.findUniqueOrThrow({ where: { slug: "hero-quest" } })).firstReleaseDate!), "2018-12-31");
+
+check("editions: renamed by alias and by IGDB id, a Release moved out of Standard, dates replaced only where they disagree", await releasesOf("hero-quest"), [
+  "Complete Edition | ps4 | " + cover("cocomplete") + " | WORLDWIDE 2020-01-01",
+  "Complete Edition | switch | " + cover("cocomplete") + " | NORTH_AMERICA 2019-03-01",
+  "Game of the Year Edition | pc |  | ",
+  "Remastered | xbox-one |  | WORLDWIDE 2020-06-01",
+  "Standard (default) | ps4 |  | WORLDWIDE 2019-01-15",
+  "Standard (default) | xbox-series |  | ",
+]);
+check(
+  "a renamed Edition takes the curated name and slug; no second Edition is made",
+  (await prisma.edition.findMany({ where: { game: { slug: "hero-quest" } }, orderBy: { slug: "asc" } })).map((edition) => `${edition.slug} ${edition.name}`),
+  ["complete-edition Complete Edition", "game-of-the-year-edition Game of the Year Edition", "remastered Remastered", "standard Standard"]
+);
+const goty = await prisma.edition.findFirstOrThrow({ where: { slug: "game-of-the-year-edition" }, include: { includedDlcs: { orderBy: { slug: "asc" } } } });
+check(
+  "includedDlcs link the Edition to the game's DLC, made through findOrCreateDlc when missing",
+  goty.includedDlcs.map((dlc) => `${dlc.name} ${dlc.type}`),
+  ["Dragon Pack EXPANSION", "Lost Lands EXPANSION", "Sky Pack DLC"]
+);
+check("moveFrom with the Release already made under the Edition removes the one under Standard", await releasesOf("duo"), ["Ultimate Edition | switch-2 |  | "]);
+check(
+  "an Edition the import kept as its own Game is reported, not duplicated",
+  [first.entries.find((entry) => entry.label === "edition hero-quest / Deluxe")?.detail, await prisma.edition.count({ where: { slug: "deluxe" } })],
+  ["the import made hero-quest-deluxe its own Game with a switch Release; fold it into hero-quest first", 0]
+);
+check("a move puts the Release on its platform with the curated date", await releasesOf("moon-fall"), ["Standard (default) | ps4 |  | WORLDWIDE 2024-03-14"]);
+check(
+  "a backward-compatibility removal deletes only the Release with no runs, copies or products",
+  [await prisma.release.count({ where: { platform: { slug: "ps5" }, edition: { game: { slug: "hero-quest" } } } }), await prisma.run.count()],
+  [0, 1]
+);
+check("the Switch 2 plan names a reviewed row: its Edition, Release, date and cover; the Switch Release keeps its cover", await releasesOf("sky-saga"), [
+  "Nintendo Switch 2 Edition | switch-2 | " + cover("cosky2") + " | WORLDWIDE 2025-06-05",
+  "Standard (default) | switch |  | ",
+]);
+check(
+  "a Switch 2 Release the import already made is named, not duplicated",
+  await releasesOf("star-dust"),
+  ["Nintendo Switch 2 Edition | switch-2 |  | WORLDWIDE 2025-07-01", "Standard (default) | switch |  | "]
+);
+check("a plan row reviewed as skip adds nothing", await releasesOf("cave-x"), ["Standard (default) | switch |  | "]);
+check(
+  "a plan row nobody reviewed is reported",
+  first.entries.find((entry) => entry.label === "switch-2 rail-rider")?.detail,
+  "no reviewed Switch 2 edition for this game"
+);
+
+console.log("rerun");
+const complete = await snapshot();
+const rerun = await applyCuratedCatalog(prisma, fixtureCatalog, { apply: true, switch2Plan: planPath });
+check("a second apply creates, updates and removes nothing", [rerun.counts.created, rerun.counts.updated, rerun.counts.removed], [0, 0, 0]);
+check("a second apply leaves the catalog as it was", await snapshot(), complete);
+check("a removal whose Release is gone reports absent", statuses(rerun)["remove hero-quest / ps5"], "absent");
+check(
+  "a removal whose Game isn't found reports absent and says so",
+  (await applyCuratedCatalog(prisma, { ...fixtureCatalog, releaseFixes: [{ kind: "remove", game: "gone-game", platform: "ps5", note: "x" }] }, {})).entries.find(
+    (entry) => entry.label === "remove gone-game / ps5"
+  ),
+  { label: "remove gone-game / ps5", status: "absent", detail: "no such game" }
+);
+
+console.log("real data against an empty catalog");
+await resetDatabase();
+await seedPlatforms(prisma, true);
+const callsBefore = igdbCalls.length;
+const realRun = await applyCuratedCatalog(prisma, real, {});
+const entryCount = real.games.length + real.dlcs.length + real.editions.length + real.releaseFixes.length;
+check(
+  "the real data runs to the end, every entry reported, nothing written",
+  [realRun.entries.length, await prisma.game.count() === 0, igdbCalls.length > callsBefore],
+  [entryCount, true, true]
+);
+
+setIgdbTransport(null);
+setIgdbClock(null);
+await finish();
