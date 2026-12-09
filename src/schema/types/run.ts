@@ -25,7 +25,8 @@ builder.prismaObject("RunAchievement", {
   }),
 });
 
-// Runs are public through trophies on profiles, so the copy (price, notes) is the owner's only
+// Runs are public through trophies on profiles, so the copy (price, notes) and
+// the run's own notes are the owner's only
 export const RunObject = builder.prismaObject("Run", {
   fields: (t) => ({
     id: t.exposeID("id"),
@@ -44,6 +45,7 @@ export const RunObject = builder.prismaObject("Run", {
     finishedAt: t.expose("finishedAt", { type: "DateTime", nullable: true }),
     // Set when every gating list is ticked; independent of status
     completedAt: t.expose("completedAt", { type: "DateTime", nullable: true }),
+    notes: t.string({ nullable: true, resolve: (run, _args, ctx) => (run.userId === ctx.user?.id ? run.notes : null) }),
     progress: t.field({ type: RunProgress, resolve: (run, _args, ctx) => runProgress(ctx.prisma, run.id) }),
     // Ticks in lists the viewer can't see (someone's private list) stay hidden
     achievements: t.relation("achievements", {

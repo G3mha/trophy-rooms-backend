@@ -50,6 +50,7 @@ const CreateRunInput = builder.inputType("CreateRunInput", {
     subscription: t.field({ type: SubscriptionEnum }),
     startedAt: t.field({ type: "DateTime" }),
     finishedAt: t.field({ type: "DateTime" }),
+    notes: t.string(),
   }),
 });
 
@@ -63,23 +64,38 @@ const UpdateRunInput = builder.inputType("UpdateRunInput", {
     subscription: t.field({ type: SubscriptionEnum }),
     startedAt: t.field({ type: "DateTime" }),
     finishedAt: t.field({ type: "DateTime" }),
+    notes: t.string(),
   }),
 });
 
 const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "You must be logged in to manage your runs");
 const idOrNull = (value: string | number | null | undefined) => (value == null ? null : String(value));
+const NOTES_MAX_LENGTH = 2000;
+// Trimmed; blank stores null
+const cleanNotes = (value: string | null | undefined) => value?.trim() || null;
 
 /**
- * Null when a run as it would be saved is valid, else the failure. Only a
- * planned run may leave out how it's played. Any platform can be the device:
+ * Null when a run as it would be saved is valid, else the failure. Notes are
+ * capped like profile text (lib/profile.ts). Only a planned run may leave out
+ * how it's played. Any platform can be the device:
  * compatibility only suggests. The copy must be the user's own copy of a
  * product holding the run's release.
  */
 async function checkRun(
   ctx: Context,
   userId: string,
-  run: { releaseId: string; status: RunStatus; deviceId: string | null; method: PlayMethod | null; copyId: string | null }
+  run: {
+    releaseId: string;
+    status: RunStatus;
+    deviceId: string | null;
+    method: PlayMethod | null;
+    copyId: string | null;
+    notes: string | null;
+  }
 ): Promise<CatalogResult | null> {
+  if (run.notes && run.notes.length > NOTES_MAX_LENGTH) {
+    return fail(ErrorCode.VALIDATION_ERROR, `Notes can be at most ${NOTES_MAX_LENGTH} characters`, "notes");
+  }
   if (run.status !== RunStatus.BACKLOG && !run.deviceId) {
     return fail(ErrorCode.VALIDATION_ERROR, "Pick the device you play on", "deviceId");
   }
@@ -122,6 +138,7 @@ builder.mutationField("createRun", (t) =>
         subscription: input.subscription ?? null,
         startedAt: input.startedAt ?? null,
         finishedAt: input.finishedAt ?? null,
+        notes: cleanNotes(input.notes),
       };
       const invalid = await checkRun(ctx, ctx.user.id, data);
       if (invalid) return invalid;
@@ -148,6 +165,7 @@ builder.mutationField("updateRun", (t) =>
         subscription: input.subscription === undefined ? run.subscription : input.subscription,
         startedAt: input.startedAt === undefined ? run.startedAt : input.startedAt,
         finishedAt: input.finishedAt === undefined ? run.finishedAt : input.finishedAt,
+        notes: input.notes === undefined ? run.notes : cleanNotes(input.notes),
       };
       const invalid = await checkRun(ctx, ctx.user.id, { ...data, releaseId: run.releaseId });
       if (invalid) return invalid;

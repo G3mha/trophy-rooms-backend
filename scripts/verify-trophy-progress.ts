@@ -519,6 +519,20 @@ try {
     const cleared = await mutate<RunResult>(f.user, UPDATE_RUN, { id: playedId, input: { subscription: null, copyId: null } });
     check("null clears the subscription and copy", [cleared.run?.subscription, cleared.run?.copy, cleared.run?.method], [null, null, "EMULATOR"]);
 
+    const runNotes = (id: string) => prisma.run.findUniqueOrThrow({ where: { id } }).then((row) => row.notes);
+    const noted = await mutate<{ success: boolean; error: Failure; run: { notes: string | null } | null }>(
+      f.user,
+      `mutation($id: ID!, $input: UpdateRunInput!) { updateRun(id: $id, input: $input) { success error { code field } run { notes } } }`,
+      { id: playedId, input: { notes: "  Hard mode, no deaths  " } }
+    );
+    check("the owner reads back the notes they set, trimmed", [noted.success, noted.run?.notes], [true, "Hard mode, no deaths"]);
+    const tooLong = await mutate<RunResult>(f.user, UPDATE_RUN, { id: playedId, input: { notes: "x".repeat(2001) } });
+    check("notes over 2000 characters fail", [tooLong.error?.code, tooLong.error?.field], ["VALIDATION_ERROR", "notes"]);
+    const paused = await mutate<RunResult>(f.user, UPDATE_RUN, { id: playedId, input: { status: "PAUSED" } });
+    check("leaving notes out keeps them", [paused.success, await runNotes(playedId)], [true, "Hard mode, no deaths"]);
+    const blanked = await mutate<RunResult>(f.user, UPDATE_RUN, { id: playedId, input: { notes: "  " } });
+    check("an empty string clears the notes", [blanked.success, await runNotes(playedId)], [true, null]);
+
     check("removeCopy by the owner", code(await mutate(f.user, REMOVE_COPY, { id: myCopy.id })), "OK");
     check("the copy is gone", await prisma.copy.findUnique({ where: { id: myCopy.id } }), null);
     check("the run that used it stays, without a copy", (await prisma.run.findUnique({ where: { id: plannedId } }))?.copyId, null);
@@ -660,7 +674,7 @@ try {
     const copy = await prisma.copy.create({ data: { userId: f.user.id, productId: (await productHolding(f.release)).id } });
     const runId = (
       await mutate<RunResult>(f.user, CREATE_RUN, {
-        input: { releaseId: f.release.id, status: "PLAYING", deviceId: f.release.platformId, method: "NATIVE", copyId: copy.id },
+        input: { releaseId: f.release.id, status: "PLAYING", deviceId: f.release.platformId, method: "NATIVE", copyId: copy.id, notes: "Paid too much" },
       })
     ).run!.id;
     check("the owner ticks an item of their own private list", code(await setTick(f.user, runId, mine.achievements[0].id, true)), "OK");
@@ -668,24 +682,26 @@ try {
 
     type Seen = {
       history: Array<{ id: string }>;
-      run: { id: string; copy: { id: string } | null; achievements: Array<{ achievement: { id: string } }> };
+      run: { id: string; notes: string | null; copy: { id: string } | null; achievements: Array<{ achievement: { id: string } }> };
     };
     const profile = (viewer: User | null) =>
       gql<{ userTrophies: { edges: Array<{ node: Seen }> } }>(
         viewer,
-        `query($id: ID!) { userTrophies(userId: $id) { edges { node { history { id } run { id copy { id } achievements { achievement { id } } } } } } }`,
+        `query($id: ID!) { userTrophies(userId: $id) { edges { node { history { id } run { id notes copy { id } achievements { achievement { id } } } } } } }`,
         { id: f.user.id }
       ).then((data) => data.userTrophies.edges.map((edge) => edge.node));
     const [publicView] = await profile(null);
     check("userTrophies is public", [publicView?.run.id, publicView?.history.map((row) => row.id)], [runId, [runId]]);
     check("other viewers don't see the run's copy", publicView?.run.copy, null);
+    check("anonymous viewers don't see the run's notes", publicView?.run.notes, null);
+    check("another signed-in user doesn't see the run's notes", (await profile(other))[0]?.run.notes, null);
     check(
       "other viewers don't see ticks in the owner's private list",
       publicView?.run.achievements.map((row) => row.achievement.id).sort(),
       base.achievements.map((row) => row.id).sort()
     );
     const [ownView] = await profile(f.user);
-    check("the owner sees the copy", ownView?.run.copy?.id, copy.id);
+    check("the owner sees the copy and the notes set on createRun", [ownView?.run.copy?.id, ownView?.run.notes], [copy.id, "Paid too much"]);
     check("the owner sees every tick", ownView?.run.achievements.length, 3);
     check("another signed-in user sees them too", (await profile(other)).length, 1);
   }
