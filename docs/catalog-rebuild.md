@@ -39,7 +39,7 @@ Each run writes to `.rebuild/<UTC time>/` (gitignored):
 | `summary.txt` | Each step's start time, exit code and seconds, and where the run stopped |
 | `NN-step.log` | Everything one step printed |
 | `platform-games-plan.csv` | Every game that got past the platform import's filters, and what happened to it |
-| `physical-extras.csv` | IGDB editions that only add physical extras, for the curated data to turn into Products |
+| `extras.csv` | IGDB entries that become Products, not Editions: physical extras and emulated store re-releases |
 | `switch-2-editions-to-review.csv` | Switch 2 games nobody has reviewed yet |
 
 The restore writes `review.csv` and `cover-ids.json` to `../recovery-2026-12-09/` instead.
@@ -55,9 +55,10 @@ The script stops at the first step that exits non-zero and names it. Fix the cau
 | 03 | Platform games | `import-platform-games.ts --plan-out` | Games, Standard Editions, Releases and ReleaseDates from IGDB |
 | 04 | Game relations | `import-game-relations.ts --extras-out` | Remakes, remasters, ports, editions and DLC from IGDB |
 | 05 | Curated catalog | `apply-curated-catalog.ts --switch2-plan` | Special and Switch 2 Editions, covers, dates, removals, compilations as Products |
-| 06 | Achievement lists | `import-achievement-lists.ts` | Hand-written and PSN lists |
-| 07 | RetroAchievements lists | `import-retroachievements-lists.ts` | One list per RetroAchievements set, plus its Platinum |
-| 08 | Restore | `restore-from-app-cache.ts --owner` | The owner's runs, copies and buylist |
+| 06 | Game relations again | `import-game-relations.ts --extras-out` | The same for the Games step 05 created |
+| 07 | Achievement lists | `import-achievement-lists.ts` | Hand-written and PSN lists |
+| 08 | RetroAchievements lists | `import-retroachievements-lists.ts` | One list per RetroAchievements set, plus its Platinum |
+| 09 | Restore | `restore-from-app-cache.ts --owner` | The owner's runs, copies and buylist |
 
 Every step gets the database URL as `DATABASE_URL` and `DIRECT_URL` in its own command, and prints `Database host:` near the top of its log. Check that line first.
 
@@ -87,7 +88,16 @@ Neo Geo (neo-geo)
 
 The closing line counts what it wrote (for example `remake-game 3, edition 98, release 303, remake-of 3`). Then come the IGDB entries it skipped, each with its reason (`no-shipped-release`, `below-quality-bar`, `no-catalog-platform`). A skip isn't a failure. Read them for a game you expected to see.
 
-`physical-extras.csv` columns: `decision, parent_slug, parent_igdb_id, child_name, child_igdb_id`. These are Collector's Editions and the like. They become Product variants in the curated data, never Editions.
+`extras.csv` columns: `decision, kind, parent_slug, parent_igdb_id, child_name, child_igdb_id`. `kind` is one of:
+
+- `physical-extras`: a Collector's Edition and the like. It becomes a Product variant in the curated data, never an Edition.
+- `emulated-re-release`: an emulated store re-release (ACA NeoGeo, Arcade Archives, Virtual Console, Sega Ages, Capcom Arcade Stadium). It becomes a DIGITAL Product holding the original Release (R32), never an Edition or Release.
+
+The log counts both, for example `Extras skipped: 57 physical-extras, 93 emulated re-releases`.
+
+### 06 Game relations again
+
+Step 05 creates the Games the import left out. This second run gives them their editions, remakes and DLC, and folds one that IGDB calls a port of another Game into that Game, the same as step 04. The curated data still finds a folded Game, because the Releases step 05 made carry its IGDB id. Read the log like step 04's. It rewrites `extras.csv` with every row, step 05's Games included.
 
 ### 05 Curated catalog
 
@@ -101,7 +111,7 @@ Any `unmatched` makes the step exit 1, but every other entry is still written. E
 
 `switch-2-editions-to-review.csv` has the columns of the reviewed Switch 2 sheet: `decision, game, family_slug, family_date, switch_2_release, igdb_game, edition_name, switch_2_cover, notes`. `decision` is blank. For each row, look up the Nintendo store page and add a row to `switch2Editions` in the curated data: `added` with the Edition name ("Nintendo Switch 2 Edition", or "Standard" when the Switch 2 version is the same game), date and cover, or `skip`. Then rerun. A row listed here doesn't fail the run.
 
-### 06 Achievement lists
+### 07 Achievement lists
 
 It first HEADs every icon URL (10 s timeout each, and the answer must be an image). A `DEAD URL` line fails the step and nothing is written. Then each list gets a line: `CREATED`, `UPDATED`, `UNCHANGED` or `MISSING` (no Game with the list's IGDB id or slug). The summary:
 
@@ -112,9 +122,9 @@ Achievements: 0 created, 0 updated, 0 deleted; 0 releases settled
 
 A missing game exits 1. Give the list's Game an IGDB id in `scripts/data/achievement-lists/`, or fix the catalog, and rerun.
 
-### 07 RetroAchievements lists
+### 08 RetroAchievements lists
 
-Same report as step 06, plus:
+Same report as step 07, plus:
 
 - `UNRESOLVED`: a set with no RetroAchievements id yet, with its candidates. Pick one in `scripts/data/retroachievements-games.ts`.
 - `COUNT`: the set's size differs from what the finder saw or from the owner's cached library. Reported, not a failure.
@@ -123,7 +133,7 @@ Same report as step 06, plus:
 
 RetroAchievements calls are spaced 500 ms apart and retried twice (1 s, then 2 s) on 429, 5xx and network errors.
 
-### 08 Restore
+### 09 Restore
 
 It needs the whole catalog, so it only runs when every step before it exited 0. It prints what it created and a count of `review.csv` rows by reason.
 
@@ -133,26 +143,38 @@ It needs the whole catalog, so it only runs when every step before it exited 0. 
 
 ## Partial runs
 
-`--platforms atari-7800,neo-geo` imports only those platforms in step 03. Steps 05 to 07 then report most curated entries and lists unmatched, because their games are on other platforms. So `--platforms` turns on `--keep-going`: a step whose only failure is unmatched entries or missing games doesn't stop the run. The run still exits 1 and names those steps, and the restore is skipped. Add `--skip-restore` to say so up front.
+`--platforms atari-7800,neo-geo` imports only those platforms in step 03. Steps 05, 07 and 08 then report most curated entries and lists unmatched, because their games are on other platforms. So `--platforms` turns on `--keep-going`: a step whose only failure is unmatched entries or missing games doesn't stop the run. The run still exits 1 and names those steps, and the restore is skipped. Add `--skip-restore` to say so up front.
 
-`--keep-going` on a full run does the same: one run reports every unmatched entry from steps 05 to 07 instead of stopping at the first. The restore still waits for a clean run.
+`--keep-going` on a full run does the same: one run reports every unmatched entry from steps 05, 07 and 08 instead of stopping at the first. The restore still waits for a clean run.
 
 ## Checks after the run
 
-1. Rerun the same command with `--apply`. Every step must report 0 created and 0 updated. One thing can still write on this second pass: a Game that step 05 created from curated data only gets step 04's editions, remakes and DLC on the next pass, and steps 05 to 07 then date and link what that adds. If the second pass writes, run a third. The third must write nothing.
+1. Rerun the same command with `--apply`. Every step must report 0 created and 0 updated.
 2. Count the catalog per platform:
 
    ```bash
    npx tsx scripts/platform-counts.ts <database-url>
    ```
 
-3. Step 05 ends with `unmatched 0`, and steps 06 and 07 with `0 missing game`.
+3. Step 05 ends with `unmatched 0`, and steps 07 and 08 with `0 missing game`.
 4. Hand `review.csv` to the owner.
 5. Run every `scripts/verify-*.ts` against `trophy_test`, then `npm run lint` and `npm run build`.
 
 ## Timing
 
-The smoke run (`--platforms atari-7800,neo-geo` on a local database, 2026-12-09) took about 2 minutes. Step 03 wrote 172 Games in 1.4 s, about 7,000 a minute. Steps 06 and 07 spend about a minute each checking icon URLs (473 and 429 of them). On production every write is a round trip over the network, so expect step 03 to write many times slower there.
+The smoke run (`--platforms atari-7800,neo-geo,wii-u` on a local database, 2026-12-09) took about 4 minutes:
+
+| Step | Time |
+| --- | --- |
+| 01 to 02 | 1 s |
+| 03 Platform games | 10 s (1,101 Games, about 7,000 a minute) |
+| 04 Game relations | 12 s |
+| 05 Curated catalog | 2 s |
+| 06 Game relations again | 10 s |
+| 07 Achievement lists | 55 s, nearly all checking 473 icon URLs |
+| 08 RetroAchievements lists | 148 s, 18 sets fetched and their badge URLs checked |
+
+On production every write is a round trip over the network, so expect step 03 to write many times slower there.
 
 ## Counts
 
@@ -165,8 +187,9 @@ Fill these in from the full run.
 | 03 Platform games | _TBD_ | _TBD_ created, _TBD_ joined, _TBD_ skipped |
 | 04 Game relations | _TBD_ | _TBD_ |
 | 05 Curated catalog | _TBD_ | created _TBD_, updated _TBD_, unmatched _TBD_ |
-| 06 Achievement lists | _TBD_ | _TBD_ lists, _TBD_ achievements |
-| 07 RetroAchievements lists | _TBD_ | _TBD_ lists, _TBD_ achievements |
-| 08 Restore | _TBD_ | _TBD_ runs, _TBD_ copies, _TBD_ buylist items, _TBD_ review rows |
+| 06 Game relations again | _TBD_ | _TBD_ |
+| 07 Achievement lists | _TBD_ | _TBD_ lists, _TBD_ achievements |
+| 08 RetroAchievements lists | _TBD_ | _TBD_ lists, _TBD_ achievements |
+| 09 Restore | _TBD_ | _TBD_ runs, _TBD_ copies, _TBD_ buylist items, _TBD_ review rows |
 
 Platform counts (`platform-counts.ts`): _TBD_.
