@@ -42,6 +42,8 @@ const COVERS: Record<string, number> = {
   coold: 9001,
   cotale: 9020,
   cotale2: 9021,
+  cothing: 9041,
+  cocosmo: 9050,
 };
 const asked: string[] = [];
 // Set to make every IGDB call fail this way
@@ -112,6 +114,17 @@ const taleRemake = await game("Old Tale", 9021, ["nds"], "old-tale-ds");
 const taleDeluxe = await prisma.edition.create({ data: { gameId: taleRemake.id, name: "Deluxe", slug: "deluxe" } });
 await prisma.release.create({ data: { editionId: taleDeluxe.id, platformId: await platformId("nds") } });
 await prisma.gameRelation.create({ data: { fromGameId: taleRemake.id, toGameId: oldTale.id, kind: "REMAKE_OF" } });
+// Thing's Switch Releases are its Remastered Edition's (IGDB #9041, the cached cover's game) and that Edition's Deluxe Edition's
+const thing = await game("Thing", 9040, ["ps2"]);
+const thingSwitch = new Map<string, string>();
+for (const [name, igdbId] of [["Remastered", 9041], ["Deluxe Edition", 9042]] as const) {
+  const edition = await prisma.edition.create({ data: { gameId: thing.id, name, slug: name.toLowerCase().replace(/\W+/g, "-") } });
+  thingSwitch.set(name, (await prisma.release.create({ data: { editionId: edition.id, platformId: await platformId("switch"), igdbId } })).id);
+}
+// Cosmo Brawl's only Switch 2 Release is its Deluxe Edition's
+const cosmo = await game("Cosmo Brawl", 9050, ["switch"]);
+const cosmoDeluxe = await prisma.edition.create({ data: { gameId: cosmo.id, name: "Deluxe Edition", slug: "deluxe-edition" } });
+const cosmoSwitch2 = await prisma.release.create({ data: { editionId: cosmoDeluxe.id, platformId: await platformId("switch-2"), igdbId: 9051 } });
 const trioSwitch = await prisma.product.create({
   data: { name: "Trio Pack", platformId: await platformId("switch"), format: ProductFormat.CARTRIDGE, region: Region.WORLDWIDE, releases: { connect: { id: trio.releases.get("switch")! } } },
 });
@@ -169,7 +182,7 @@ const tables = async () => ({
 });
 const reviewRows = () => readFileSync(join(recoveryDir, "review.csv"), "utf8").trim().split("\n").slice(1);
 const reasonFor = (title: string) => reviewRows().filter((row) => row.includes(title));
-const expected = { users: 1, products: 8, copies: 10, runs: 11, ticks: 4, trophies: 1, buylistItems: 2 };
+const expected = { users: 1, products: 10, copies: 12, runs: 12, ticks: 4, trophies: 1, buylistItems: 2 };
 
 console.log("\nArguments");
 // The owner id comes from a file, so it's never in argv, ps or a traced shell's output
@@ -195,7 +208,7 @@ check("a dry run reports what --apply creates", dry.counts, expected);
 check(
   "IGDB is asked once per cover, never for a shared one",
   [...asked].sort(),
-  ["coboulder", "cohero", "cokart", "conone", "cosifu", "costar", "costorm", "cotrio", "cotwin", "cowild", "coghost", "cotale", "cotale2"].sort()
+  ["coboulder", "cohero", "cokart", "conone", "cosifu", "costar", "costorm", "cotrio", "cotwin", "cowild", "coghost", "cotale", "cotale2", "cothing", "cocosmo"].sort()
 );
 check("the lookups are kept in cover-ids.json", JSON.parse(readFileSync(join(recoveryDir, "cover-ids.json"), "utf8")).conone, null);
 
@@ -259,7 +272,7 @@ check("both are listed as Switch copies played on Switch 2", ["run,Sky Galaxy,",
 check("a shared cover whose title no one Game has goes to the review file", reasonFor("run,Sky Galaxy 3,").map((row) => row.split(",").slice(4).join(",")), ["cover shared by Sky Galaxy and Sky Galaxy 2 and Sky Galaxy 3"]);
 check("a cover IGDB places outside the catalog goes to the review file", reasonFor("Ghost Title").some((row) => row.includes("isn't in the catalog")), true);
 check("a cover IGDB doesn't know goes to the review file", reasonFor("Nowhere").some((row) => row.includes("no IGDB game")), true);
-check("no Release is made for them", await prisma.release.count(), 19);
+check("no Release is made for them", await prisma.release.count(), 24);
 
 console.log("\nGuessed Releases");
 const runReasons = (title: string) => reviewRows().filter((row) => row.startsWith(`run,${title},`)).map((row) => row.split(",").slice(4).join(",").replace(/^"|"$/g, "").replace(/""/g, '"'));
@@ -271,6 +284,21 @@ check("a Switch 2 entry whose Switch copy didn't restore goes to review, not to 
   await prisma.run.count({ where: { release: { edition: { gameId: twin.id } } } }),
   runReasons("Twin Edge"),
 ], [0, ["Switch copy played on Switch 2, but the copy wasn't restored on a Switch Release of this Game"]]);
+
+const copyOf = (createdAt: string) => prisma.copy.findFirst({ where: { createdAt: new Date(createdAt) }, include: { product: { include: { releases: true } } } });
+const reasons = (prefix: string) => reviewRows().filter((row) => row.startsWith(prefix)).map((row) => row.split(",").slice(4).join(",").replace(/^"|"$/g, ""));
+check(
+  "a copy cached as Standard, with no default Release on its platform, is the Release there the cover's IGDB game names, and is listed",
+  [(await copyOf("2026-01-25T09:00:00.000Z"))?.product.releases.map((r) => r.id), reasons("copy,Thing: Remastered,")],
+  [[thingSwitch.get("Remastered")!], ["no Standard Release on switch; on the switch Release of the cover's IGDB game, Remastered"]]
+);
+const thingRun = await prisma.run.findFirst({ where: { createdAt: new Date("2026-01-25T10:00:00.000Z") } });
+check("and its Switch 2 run follows it", [thingRun?.releaseId, thingRun?.method], [thingSwitch.get("Remastered")!, PlayMethod.BACKWARD_COMPATIBLE]);
+check(
+  "or the Game's only Release there, and is listed",
+  [(await copyOf("2026-01-26T09:00:00.000Z"))?.product.releases.map((r) => r.id), reasons("copy,Cosmo Brawl,")],
+  [[cosmoSwitch2.id], ["no Standard Release on switch-2; on the Game's only switch-2 Release, Deluxe Edition"]]
+);
 
 console.log("\nRemakes");
 const taleCopies = await prisma.copy.findMany({ where: { product: { name: "Old Tale" } }, include: { product: { include: { releases: true } } }, orderBy: { createdAt: "asc" } });

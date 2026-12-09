@@ -11,8 +11,10 @@
  *   titles share (Super Mario Galaxy and Galaxy 2) is never looked up: the
  *   one Game with the cached title is the entry's.
  * - Release: the cached platform (steam is pc) under the Edition the cached
- *   name names. No name is the default Edition, or the Game's only Release on
- *   the platform. A name that only adds physical extras (Sifu's Vengeance
+ *   name names. No name is the default Edition. When the default Edition
+ *   (named or not) has no Release on the platform, it's the Game's only
+ *   Release there, or of several the one the cover's IGDB game is (The Thing:
+ *   Remastered). A name that only adds physical extras (Sifu's Vengeance
  *   Edition) is the default Edition, and the Copy's Product carries the name
  *   as its variant. A name with "Remake" in it names the remake, its own Game
  *   (REMAKE_OF): the Game itself when it's a remake, else its one remake with
@@ -239,7 +241,10 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       return (gameIds[0] && (await loadGame({ id: gameIds[0] }))) || `IGDB #${igdbId} isn't in the catalog`;
     }
 
-    function findRelease(found: CatalogGame, cachedName: string | null | undefined, slug: string) {
+    // The IGDB game a cached cover is, when it was looked up
+    const coverIgdbId = (url: string | null | undefined) => coverIds[coverImageId(url) ?? ""] ?? undefined;
+
+    function findRelease(found: CatalogGame, cachedName: string | null | undefined, slug: string, igdbId?: number) {
       const platformId = platformIds.get(platformSlug(slug));
       if (!platformId) return `unknown platform ${slug}`;
       let game: Pick<CatalogGame, "id" | "title" | "editions"> = found;
@@ -260,12 +265,17 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
         const guess = name && !variant && !named ? `no Edition by that name; on the Game's only Edition, ${edition.name}` : undefined;
         return { game, release, edition, variant, guess };
       }
-      if (!name) {
-        // No version cached and no default Release here: the Game's one Release on the platform, under another Edition
+      if (!name || named?.isDefault) {
+        // No version cached, or the default Edition, and no default Release here: the Game's one Release on the platform
+        // under another Edition, or of several the one the cover's IGDB game is
         const onPlatform = game.editions.flatMap((row) => row.releases).filter((row) => row.platformId === platformId);
-        if (onPlatform.length > 1) return `several candidate Releases on ${slug}`;
-        const other = onPlatform[0] && game.editions.find((row) => row.id === onPlatform[0]!.editionId);
-        if (other) return { game, release: onPlatform[0]!, edition: other, variant, guess: `no version cached; on the Game's only ${platformSlug(slug)} Release, ${other.name}` };
+        const covered = onPlatform.filter((row) => igdbId !== undefined && row.igdbId === igdbId);
+        const pick = onPlatform.length === 1 ? onPlatform[0] : covered.length === 1 ? covered[0] : undefined;
+        if (!pick && onPlatform.length > 1) return `several candidate Releases on ${slug}`;
+        const other = pick && game.editions.find((row) => row.id === pick.editionId);
+        const why = name ? `no ${edition.name} Release on ${platformSlug(slug)}` : "no version cached";
+        const which = onPlatform.length === 1 ? `the Game's only ${platformSlug(slug)} Release` : `the ${platformSlug(slug)} Release of the cover's IGDB game`;
+        if (pick && other) return { game, release: pick, edition: other, variant, guess: `${why}; on ${which}, ${other.name}` };
       }
       return `no ${edition.name} Release on ${platformSlug(slug)}`;
     }
@@ -301,7 +311,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
           const releaseIds: string[] = [];
           for (const member of problem ? [] : members) {
             const game = await findGame(member.coverUrl, member.title);
-            const found = typeof game === "string" ? game : findRelease(game, null, item.platform.slug);
+            const found = typeof game === "string" ? game : findRelease(game, null, item.platform.slug, coverIgdbId(member.coverUrl));
             if (typeof found === "string") {
               problem = `no compilation Product, and member ${member.title}: ${found}`;
               break;
@@ -326,7 +336,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
           review.push({ ...row, reason: game });
           continue;
         }
-        const found = findRelease(game, item.gameVersion?.name, item.platform.slug);
+        const found = findRelease(game, item.gameVersion?.name, item.platform.slug, coverIgdbId(item.game?.coverUrl));
         if (typeof found === "string") {
           review.push({ ...row, reason: found });
           continue;
@@ -400,7 +410,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
         review.push({ ...row, reason: "Switch copy played on Switch 2, but the copy wasn't restored on a Switch Release of this Game" });
         continue;
       } else {
-        const found = findRelease(game, entry.gameVersionName ?? copy?.edition, slug);
+        const found = findRelease(game, entry.gameVersionName ?? copy?.edition, slug, coverIgdbId(entry.gameCoverUrl));
         if (typeof found === "string") {
           review.push({ ...row, reason: found });
           continue;
@@ -466,7 +476,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
         target = { productId: product.id };
       } else {
         const game = await findGame(item.displayCoverUrl, item.displayTitle);
-        const found = typeof game === "string" ? game : findRelease(game, null, slug);
+        const found = typeof game === "string" ? game : findRelease(game, null, slug, coverIgdbId(item.displayCoverUrl));
         if (typeof found === "string") {
           review.push({ ...row, reason: found });
           continue;
