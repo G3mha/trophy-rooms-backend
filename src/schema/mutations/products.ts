@@ -1,4 +1,4 @@
-import { UserRole, type User } from "@prisma/client";
+import { ProductFormat, UserRole, type User } from "@prisma/client";
 import { builder } from "../builder.js";
 import type { Context } from "../../context.js";
 import { hasRequiredRole } from "../../context.js";
@@ -52,6 +52,12 @@ const ProductImageSide = builder.enumType("ProductImageSide", { values: ["FRONT"
 const clean = (value: string | null | undefined) => (value === undefined ? undefined : value?.trim() || null);
 const unique = (ids: readonly (string | number)[]) => [...new Set(ids.map(String))];
 
+/** Null unless a storefront is set on a format that isn't DIGITAL. */
+const checkStorefront = (format: ProductFormat, storefront: string | null) =>
+  storefront && format !== ProductFormat.DIGITAL
+    ? fail(ErrorCode.VALIDATION_ERROR, "Only digital products have a storefront", "storefront")
+    : null;
+
 const canEditProduct = (user: User | null, product: { createdByUserId: string | null }) =>
   !!user && (product.createdByUserId === user.id || hasRequiredRole(user, UserRole.TRUSTED));
 
@@ -82,6 +88,9 @@ builder.mutationField("createProduct", (t) =>
       if (!name) return fail(ErrorCode.VALIDATION_ERROR, "Name is required", "name");
       const mediaCount = input.mediaCount ?? 1;
       if (mediaCount < 1) return fail(ErrorCode.VALIDATION_ERROR, "Media count must be at least 1", "mediaCount");
+      const storefront = clean(input.storefront) ?? null;
+      const badStorefront = checkStorefront(input.format, storefront);
+      if (badStorefront) return badStorefront;
       const platformId = String(input.platformId);
       if (!(await ctx.prisma.platform.findUnique({ where: { id: platformId }, select: { id: true } }))) {
         return notFound("Platform", "platformId");
@@ -97,7 +106,7 @@ builder.mutationField("createProduct", (t) =>
           platformId,
           format: input.format,
           region: input.region,
-          storefront: clean(input.storefront),
+          storefront,
           variant: clean(input.variant),
           serial: clean(input.serial),
           barcode: normalizeBarcode(input.barcode),
@@ -134,6 +143,12 @@ builder.mutationField("updateProduct", (t) =>
       if (input.mediaCount != null && input.mediaCount < 1) {
         return fail(ErrorCode.VALIDATION_ERROR, "Media count must be at least 1", "mediaCount");
       }
+      // Checked on what the product ends up with, so a format change needs the storefront cleared
+      const badStorefront = checkStorefront(
+        input.format ?? product.format,
+        input.storefront === undefined ? product.storefront : (clean(input.storefront) ?? null)
+      );
+      if (badStorefront) return badStorefront;
       if (input.platformId != null) {
         if (!(await ctx.prisma.platform.findUnique({ where: { id: String(input.platformId) }, select: { id: true } }))) {
           return notFound("Platform", "platformId");

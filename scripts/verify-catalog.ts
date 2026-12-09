@@ -289,6 +289,13 @@ check(
   "NOT_FOUND"
 );
 check("the creator adds to their CUSTOM list", (await gql(plain, CREATE_ACH, { input: { achievementSetId: mine.id, title: "Catch 'em" } })).success, true);
+const officialList = await gql(trusted, CREATE_SET, { input: { gameId: made.id, title: "Trophies", type: "OFFICIAL", releaseIds: [relGba.id] } });
+const madePrivate = await gql(
+  trusted,
+  `mutation($id: ID!) { updateAchievementSet(id: $id, input: { visibility: PRIVATE }) { success id error { code field } } }`,
+  { id: officialList.id }
+);
+check("only a custom list's visibility can change (a validation error)", [madePrivate.error?.code, madePrivate.error?.field], ["VALIDATION_ERROR", "visibility"]);
 
 // A game with releases and runs to watch settling
 const fixture = async (label: string) => {

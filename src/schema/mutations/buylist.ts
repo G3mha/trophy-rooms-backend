@@ -161,8 +161,13 @@ builder.mutationField("markAsPurchased", (t) =>
       if (!item) return notFound("Buylist item");
 
       let productId = item.productId;
+      const given = idOrNull(input.productId);
+      // A product item was this exact variant; buying another is a different item
+      if (productId && given && given !== productId) {
+        return fail(ErrorCode.VALIDATION_ERROR, "That isn't the product on your buylist", "productId");
+      }
       if (!productId) {
-        productId = idOrNull(input.productId);
+        productId = given;
         if (!productId) return fail(ErrorCode.VALIDATION_ERROR, "Pick the product you bought", "productId");
         const holds = await ctx.prisma.product.findFirst({
           where: { id: productId, releases: { some: { id: item.releaseId! } } },

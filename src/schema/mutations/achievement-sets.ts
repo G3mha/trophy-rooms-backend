@@ -151,7 +151,7 @@ builder.mutationField("updateAchievementSet", (t) =>
         }
       }
       if (input.visibility != null && set.type !== AchievementSetType.CUSTOM) {
-        return fail(ErrorCode.FORBIDDEN, "Only custom lists can change visibility", "visibility");
+        return fail(ErrorCode.VALIDATION_ERROR, "Only custom lists can change visibility", "visibility");
       }
       const releaseIds = input.releaseIds ? [...new Set(input.releaseIds.map(String))] : null;
       if (releaseIds && !(await releasesOfGame(ctx, set.gameId, releaseIds))) {

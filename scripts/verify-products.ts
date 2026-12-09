@@ -73,7 +73,24 @@ check(
   code(await mutate(creator, CREATE, { input: { ...base, releaseIds: [rGC.id], includedDlcIds: [otherDlc.id] } })),
   "VALIDATION_ERROR"
 );
+check(
+  "a storefront on a physical format fails",
+  code(await mutate(creator, CREATE, { input: { ...base, storefront: "Steam", releaseIds: [rGC.id] } })),
+  "VALIDATION_ERROR"
+);
 check("nothing was created by the failures", await prisma.product.count(), 0);
+const digital = await mutate(creator, CREATE, { input: { ...base, name: "Zelda eShop", format: "DIGITAL", storefront: " eShop ", releaseIds: [rGC.id] } });
+check("a DIGITAL product keeps its storefront", (await prisma.product.findUniqueOrThrow({ where: { id: digital.id! } })).storefront, "eShop");
+check(
+  "updateProduct refuses a storefront on a physical product, or a physical format that keeps one",
+  [
+    code(await mutate(creator, UPDATE, { id: digital.id, input: { format: "DISC" } })),
+    code(await mutate(creator, UPDATE, { id: digital.id, input: { format: "DISC", storefront: null } })),
+    code(await mutate(creator, UPDATE, { id: digital.id, input: { storefront: "GOG" } })),
+  ],
+  ["VALIDATION_ERROR", "OK", "VALIDATION_ERROR"]
+);
+await prisma.product.delete({ where: { id: digital.id! } });
 
 const created = await mutate(creator, CREATE, {
   input: {
@@ -358,7 +375,14 @@ console.log("Buylist");
   check("markAsPurchased on a release item needs the product", verdict(await call(creator, PURCHASED, { id: byRelease.item!.id, input: {} })), "VALIDATION_ERROR");
   check("markAsPurchased refuses a product that doesn't hold the release", verdict(await call(creator, PURCHASED, { id: byRelease.item!.id, input: { productId: wanted.id } })), "VALIDATION_ERROR");
   check("another user can't mark it purchased", verdict(await call(stranger, PURCHASED, { id: byProduct.item!.id, input: {} })), "NOT_FOUND");
-  const bought = await call(creator, PURCHASED, { id: byProduct.item!.id, input: { purchasePrice: 25 } });
+  const otherProduct = await prisma.product.create({
+    data: { name: "Other variant", platformId: gc.id, format: "DISC", region: "NORTH_AMERICA", releases: { connect: { id: rGC.id } } },
+  });
+  const mismatch = await call(creator, PURCHASED, { id: byProduct.item!.id, input: { productId: otherProduct.id } });
+  check("markAsPurchased refuses a different product than the item's", [mismatch.error?.code, mismatch.error?.field], ["VALIDATION_ERROR", "productId"]);
+  await prisma.product.delete({ where: { id: otherProduct.id } });
+  // Naming the item's own product is fine
+  const bought = await call(creator, PURCHASED, { id: byProduct.item!.id, input: { productId: wanted.id, purchasePrice: 25 } });
   check("markAsPurchased makes a copy", [bought.success, bought.copy?.product.id, bought.copy?.purchasePrice], [true, wanted.id, 25]);
   check(
     "and takes the item off the buylist",
