@@ -4,21 +4,23 @@ import type { Context } from "../context.js";
 // ticks never share one (the rule withoutBulkMarked in
 // schema/queries/activity.ts applies to the feed). A bulk row's createdAt is
 // the import's time, not when the trophy was earned, so it gets no date.
-const bulkTimes = new WeakMap<Context, Promise<Set<number>>>();
+const bulkTimes = new WeakMap<Context, Map<string, Promise<Set<number>>>>();
 
-export function bulkMarkedTimes(ctx: Context): Promise<Set<number>> {
-  const user = ctx.user;
-  if (!user) return Promise.resolve(new Set());
-  let times = bulkTimes.get(ctx);
+// Takes the player whose completions are being dated, which need not be the
+// viewer.
+export function bulkMarkedTimes(ctx: Context, userId: string): Promise<Set<number>> {
+  let perUser = bulkTimes.get(ctx);
+  if (!perUser) bulkTimes.set(ctx, (perUser = new Map()));
+  let times = perUser.get(userId);
   if (!times) {
     times = ctx.prisma.userAchievement
       .groupBy({
         by: ["createdAt"],
-        where: { userId: user.id },
+        where: { userId },
         having: { achievementId: { _count: { gt: 1 } } },
       })
       .then((groups) => new Set(groups.map((group) => group.createdAt.getTime())));
-    bulkTimes.set(ctx, times);
+    perUser.set(userId, times);
   }
   return times;
 }
@@ -39,7 +41,7 @@ export function earnedDatesInSet(ctx: Context, achievementSetId: string): Promis
         where: { userId: user.id, achievement: { achievementSetId } },
         select: { achievementId: true, createdAt: true },
       }),
-      bulkMarkedTimes(ctx),
+      bulkMarkedTimes(ctx, user.id),
     ]).then(
       ([rows, bulk]) =>
         new Map(

@@ -81,7 +81,7 @@ GameCopy.implement({
             orderBy: { createdAt: "desc" },
             select: { createdAt: true },
           }),
-          bulkMarkedTimes(ctx),
+          bulkMarkedTimes(ctx, copy.userId),
         ]);
         return rows.find((row) => !bulk.has(row.createdAt.getTime()))?.createdAt ?? null;
       },
