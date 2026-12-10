@@ -178,18 +178,20 @@ On production every write is a round trip over the network, so expect step 03 to
 
 ## Counts
 
-Fill these in from the full run.
+From the full run on a local database, from empty (2026-12-10). It took 26.6 minutes in all, and every step exited 0.
 
 | Step | Time | Result |
 | --- | --- | --- |
-| 01 Platforms | _TBD_ | _TBD_ platforms, _TBD_ compatibility rows |
-| 02 Launch dates | _TBD_ | _TBD_ launch dates |
-| 03 Platform games | _TBD_ | _TBD_ created, _TBD_ joined, _TBD_ skipped |
-| 04 Game relations | _TBD_ | _TBD_ |
-| 05 Curated catalog | _TBD_ | created _TBD_, updated _TBD_, unmatched _TBD_ |
-| 06 Game relations again | _TBD_ | _TBD_ |
-| 07 Achievement lists | _TBD_ | _TBD_ lists, _TBD_ achievements |
-| 08 RetroAchievements lists | _TBD_ | _TBD_ lists, _TBD_ achievements |
-| 09 Restore | _TBD_ | _TBD_ runs, _TBD_ copies, _TBD_ buylist items, _TBD_ review rows |
+| 01 Platforms | 1 s | 41 platforms, 41 compatibility rows |
+| 02 Launch dates | 2 s | 118 launch dates |
+| 03 Platform games | 1,293 s | 38,812 created, 36,037 joined, 295,442 skipped |
+| 04 Game relations | 123 s | 299 remake Games, 444 remake Releases, 4,924 Editions, 12,811 Releases, 8,519 DLCs |
+| 05 Curated catalog | 3 s | created 289, updated 175, unmatched 0 |
+| 06 Game relations again | 98 s | 4 remake Games, 13 Editions, 44 Releases, 24 DLCs, 1 fold |
+| 07 Achievement lists | 56 s | 21 lists, 473 achievements |
+| 08 RetroAchievements lists | 19 s | 33 lists, 2,835 achievements |
+| 09 Restore | 1 s | 87 runs, 87 copies, 37 buylist items, 31 review rows |
 
-Platform counts (`platform-counts.ts`): _TBD_.
+A second run of the same command took 16 minutes. Every step wrote nothing except 2 joins in step 03 (XS Junior League Dodgeball on psp and ps3). IGDB added those two release dates while the first run's step 03 was still going, so that's IGDB data changing between runs, not a defect.
+
+Platform counts (`platform-counts.ts`): 39,081 Games, 88,807 Releases and 161 Products in all. The largest platforms by Games are switch (16,333), ps4 (10,571), ps5 (7,808), xbox-one (7,652) and xbox-series (5,320).
