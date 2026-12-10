@@ -647,7 +647,9 @@ builder.queryField("popularGames", (t) =>
         by: ["gameId"],
         where: { createdAt: { gte: weekAgo } },
         _count: { gameId: true },
-        orderBy: [{ _count: { gameId: "desc" } }, { gameId: "asc" }],
+        _max: { createdAt: true },
+        // Equal counts are common early on (one add each): the latest add first
+        orderBy: [{ _count: { gameId: "desc" } }, { _max: { createdAt: "desc" } }, { gameId: "asc" }],
         take: limit,
       });
       const ids = week.map((group) => group.gameId);

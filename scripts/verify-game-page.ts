@@ -331,12 +331,21 @@ async function popularGamesSection() {
   // Production starts here: trophies but no adds this week
   check("no adds this week: the games with the most trophies", await popular(6), [t1!.id, t2!.id]);
 
+  // Created after W3, so its id sorts after W3's; only the later add can put it first
+  const w5 = await makeGame("w5");
   await prisma.userGame.createMany({
-    data: [...adds(w2!.id, 3, 1), ...adds(w1.id, 2, 1), ...adds(w3!.id, 1, 1), ...adds(w4!.id, 5, 8)],
+    data: [
+      ...adds(w2!.id, 3, 1),
+      ...adds(w1.id, 2, 1),
+      ...adds(w3!.id, 1, 1),
+      ...adds(w5.id, 1, 1 / 12),
+      ...adds(w4!.id, 5, 8),
+    ],
   });
 
-  check("this week's adds first, most first", await popular(3), [w2!.id, w1.id, w3!.id]);
-  check("topped up by trophies", await popular(6), [w2!.id, w1.id, w3!.id, t1!.id, t2!.id]);
+  check("this week's adds first, most first", await popular(3), [w2!.id, w1.id, w5.id]);
+  check("equal adds: the latest add first", (await popular(4)).slice(2), [w5.id, w3!.id]);
+  check("topped up by trophies", await popular(6), [w2!.id, w1.id, w5.id, w3!.id, t1!.id, t2!.id]);
   check("adds from 8 days ago are not this week", (await popular(6)).includes(w4!.id), false);
   check("games without trophies are not filler", (await popular(24)).includes(z!.id), false);
   check("limit 0 is clamped to 1", await popular(0), [w2!.id]);
