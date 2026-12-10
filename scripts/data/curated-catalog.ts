@@ -476,7 +476,19 @@ export const games: CuratedGame[] = [
   { game: "batman-arkham-city", releases: [{ platform: "ps3", date: "2011-10-18" }, { platform: "xbox-360", date: "2011-10-18" }] },
 
   // scripts/data/nextgen-editions-review-2026-10-07.csv, rows marked keep: the store sells a native version IGDB has no date for, so the import leaves it out. No date: the old one was the family's, not this platform's. Title and IGDB slug from the row, to create a Game the import left out
-  { game: "3d-minigolf-1", igdbId: 143059, igdbSlug: "3d-minigolf--2", title: "3D MiniGolf", releases: [{ platform: "ps5", igdbId: 143059 }], note: "store has a native version (second check, 2026-10-08) (PS Store UP1643-CUSA09279_00-3DMINIGOLF000000, UP1643-PPSA03647_00-3DMINIGOLFPS50US platforms ['PS4™', 'PS5'])" },
+  // 11c: its PS4 Release too (IGDB #143059, fetched 2026-12-10: PS4 NA 2017-08-15). The platform import skips it there for
+  // #11434's title, and its Game is made only here, so a rebuild's second platform import used to add it
+  {
+    game: "3d-minigolf-1",
+    igdbId: 143059,
+    igdbSlug: "3d-minigolf--2",
+    title: "3D MiniGolf",
+    releases: [
+      { platform: "ps4", igdbId: 143059, dates: { NORTH_AMERICA: "2017-08-15" } },
+      { platform: "ps5", igdbId: 143059 },
+    ],
+    note: "store has a native version (second check, 2026-10-08) (PS Store UP1643-CUSA09279_00-3DMINIGOLF000000, UP1643-PPSA03647_00-3DMINIGOLFPS50US platforms ['PS4™', 'PS5'])",
+  },
   { game: "amber-alert", igdbId: 306398, igdbSlug: "amber-alert", title: "Amber Alert", releases: [{ platform: "ps5", igdbId: 306398 }], note: "store has a native version (second check, 2026-10-08) (PS Store \"Amber Alert Director's cut\" platforms ['PS4', 'PS5'])" },
   { game: "astro-bouncer", igdbId: 103472, igdbSlug: "astro-bouncer", title: "Astro Bouncer", releases: [{ platform: "ps5", igdbId: 103472 }], note: "store has a native version (second check, 2026-10-08) (PS Store \"Cazzarion: Astro Bouncer\" platforms ['PS4', 'PS5'])" },
   { game: "cast-n", igdbId: 299489, igdbSlug: "cast-n", title: "Cast N", releases: [{ platform: "ps5", igdbId: 299489 }], note: "store has a native version (second check, 2026-10-08) (PS Store EP5645-PPSA29436_00-0003071209201979, UP5464-CUSA37262_00-7958152268145002 platforms ['PS4™', 'PS5'])" },
