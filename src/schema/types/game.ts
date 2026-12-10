@@ -38,8 +38,8 @@ function copyItemsWhere(copy: Omit<Copy, "platformId">): Prisma.CollectionItemWh
   return { userId: copy.userId, OR: [{ gameId: copy.gameId }, ...compilation] };
 }
 
-// The signed-in player's copy of a game, from their library entry. Each field
-// runs its own query, so a page only pays for what it selects.
+// The signed-in player's copy of a game, from their library entry or their
+// collection. Each field runs its own query, so a page only pays for what it selects.
 const GameCopy = builder.objectRef<Copy>("GameCopy");
 
 GameCopy.implement({
@@ -101,25 +101,27 @@ GameCopy.implement({
 builder.prismaObject("Game", {
   fields: (t) => ({
     id: t.exposeID("id"),
-    // The signed-in player's copy; null when signed out or not in their library
+    // The signed-in player's copy; null when signed out or neither in their
+    // library nor their collection
     myCopy: t.field({
       type: GameCopy,
       nullable: true,
       select: { gameFamilyId: true, platformId: true },
       resolve: async (game, _args, ctx) => {
         if (!ctx.user) return null;
+        const copy = { userId: ctx.user.id, gameId: game.id, gameFamilyId: game.gameFamilyId, gamePlatformId: game.platformId };
         const entry = await ctx.prisma.userGame.findUnique({
           where: { userId_gameId: { userId: ctx.user.id, gameId: game.id } },
           select: { platformId: true },
         });
-        if (!entry) return null;
-        return {
-          userId: ctx.user.id,
-          gameId: game.id,
-          gameFamilyId: game.gameFamilyId,
-          gamePlatformId: game.platformId,
-          platformId: entry.platformId,
-        };
+        if (entry) return { ...copy, platformId: entry.platformId };
+        const item = await ctx.prisma.collectionItem.findFirst({
+          where: copyItemsWhere(copy),
+          orderBy: { createdAt: "asc" },
+          select: { platformId: true },
+        });
+        // The platform addToCollection would give the library entry
+        return item ? { ...copy, platformId: item.platformId ?? game.platformId } : null;
       },
     }),
 

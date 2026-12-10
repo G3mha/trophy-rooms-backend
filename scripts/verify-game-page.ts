@@ -216,9 +216,9 @@ async function myCopySection() {
   });
   const [a, b, c, d, e] = set.achievements as [(typeof set.achievements)[number], ...(typeof set.achievements)[number][]];
 
-  const [ana, ben, cal, dee, eve, fay, hal] = (await Promise.all(
-    ["ana", "ben", "cal", "dee", "eve", "fay", "hal"].map(makeUser)
-  )) as [User, User, User, User, User, User, User];
+  const [ana, ben, cal, dee, eve, fay, hal, ivy, jo, kit] = (await Promise.all(
+    ["ana", "ben", "cal", "dee", "eve", "fay", "hal", "ivy", "jo", "kit"].map(makeUser)
+  )) as [User, User, User, User, User, User, User, User, User, User];
   const inLibrary = (user: User, gameId: string, platformId?: string) =>
     prisma.userGame.create({ data: { userId: user.id, gameId, platformId, status: "PLAYING" } });
   await inLibrary(ana, g1.id, p2.id);
@@ -230,7 +230,10 @@ async function myCopySection() {
       { userId: ana.id, bundleId: bundle.id, hasDisc: true },
       { userId: ana.id, gameId: g1.id, platformId: p1.id, isDigital: true },
       { userId: cal.id, gameId: g1.id, platformId: p1.id, isDigital: true },
-      { userId: dee.id, gameId: g1.id, platformId: p1.id },
+      // Collection only, no library entry. dee's item says she plays it on P2
+      { userId: dee.id, gameId: g1.id, platformId: p2.id },
+      { userId: jo.id, bundleId: bundle.id, hasDisc: true },
+      { userId: kit.id, bundleId: bundle.id, platformId: p1.id, hasDisc: true },
       // hal's cart is the P1 release, so it isn't a copy of his P2 game
       { userId: hal.id, bundleId: bundle.id, platformId: p1.id, hasDisc: true },
     ],
@@ -269,7 +272,11 @@ async function myCopySection() {
     ).game.myCopy;
 
   check("signed out has no copy", await copy(null, g1.id), null);
-  check("no library entry, no copy", await copy(dee, g1.id), null);
+  check("no library entry and nothing owned, no copy", await copy(ivy, g1.id), null);
+  check("owned without a library entry is a copy", (await copy(dee, g1.id))?.isDigital, false);
+  check("a collection-only copy is on the item's platform", (await copy(dee, g1.id))?.platform?.id, p2.id);
+  check("an item without a platform falls back to the game's", (await copy(jo, g1.id))?.platform?.id, p1.id);
+  check("a collection-only cart for another platform is not a copy", await copy(kit, g2.id), null);
   check("platform is where ana plays it", (await copy(ana, g1.id))?.platform?.id, p2.id);
   check("no platform set", (await copy(eve, g1.id))?.platform, null);
   check("a physical compilation makes it physical", (await copy(ana, g1.id))?.isDigital, false);
