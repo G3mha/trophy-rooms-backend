@@ -113,7 +113,7 @@ Any `unmatched` makes the step exit 1, but every other entry is still written. E
 
 ### 07 Achievement lists
 
-It first HEADs every icon URL it would write: a new achievement's, or one whose icon changed, so a rerun that changes nothing checks none (10 s timeout each, and the answer must be an image). A failure or a 429 is tried twice more, 2 s then 4 s apart or after the 429's Retry-After, and RetroAchievements badges take the RA API's 500 ms slots. A `DEAD URL` line fails the step and nothing is written. Then each list gets a line: `CREATED`, `UPDATED`, `UNCHANGED` or `MISSING` (no Game with the list's IGDB id or slug). The summary:
+It first HEADs every icon URL it would write: a new achievement's, or one whose icon changed, so a rerun that changes nothing checks none (10 s timeout each, and the answer must be an image). A failure or a 429 is tried twice more, 2 s then 4 s apart or after the 429's Retry-After. A `DEAD URL` line fails the step and nothing is written. Then each list gets a line: `CREATED`, `UPDATED`, `UNCHANGED` or `MISSING` (no Game with the list's IGDB id or slug). The summary:
 
 ```
 Lists: 0 created, 0 updated, 0 unchanged, 78 missing game
@@ -124,7 +124,7 @@ A missing game exits 1. Give the list's Game an IGDB id in `scripts/data/achieve
 
 ### 08 RetroAchievements lists
 
-Same report as step 07, plus:
+Same report as step 07, except that it doesn't check RetroAchievements' badge URLs: its API gives the badge ids they're built from. It does check the hand-written Platinum icons. Plus:
 
 - `UNRESOLVED`: a set with no RetroAchievements id yet, with its candidates. Pick one in `scripts/data/retroachievements-games.ts`.
 - `COUNT`: the set's size differs from what the finder saw or from the owner's cached library. Reported, not a failure.

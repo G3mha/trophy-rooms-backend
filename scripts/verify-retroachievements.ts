@@ -227,21 +227,12 @@ try {
   console.log("URL check");
   {
     const checked: string[] = [];
-    // R46: RetroAchievements' media server throttles bursts, so its badges take the API's 500 ms slots
-    let now = 0;
-    const badgeTimes: number[] = [];
-    ra.setRaClock({ now: () => now, sleep: async (ms) => void (now += ms) });
-    const result = await importRetroAchievementsLists(prisma, {
-      ...options,
-      apply: true,
-      urlCheck: async (url) => (checked.push(url), url.startsWith(ra.MEDIA) && badgeTimes.push(now), url !== PLATINUMS["star-quest"]!.iconUrl),
-    });
-    ra.setRaClock(null);
-    check("Platinum icons are checked with the badges", checked.includes(PLATINUMS["star-quest"]!.iconUrl) && checked.includes(badge("90001")), true);
+    const result = await importRetroAchievementsLists(prisma, { ...options, apply: true, urlCheck: async (url) => (checked.push(url), url !== PLATINUMS["star-quest"]!.iconUrl) });
+    // R47: RetroAchievements' API gives the badge ids its URLs are built from; the Platinum icons are written by hand
     check(
-      "badges are checked on the API's spacing, 500 ms apart",
-      [badgeTimes.length > 1, badgeTimes.slice(1).map((time, index) => time - badgeTimes[index]!)],
-      [true, badgeTimes.slice(1).map(() => 500)]
+      "the hand-written Platinum icons are checked, RetroAchievements' badges aren't",
+      [checked.includes(PLATINUMS["star-quest"]!.iconUrl), checked.filter((url) => url.startsWith(ra.BADGES))],
+      [true, []]
     );
     check("a dead one fails the run and writes nothing", [result.failed, await prisma.achievementSet.count({ where: { title: TITLE } })], [true, 0]);
   }

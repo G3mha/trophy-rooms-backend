@@ -14,6 +14,8 @@ import type { AchievementData } from "./achievement-lists.js";
 
 export const RA_LIST_TITLE = "RetroAchievements list";
 export const MEDIA = "https://media.retroachievements.org";
+// Where the API's BadgeName points: achievement icons no one writes by hand
+export const BADGES = `${MEDIA}/Badge/`;
 
 /** One row of scripts/data/retroachievements-games.ts, written by find-retroachievements-ids.ts. */
 export interface RetroAchievementsGame {
@@ -91,8 +93,8 @@ const RA_MIN_INTERVAL_MS = 500;
 const RA_MAX_TRIES = 3;
 const RA_BACKOFF_MS = 1000; // waits 1 s, then 2 s between tries
 
-/** Waits for the next 500 ms slot, which API calls and badge checks share (R46: the media server throttles bursts too). */
-export async function raSlot(): Promise<void> {
+/** Waits for the next 500 ms slot. */
+async function raSlot(): Promise<void> {
   const slot = Math.max(clock.now(), nextSlotAt);
   nextSlotAt = slot + RA_MIN_INTERVAL_MS;
   if (slot > clock.now()) await clock.sleep(slot - clock.now());
@@ -156,7 +158,7 @@ export function achievementsOf(game: RaGame): AchievementData[] {
         title: count === 1 ? title : `${title} (${count})`,
         description: achievement.Description?.trim() || null,
         tier: tierForPoints(achievement.Points ?? 0),
-        iconUrl: badge ? `${MEDIA}/Badge/${badge}.png` : null,
+        iconUrl: badge ? `${BADGES}${badge}.png` : null,
       };
     });
 }
