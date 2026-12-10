@@ -661,6 +661,9 @@ builder.queryField("popularGames", (t) =>
       const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
       const week = await ctx.prisma.userGame.groupBy({
         by: ["gameId"],
+        // shortcut: UserGame.createdAt has no index, so every home page load
+        // scans the table; add @@index([createdAt]) (a production migration)
+        // once it's big enough to show in response times
         where: { createdAt: { gte: weekAgo } },
         _count: { gameId: true },
         _max: { createdAt: true },
