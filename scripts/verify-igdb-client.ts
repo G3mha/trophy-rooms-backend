@@ -16,8 +16,10 @@ import {
   fetchRelatedGames,
   getIGDBToken,
   fetchReleaseDates,
+  fetchGameBySlug,
   igdb,
   igdbRequest,
+  searchGameByTitle,
   setIgdbClock,
   setIgdbTransport,
 } from "../src/lib/igdb.js";
@@ -250,7 +252,7 @@ await check("fetchPlatformGames: endpoint, fields, filter, paging", async () => 
   assert.deepEqual(first[0]?.ports, [1002]);
   const call = fake.calls[1]!;
   assert.equal(call.endpoint, "games");
-  assert.match(call.body, /fields id, name, slug, summary, cover\.image_id, first_release_date, category, game_type, rating_count, keywords\.name, websites\.url, ports, involved_companies\.company\.name, involved_companies\.developer, involved_companies\.publisher, genres\.name;/);
+  assert.match(call.body, /fields id, name, slug, summary, cover\.image_id, first_release_date, game_type, rating_count, keywords\.name, websites\.url, ports, involved_companies\.company\.name, involved_companies\.developer, involved_companies\.publisher, genres\.name;/);
   assert.match(call.body, /where platforms = \(130\) & game_type = 0 & version_parent = null;/);
   assert.match(call.body, /limit 500;/);
   assert.match(fake.calls[0]!.body, /offset 500;/);
@@ -319,6 +321,16 @@ await check("fetchPlatformVersions reads platform_version_release_dates", async 
   assert.equal(call.endpoint, "platforms");
   assert.match(call.body, /versions\.platform_version_release_dates\.date/);
   assert.match(call.body, /where id = \(130\);/);
+});
+
+// IGDB deprecated `category` for game_type, and nothing reads it; a 400 on a field it drops would fail a whole step
+await check("no request asks for the deprecated category field", async () => {
+  const { fake } = setup();
+  await fetchPlatformGames(130);
+  await searchGameByTitle("Alpha Quest", [130]);
+  await fetchGameBySlug("alpha-quest");
+  assert.equal(fake.calls.length, 3);
+  assert.deepEqual(fake.calls.filter((call) => /\bcategory\b/.test(call.body)).map((call) => call.body.trim().split("\n")[0]), []);
 });
 
 setIgdbTransport(null);

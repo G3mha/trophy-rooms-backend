@@ -25,7 +25,6 @@ export interface IGDBGame {
   rating_count?: number;
   total_rating?: number;
   total_rating_count?: number;
-  category?: number; // 0 = main game, 1 = DLC, etc.
   game_type?: number;
   keywords?: { id: number; name: string }[];
   websites?: { id: number; url: string }[];
@@ -444,7 +443,7 @@ export interface IgdbCandidateGame extends IGDBGame {
 }
 
 export const PLATFORM_GAME_FIELDS =
-  "id, name, slug, summary, cover.image_id, first_release_date, category, game_type, rating_count, keywords.name, websites.url, ports, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, genres.name";
+  "id, name, slug, summary, cover.image_id, first_release_date, game_type, rating_count, keywords.name, websites.url, ports, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, genres.name";
 
 /** One page (500) of main games on a platform that are not editions of another game. */
 export function fetchPlatformGames(
@@ -598,7 +597,7 @@ export async function searchGameByTitle(
 
   const query = `
     fields id, name, slug, summary, cover.image_id, first_release_date, rating, rating_count,
-           total_rating, total_rating_count, category, platforms.id, platforms.name;
+           total_rating, total_rating_count, platforms.id, platforms.name;
     search "${escapedTitle}";
     where ${whereClause};
     limit 1;
@@ -654,7 +653,7 @@ export async function fetchGameBySlug(slug: string): Promise<IGDBGame | null> {
 
   const escapedSlug = normalizedSlug.replace(/"/g, '\\"');
   const query = `
-    fields id, name, slug, summary, cover.image_id, first_release_date, category, platforms.id, platforms.name;
+    fields id, name, slug, summary, cover.image_id, first_release_date, platforms.id, platforms.name;
     where slug = "${escapedSlug}";
     limit 1;
   `;
