@@ -5,7 +5,7 @@
  *
  * Runs the real createContext and mutation. fetch is stubbed to play
  * Supabase: it serves a test signing key for tokens and answers the admin
- * lookup and delete calls. A racing request is fired from inside the delete
+ * lookup and delete calls and the avatar bucket's list and delete calls. A racing request is fired from inside the delete
  * call, after the first pass removed the row but before the identity is gone.
  *
  * Needs a disposable database on localhost (see verify-trophy-progress.ts
@@ -38,9 +38,11 @@ process.env.SUPABASE_SECRET_KEY = "test-secret";
 const SUPABASE_ID = "00000000-0000-4000-8000-00000000d1e7";
 const EMAIL = "verify-account-deletion@example.invalid";
 
-// Fake Supabase: the identities that exist, a hook run when one is deleted
-// (before it's gone), and whether its admin API is down.
+// Fake Supabase: the identities that exist, the files in the avatar bucket,
+// a hook run when an identity is deleted (before it's gone), and whether its
+// admin API is down.
 const identities = new Set([SUPABASE_ID]);
+const avatars = new Set([`${SUPABASE_ID}/avatar.jpg`]);
 let beforeIdentityDeleted: () => Promise<void> = async () => {};
 let adminApiDown = false;
 
@@ -50,6 +52,16 @@ const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: "test", alg: "ES25
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   if (url.pathname.endsWith("/.well-known/jwks.json")) return Response.json(jwks);
+  if (url.pathname === "/storage/v1/object/list/avatars") {
+    const { prefix } = JSON.parse(String(init?.body)) as { prefix: string };
+    return Response.json(
+      [...avatars].filter((path) => path.startsWith(`${prefix}/`)).map((path) => ({ name: path.slice(prefix.length + 1) }))
+    );
+  }
+  if (url.pathname === "/storage/v1/object/avatars" && init?.method === "DELETE") {
+    for (const path of (JSON.parse(String(init.body)) as { prefixes: string[] }).prefixes) avatars.delete(path);
+    return Response.json([]);
+  }
 
   const id = url.pathname.match(/\/auth\/v1\/admin\/users\/(.+)$/)?.[1];
   if (!id) throw new Error(`Unexpected fetch: ${url}`);
@@ -127,6 +139,7 @@ try {
   assert.equal(racedRows, 1, "the racing request recreated the row (the race really happened)");
   assert.equal(await userRows(), 0, "the second pass removes the recreated row");
   assert.equal(identities.has(SUPABASE_ID), false, "the identity is deleted");
+  assert.equal(avatars.size, 0, "the profile picture is deleted");
   assert.equal(
     await prisma.achievementSet.count({ where: { id: customSet.id } }),
     0,
