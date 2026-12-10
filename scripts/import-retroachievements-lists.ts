@@ -16,6 +16,9 @@
  *   game's only gating list. It's derived, never ticked (notPlatinum).
  * - Icons are checked as import-achievement-lists.ts checks them, except
  *   RetroAchievements' own badges, whose URLs come from its API (R47).
+ * - An achievement RetroAchievements renamed or dropped that runs have
+ *   ticked stops the run with nothing written, as in
+ *   import-achievement-lists.ts, unless --allow-tick-loss.
  * - A row without an id is skipped and reported. A list whose Game isn't
  *   there is reported "missing game" and makes the run exit non-zero, and its
  *   set isn't fetched. A list whose size differs from what the finder saw or
@@ -26,13 +29,13 @@
  * what --apply does and writes nothing; a second --apply changes nothing.
  *
  * Usage:
- *   npx tsx scripts/import-retroachievements-lists.ts [--skip-url-check] [--apply]
+ *   npx tsx scripts/import-retroachievements-lists.ts [--skip-url-check] [--allow-tick-loss] [--apply]
  */
 
 import { fileURLToPath } from "node:url";
 import { AchievementSetType, AchievementTier, PrismaClient } from "@prisma/client";
 import { trophyEligibleSetWhere } from "../src/lib/trophies.js";
-import { findGame, importAchievementLists, parseArgs, type Entry, type ImportOptions } from "./import-achievement-lists.js";
+import { findGame, importAchievementLists, parseArgs, TICK_LOSS_REFUSED, type Entry, type ImportOptions } from "./import-achievement-lists.js";
 import type { AchievementData, ListData } from "./lib/achievement-lists.js";
 import {
   achievementsOf,
@@ -108,7 +111,7 @@ export async function importRetroAchievementsLists(db: PrismaClient, options: Ra
   // checked (R47)
   const check = options.urlCheck;
   const urlCheck = check && (async (url: string) => url.startsWith(BADGES) || check(url));
-  const result = await importAchievementLists(db, lists, { apply: options.apply, urlCheck, log });
+  const result = await importAchievementLists(db, lists, { apply: options.apply, urlCheck, allowTickLoss: options.allowTickLoss, log });
   const missing: Entry[] = report.missing.map((slug) => ({ label: `${slug}: ${RA_LIST_TITLE}`, status: "missing game" }));
   return { ...result, ...report, entries: [...result.entries, ...missing], failed: result.failed || missing.length > 0 };
 }
@@ -134,7 +137,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           `\nReported: ${result.counts.length} counts, ${result.overrides.length} overrides, ${result.noPlatinum.length} without a Platinum`
       );
       if (!options.apply) console.log("[DRY RUN] Nothing was written. Run with --apply to write.");
-      if (result.failed) {
+      if (result.ticksLost.length > 0 && !options.allowTickLoss) {
+        console.log(TICK_LOSS_REFUSED);
+        process.exitCode = 1;
+      } else if (result.failed) {
         console.log("Missing games or dead icon URLs above: fix the data or the catalog and rerun.");
         process.exitCode = 1;
       }

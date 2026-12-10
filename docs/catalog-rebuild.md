@@ -122,6 +122,8 @@ Achievements: 0 created, 0 updated, 0 deleted; 0 releases settled
 
 A missing game exits 1. Give the list's Game an IGDB id in `scripts/data/achievement-lists/`, or fix the catalog, and rerun.
 
+A rename is a delete and a create, so an achievement the data drops or renames loses its ticks. Before it writes anything, the step names each one that runs have ticked in a `TICK LOSS` line, with its tick count. Then it exits 1 with nothing written, and `--keep-going` doesn't go past it. If the loss is meant, run the step's script on its own with `--allow-tick-loss --apply`, then rerun the whole command. Step 08 does the same when RetroAchievements renames an achievement.
+
 ### 08 RetroAchievements lists
 
 Same report as step 07, except that it doesn't check RetroAchievements' badge URLs: its API gives the badge ids they're built from. It does check the hand-written Platinum icons. Its `Checking N icon URLs` line still counts the badges it skips. Plus:

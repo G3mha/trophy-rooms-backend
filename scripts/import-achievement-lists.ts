@@ -16,12 +16,15 @@
  * - Every icon URL it would write (a new achievement's, or a changed one,
  *   R46) is checked (HEAD) before anything is written, unless
  *   --skip-url-check. A dead URL fails the run and nothing is written.
+ * - An achievement the data drops or renames is deleted with its ticks. Each
+ *   one that has ticks is named first with its tick count, and the run fails
+ *   with nothing written unless --allow-tick-loss.
  *
  * The run is one transaction; a dry run rolls it back, so it reports exactly
  * what --apply does. A second --apply changes nothing.
  *
  * Usage:
- *   npx tsx scripts/import-achievement-lists.ts [--skip-url-check] [--apply]
+ *   npx tsx scripts/import-achievement-lists.ts [--skip-url-check] [--allow-tick-loss] [--apply]
  */
 
 import { readdirSync } from "node:fs";
@@ -73,6 +76,8 @@ export interface ImportOptions {
   apply?: boolean;
   // null skips the check (--skip-url-check)
   urlCheck: UrlCheck | null;
+  // Delete achievements the data drops or renames even when runs have ticked them (--allow-tick-loss)
+  allowTickLoss?: boolean;
   log?: (line: string) => void;
 }
 export interface Entry {
@@ -144,11 +149,38 @@ async function iconsToWrite(db: PrismaClient, lists: ListData[]): Promise<string
   return [...urls];
 }
 
+/**
+ * The achievements a run would delete that runs have ticked, as `<slug>: <list>: "<title>" (<n> ticks)`: titles the data
+ * drops or renames (a rename is a delete and a create). Their ticks would go with them.
+ */
+async function ticksToLose(db: PrismaClient, lists: ListData[]): Promise<string[]> {
+  const lost: string[] = [];
+  for (const list of lists) {
+    const game = await findGame(db, list.game);
+    if (!game) continue;
+    const doomed = await db.achievement.findMany({
+      where: {
+        achievementSet: { gameId: game.id, title: list.title, type: list.type, createdByUserId: null },
+        title: { notIn: list.achievements.map((achievement) => achievement.title) },
+        runs: { some: {} },
+      },
+      select: { title: true, _count: { select: { runs: true } } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    for (const { title, _count } of doomed) lost.push(`${list.game.slug}: ${list.title}: "${title}" (${_count.runs} tick${_count.runs === 1 ? "" : "s"})`);
+  }
+  return lost;
+}
+
 export async function importAchievementLists(db: PrismaClient, lists: ListData[], options: ImportOptions) {
   const log = options.log ?? console.log;
   validateLists(lists);
   const entries: Entry[] = [];
   const totals: Totals = { lists: 0, created: 0, updated: 0, deleted: 0, settled: 0 };
+
+  const ticksLost = await ticksToLose(db, lists);
+  for (const line of ticksLost) log(`TICK LOSS ${line}`);
+  if (ticksLost.length > 0 && !options.allowTickLoss) return { entries, totals, failed: true, badUrls: [] as string[], ticksLost };
 
   const badUrls: string[] = [];
   if (options.urlCheck) {
@@ -156,7 +188,7 @@ export async function importAchievementLists(db: PrismaClient, lists: ListData[]
     log(`Checking ${urls.length} icon URLs (new or changed)`);
     for (const url of urls) if (!(await options.urlCheck(url))) badUrls.push(url);
     for (const url of badUrls) log(`DEAD URL  ${url}`);
-    if (badUrls.length > 0) return { entries, totals, failed: true, badUrls };
+    if (badUrls.length > 0) return { entries, totals, failed: true, badUrls, ticksLost };
   } else log("Icon URLs not checked (--skip-url-check)");
 
   await db
@@ -192,14 +224,20 @@ export async function importAchievementLists(db: PrismaClient, lists: ListData[]
       if (error !== ROLLBACK) throw error;
     });
 
-  return { entries, totals, failed: entries.some((entry) => entry.status === "missing game"), badUrls };
+  return { entries, totals, failed: entries.some((entry) => entry.status === "missing game"), badUrls, ticksLost };
 }
 
-export function parseArgs(args: string[]): { apply: boolean; urlCheck: UrlCheck | null } {
-  const options = { apply: false, urlCheck: headCheck as UrlCheck | null };
+// Printed when a run refuses to drop ticks. It isn't the "fix the data or the catalog and rerun" line, so
+// rebuild-catalog.sh --keep-going stops here
+export const TICK_LOSS_REFUSED =
+  "The achievements above have ticks, and the data drops or renames them. Rerun with --allow-tick-loss to delete them with their ticks.";
+
+export function parseArgs(args: string[]): { apply: boolean; urlCheck: UrlCheck | null; allowTickLoss: boolean } {
+  const options = { apply: false, urlCheck: headCheck as UrlCheck | null, allowTickLoss: false };
   for (const arg of args) {
     if (arg === "--apply") options.apply = true;
     else if (arg === "--skip-url-check") options.urlCheck = null;
+    else if (arg === "--allow-tick-loss") options.allowTickLoss = true;
     else throw new Error(`Unknown option: ${arg}`);
   }
   return options;
@@ -214,14 +252,17 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.log(`Mode: ${options.apply ? "apply" : "dry run"}`);
       if (process.env.DATABASE_URL) console.log(`Database host: ${new URL(process.env.DATABASE_URL).host}`);
       const lists = await loadLists();
-      const { entries, totals, failed } = await importAchievementLists(prisma, lists, options);
+      const { entries, totals, failed, ticksLost } = await importAchievementLists(prisma, lists, options);
       const count = (status: Entry["status"]) => entries.filter((entry) => entry.status === status).length;
       console.log(
         `\nLists: ${count("created")} created, ${count("updated")} updated, ${count("unchanged")} unchanged, ${count("missing game")} missing game` +
           `\nAchievements: ${totals.created} created, ${totals.updated} updated, ${totals.deleted} deleted; ${totals.settled} releases settled`
       );
       if (!options.apply) console.log("[DRY RUN] Nothing was written. Run with --apply to write.");
-      if (failed) {
+      if (ticksLost.length > 0 && !options.allowTickLoss) {
+        console.log(TICK_LOSS_REFUSED);
+        process.exitCode = 1;
+      } else if (failed) {
         console.log("Missing games or dead icon URLs above: fix the data or the catalog and rerun.");
         process.exitCode = 1;
       }

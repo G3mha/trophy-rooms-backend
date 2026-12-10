@@ -354,6 +354,20 @@ try {
       (error: Error) => error.message
     );
     check("an unknown slug is refused", unknown, "No Game with slug: no-such-game");
+
+    // A title RetroAchievements renames is a delete and a create, so a ticked one stops the run unless --allow-tick-loss.
+    // A Platinum is never ticked by the app; this one is ticked by hand to stand in for any achievement
+    const platinum = (await raList(woods.game.id))!.achievements.at(-1)!;
+    await prisma.runAchievement.create({ data: { runId: run.id, achievementId: platinum.id } });
+    const renamed = { ...PLATINUMS, "lost-woods": { ...PLATINUMS["lost-woods"]!, title: "Woods Wanderer" } };
+    const refused = await importRetroAchievementsLists(prisma, { ...options, platinums: renamed, apply: true });
+    check(
+      "a renamed achievement with ticks is named and stops the run, with nothing written",
+      [refused.ticksLost, await prisma.achievement.count({ where: { id: platinum.id } })],
+      [['lost-woods: RetroAchievements list: "Woods Walker" (1 tick)'], 1]
+    );
+    const allowed = await importRetroAchievementsLists(prisma, { ...options, platinums: renamed, apply: true, allowTickLoss: true });
+    check("with --allow-tick-loss it's deleted", [allowed.totals.deleted, await prisma.achievement.count({ where: { id: platinum.id } })], [1, 0]);
   }
 
   console.log("Real data");

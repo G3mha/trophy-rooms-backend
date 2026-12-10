@@ -377,8 +377,24 @@ try {
     await prisma.runAchievement.create({ data: { runId: ps4Run.id, achievementId: await byTitle(hero.game.id, PSN.title, "Second Step") } });
     await prisma.runAchievement.create({ data: { runId: otherRun.id, achievementId: firstStep } });
     const removed: ListData = { ...edited, achievements: edited.achievements.filter((item) => item.title !== "First Step") };
-    const removeResult = await importAchievementLists(prisma, [removed], { apply: true, urlCheck: okUrls, log: quiet });
-    check("an achievement the data dropped is deleted, ticked or not", [removeResult.totals.deleted, await prisma.achievement.count({ where: { id: firstStep } })], [1, 0]);
+    // Dropping or renaming a ticked achievement deletes its ticks, so it's refused unless --allow-tick-loss
+    const renamed: ListData = { ...removed, achievements: removed.achievements.map((item) => (item.title === "Second Step" ? { ...item, title: "Second Stride" } : item)) };
+    const logged: string[] = [];
+    const refused = await importAchievementLists(prisma, [renamed], { apply: true, urlCheck: okUrls, log: (line) => logged.push(line) });
+    const lost = ['hero-quest: PSN Trophy List: "First Step" (3 ticks)', 'hero-quest: PSN Trophy List: "Second Step" (3 ticks)'];
+    check(
+      "a dropped or renamed achievement with ticks is named with its tick count, and fails the run",
+      [refused.failed, refused.ticksLost, logged.filter((line) => line.startsWith("TICK LOSS"))],
+      [true, lost, lost.map((line) => `TICK LOSS ${line}`)]
+    );
+    check(
+      "and nothing is written",
+      [(await listOf(hero.game.id, PSN.title)).achievements.map((item) => item.title), await prisma.runAchievement.count({ where: { runId: otherRun.id } })],
+      [["Hero", "First Step", "Second Step", "Last Step"], 1]
+    );
+    check("--allow-tick-loss is off by default", [parseArgs([]).allowTickLoss, parseArgs(["--allow-tick-loss"]).allowTickLoss], [false, true]);
+    const removeResult = await importAchievementLists(prisma, [removed], { apply: true, urlCheck: okUrls, log: quiet, allowTickLoss: true });
+    check("with --allow-tick-loss the dropped achievement is deleted", [removeResult.failed, removeResult.totals.deleted, await prisma.achievement.count({ where: { id: firstStep } })], [false, 1, 0]);
     check("its ticks go with it", await prisma.runAchievement.count({ where: { runId: otherRun.id } }), 0);
     check("the run whose ticks now cover the list completes", (await completedAt(ps4Run.id)) !== null, true);
     check("order stays as the data has it", (await listOf(hero.game.id, PSN.title)).achievements.map((item) => item.title), ["Hero", "Second Step", "Last Step"]);
