@@ -31,30 +31,41 @@ import { PrismaClient, type Prisma } from "@prisma/client";
 import { upsertList, type ListData } from "./lib/achievement-lists.js";
 
 export type UrlCheck = (url: string) => Promise<boolean>;
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+export interface Clock {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+const realClock: Clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
 // A Retry-After longer than this is a server asking for a pause no run should take
 const MAX_RETRY_AFTER_MS = 60_000;
+// No answer at all (DNS, a reset, the timeout): an outage that may pass, retried this long after its first failure, like
+// the IGDB and RetroAchievements clients (R48)
+const OUTAGE_MS = 5 * 60_000;
+const MAX_BACKOFF_MS = 30_000;
 
 /**
- * A live icon answers a HEAD with an image within the timeout; a CDN's 200 error page isn't one. A HEAD that errors,
- * times out or gets a 429 or 5xx is tried twice more, `backoffMs` then twice that apart, or after a 429's Retry-After
- * when that's longer, before the icon counts as dead (R38: a one-off failure stopped a full rebuild; R46: a throttle
- * waits seconds, not milliseconds); a 404 or a page that isn't an image is final.
+ * A live icon answers a HEAD with an image within the timeout (30 s, R49); a CDN's 200 error page isn't one. A 429 or 5xx
+ * is tried twice more, `backoffMs` then twice that apart, or after a 429's Retry-After when that's longer (R46). No answer
+ * at all is retried, backing off up to 30 s, for about five minutes from the first failure (R48), before the icon counts
+ * as dead. A 404 or a page that isn't an image is final.
  */
-export async function headCheck(url: string, timeoutMs = 10_000, backoffMs = 2_000, sleep = wait): Promise<boolean> {
+export async function headCheck(url: string, timeoutMs = 30_000, backoffMs = 2_000, clock: Clock = realClock): Promise<boolean> {
+  let outageSince: number | null = null;
+  let busy = 0;
   for (let attempt = 1; ; attempt++) {
     let retryAfterMs = 0;
-    try {
-      const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(timeoutMs) });
-      if (response.status !== 429 && response.status < 500) return response.ok && (response.headers.get("content-type") ?? "").startsWith("image/");
+    const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(timeoutMs) }).catch(() => null);
+    if (response && response.status !== 429 && response.status < 500) return response.ok && (response.headers.get("content-type") ?? "").startsWith("image/");
+    if (response) {
+      if (++busy === 3) return false;
       // Seconds, or an HTTP date
       const header = response.headers.get("retry-after") ?? "";
       retryAfterMs = /^\d+$/.test(header) ? Number(header) * 1000 : Math.max(0, (Date.parse(header) || 0) - Date.now());
-    } catch {
-      // a network error or the timeout: tried again below
+    } else {
+      outageSince ??= clock.now();
+      if (clock.now() - outageSince >= OUTAGE_MS) return false;
     }
-    if (attempt === 3) return false;
-    await sleep(Math.max(backoffMs * 2 ** (attempt - 1), Math.min(retryAfterMs, MAX_RETRY_AFTER_MS)));
+    await clock.sleep(Math.max(Math.min(backoffMs * 2 ** (attempt - 1), MAX_BACKOFF_MS), Math.min(retryAfterMs, MAX_RETRY_AFTER_MS)));
   }
 }
 

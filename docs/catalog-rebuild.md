@@ -113,7 +113,7 @@ A games entry whose date or cover would land on another Edition's Release leaves
 
 ### 07 Achievement lists
 
-It first HEADs every icon URL it would write: a new achievement's, or one whose icon changed, so a rerun that changes nothing checks none (10 s timeout each, and the answer must be an image). A failure or a 429 is tried twice more, 2 s then 4 s apart or after the 429's Retry-After. A `DEAD URL` line fails the step and nothing is written. Then each list gets a line: `CREATED`, `UPDATED`, `UNCHANGED` or `MISSING` (no Game with the list's IGDB id or slug). The summary:
+It first HEADs every icon URL it would write: a new achievement's, or one whose icon changed, so a rerun that changes nothing checks none. The answer must be an image, within 30 s. A 429 or 5xx is tried twice more, 2 s then 4 s apart or after the 429's Retry-After. With no answer at all (DNS down, a reset connection, the timeout), the check keeps retrying with backoff up to 30 s, for about five minutes from its first failure. A 404, or an answer that isn't an image, fails at once. A `DEAD URL` line fails the step and nothing is written. Then each list gets a line: `CREATED`, `UPDATED`, `UNCHANGED` or `MISSING` (no Game with the list's IGDB id or slug). The summary:
 
 ```
 Lists: 0 created, 0 updated, 0 unchanged, 78 missing game

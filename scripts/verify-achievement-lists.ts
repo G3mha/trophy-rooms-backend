@@ -14,6 +14,7 @@
 
 import { AchievementSetType, AchievementSetVisibility, AchievementTier, DLCType, RunStatus, type User } from "@prisma/client";
 import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
+import { fakeClock } from "./lib/igdb-fake.js";
 
 const { seedPlatforms } = await import("./seed-platforms.js");
 const { runProgress } = await import("../src/lib/trophies.js");
@@ -228,16 +229,14 @@ try {
     const untyped = await headCheck(icon);
     globalThis.fetch = answer(404, "image/webp");
     const gone = await headCheck(icon);
-    globalThis.fetch = answer(200, "image/webp", 300);
-    const slow = await headCheck(icon, 50, 0);
     globalThis.fetch = savedFetch;
     check("an image answer passes", image, true);
     check("a 200 that isn't an image fails (a CDN's error page)", [page, untyped], [false, false]);
     check("a 404 fails", gone, false);
-    check("an answer slower than the timeout fails, after three tries", slow, false);
-    check("every check is a HEAD, a 404 and a non-image page tried once", methods, ["HEAD", "HEAD", "HEAD", "HEAD", "HEAD", "HEAD", "HEAD"]);
+    check("every check is a HEAD, and a 404 or a page that isn't an image is tried once", methods, ["HEAD", "HEAD", "HEAD", "HEAD"]);
 
-    // R38: a blip (an error or a timeout) is tried again, twice, before the icon counts as dead
+    // R48 for icons: no answer at all (an error, or the timeout) is an outage that may pass. It's retried, backing off up
+    // to 30 s, for about five minutes from the first failure before the icon counts as dead
     let calls = 0;
     const flaky = (failures: number) =>
       (async () => {
@@ -245,16 +244,24 @@ try {
         if (calls <= failures) throw new TypeError("fetch failed");
         return new Response(null, { status: 200, headers: { "content-type": "image/webp" } });
       }) as typeof fetch;
-    globalThis.fetch = flaky(1);
-    const once = await headCheck(icon, 50, 0);
-    const onceCalls = calls;
-    calls = 0;
-    globalThis.fetch = flaky(3);
-    const thrice = await headCheck(icon, 50, 0);
-    const thriceCalls = calls;
+    const blip = async (failures: number) => {
+      calls = 0;
+      const clock = fakeClock();
+      globalThis.fetch = flaky(failures);
+      const passed = await headCheck(icon, 50, undefined, clock);
+      return { passed, calls, elapsed: clock.elapsed() };
+    };
+    const once = await blip(1);
+    const minutes = await blip(8);
+    const down = await blip(Infinity);
+    globalThis.fetch = answer(200, "image/webp", 300);
+    const slowClock = fakeClock();
+    const slow = await headCheck(icon, 50, undefined, slowClock);
     globalThis.fetch = savedFetch;
-    check("a HEAD that fails once and then answers an image passes", [once, onceCalls], [true, 2]);
-    check("a HEAD that fails three times is reported dead", [thrice, thriceCalls], [false, 3]);
+    check("a HEAD that fails once and then answers an image passes", [once.passed, once.calls], [true, 2]);
+    check("so does one that fails for a few minutes", [minutes.passed, minutes.calls, minutes.elapsed < 300_000], [true, 9, true]);
+    check("five minutes without an answer from the first failure is a dead icon", [down.passed, down.elapsed >= 300_000 && down.elapsed < 330_000], [false, true]);
+    check("an answer slower than the timeout is a failure, retried the same way", [slow, slowClock.elapsed() >= 300_000], [false, true]);
 
     // R46: a throttle backs off for seconds, a 429 as long as its Retry-After says, so it never stops a run
     const scripted = (...script: Array<[number, Record<string, string>?]>) =>
@@ -263,12 +270,12 @@ try {
         return new Response(null, { status, headers: headers ?? {} });
       }) as typeof fetch;
     const waits: number[] = [];
-    const sleep = async (ms: number) => void waits.push(ms);
+    const recording = { now: () => 0, sleep: async (ms: number) => void waits.push(ms) };
     globalThis.fetch = scripted([429, { "retry-after": "7" }]);
-    const throttled = [await headCheck(icon, 50, undefined, sleep), [...waits]];
+    const throttled = [await headCheck(icon, 50, undefined, recording), [...waits]];
     waits.length = 0;
     globalThis.fetch = scripted([503], [503], [503]);
-    const busy = [await headCheck(icon, 50, undefined, sleep), [...waits]];
+    const busy = [await headCheck(icon, 50, undefined, recording), [...waits]];
     globalThis.fetch = savedFetch;
     check("a 429 waits its Retry-After, then passes", throttled, [true, [7000]]);
     check("a busy server is backed off seconds apart, 2 s then 4 s, before the icon counts as dead", busy, [false, [2000, 4000]]);
