@@ -255,6 +255,26 @@ try {
   assert.equal((await authenticatedRequest()).user, null, "a request during an outage is signed out");
   assert.equal(await userRows(), 0, "a request during an outage leaves no row behind");
 
+  // The restore makes a User row with only the Supabase id, like `other` above. A sign-in fills its missing email
+  // and name from the verified token, and never overwrites one that's set
+  const signIn = async (claims: Record<string, unknown>) => {
+    const otherToken = await new SignJWT(claims)
+      .setProtectedHeader({ alg: "ES256", kid: "test" })
+      .setSubject(OTHER_SUPABASE_ID)
+      .setIssuer(`${SUPABASE_URL}/auth/v1`)
+      .setExpirationTime("1h")
+      .sign(privateKey);
+    const { user } = await createContext(new Request("http://localhost/graphql", { headers: { authorization: `Bearer ${otherToken}` } }));
+    return [user?.id, user?.email, user?.name];
+  };
+  const OTHER_EMAIL = "verify-account-deletion-other@example.invalid";
+  assert.deepEqual(await signIn({ email: OTHER_EMAIL, user_metadata: { full_name: "Owner" } }), [other.id, OTHER_EMAIL, "Owner"], "a sign-in fills a restored row's email and name");
+  assert.deepEqual(
+    await signIn({ email: "someone-else@example.invalid", user_metadata: { full_name: "Someone Else" } }),
+    [other.id, OTHER_EMAIL, "Owner"],
+    "a later sign-in never overwrites them"
+  );
+
   console.log("verify-account-deletion: all checks passed");
 } finally {
   await cleanUp();

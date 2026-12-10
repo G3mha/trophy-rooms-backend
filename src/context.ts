@@ -31,6 +31,19 @@ export async function createContext(request: Request): Promise<Context> {
         where: { supabaseId: identity.id },
       });
 
+      // The catalog restore makes a row with only the Supabase id: fill a
+      // missing email or name from the verified identity, never overwriting one
+      if (user && ((!user.email && identity.email) || (!user.name && identity.name))) {
+        const found = user;
+        user = await prisma.user
+          .update({
+            where: { id: found.id },
+            data: { email: found.email || identity.email || null, name: found.name ?? identity.name },
+          })
+          // Another row holds the email (it's unique): keep this one as it is
+          .catch(() => found);
+      }
+
       // Migration adoption: a Supabase identity whose (verified) email matches
       // an account still keyed to its old Clerk id claims that account, so
       // returning users keep their data without any manual remapping.

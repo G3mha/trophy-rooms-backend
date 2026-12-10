@@ -200,7 +200,7 @@ Plan 5 has to settle these before it runs this for real:
 - How the password reaches `pg_restore` without showing up in a command line. `db-backup` passes it through `PGPASSWORD`.
 - Whether the foreign keys load in order without `--disable-triggers`, which needs a superuser that Supabase doesn't give.
 - The load must leave Supabase's `auth` schema untouched. Only `public` is dumped, and the owner's sign-in lives in `auth`.
-- The owner signs in after the load, to check that their Supabase account finds the User row the restore made.
+- The owner signs in after the load, to check that their Supabase account finds the User row the restore made. The restore leaves that row's email and name empty, and this first sign-in fills them in from the account.
 - The restore makes that row with the default role, USER. Plan 5 sets the owner's role to ADMIN on production, by their Supabase id (`../recovery-2026-12-09/owner-id.txt`), with a backup first.
 
 ## Timing
