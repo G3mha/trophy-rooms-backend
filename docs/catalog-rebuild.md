@@ -60,7 +60,7 @@ The script stops at the first step that exits non-zero and names it. Fix the cau
 | 08 | RetroAchievements lists | `import-retroachievements-lists.ts` | One list per RetroAchievements set, plus its Platinum |
 | 09 | Restore | `restore-from-app-cache.ts --owner-file` | The owner's runs, copies and buylist |
 
-Every step gets the database URL as `DATABASE_URL` and `DIRECT_URL` in its own command, and prints `Database host:` near the top of its log. Check that line first.
+Every step gets the database URL as `DATABASE_URL` and `DIRECT_URL` in its environment, never on its command line. Steps 02 to 09 print `Database host:` near the top of their logs, so check that line first. Step 01 doesn't print it.
 
 ### 01 Platforms
 
@@ -95,10 +95,6 @@ The closing line counts what it wrote (for example `remake-game 3, edition 98, r
 
 The log counts both, for example `Extras skipped: 57 physical-extras, 93 emulated re-releases`.
 
-### 06 Game relations again
-
-Step 05 creates the Games the import left out. This second run gives them their editions, remakes and DLC, and folds one that IGDB calls a port of another Game into that Game, the same as step 04. The curated data still finds a folded Game, because the Releases step 05 made carry its IGDB id. Read the log like step 04's. It rewrites `extras.csv` with every row, step 05's Games included.
-
 ### 05 Curated catalog
 
 Every curated entry gets one line with its status: `created`, `updated`, `removed`, `unchanged`, `absent` (a removal with nothing to remove), `unmatched` or `needs review`. The last line counts them, for example:
@@ -109,7 +105,11 @@ created 235, updated 3, removed 1, unchanged 1, absent 177, unmatched 402, needs
 
 A games entry whose date or cover would land on another Edition's Release leaves it to that Edition and is `needs review`, with the Releases it left in its line. Move those dates to an Edition entry for that Edition, as Resident Evil 5's are under Remastered. Any `unmatched` makes the step exit 1, but every other entry is still written. Each unmatched line says why, usually `no Game for IGDB #<id>` or a slug IGDB doesn't know. Fix the entry in `scripts/data/curated-catalog.ts`, or the import that should have brought the game in, and rerun. The full run must end with `unmatched 0`.
 
-`switch-2-editions-to-review.csv` has the columns of the reviewed Switch 2 sheet: `decision, game, family_slug, family_date, switch_2_release, igdb_game, edition_name, switch_2_cover, notes`. `decision` is blank. For each row, look up the Nintendo store page and add a row to `switch2Editions` in the curated data: `added` with the Edition name ("Nintendo Switch 2 Edition", or "Standard" when the Switch 2 version is the same game), date and cover, or `skip`. Then rerun. A row listed here doesn't fail the run.
+`switch-2-editions-to-review.csv` has the columns of the reviewed Switch 2 sheet: `decision, game, family_slug, family_date, switch_2_release, igdb_game, edition_name, switch_2_cover, notes`. `decision` is blank. For each row, look up the Nintendo store page and add a row to `switch2Editions` in the curated data: `added` with the Edition name ("Nintendo Switch 2 Edition", or "Standard" when the Switch 2 version is the same game), date and cover, or `skip`. Then rerun. A row listed here doesn't fail the run. The full run from empty listed 113 rows. Those games have no Switch 2 Release in the catalog until the owner reviews the CSV and the rows go into the curated data.
+
+### 06 Game relations again
+
+Step 05 creates the Games the import left out. This second run gives them their editions, remakes and DLC, and folds one that IGDB calls a port of another Game into that Game, the same as step 04. The curated data still finds a folded Game, because the Releases step 05 made carry its IGDB id. Read the log like step 04's. It rewrites `extras.csv` with every row, step 05's Games included.
 
 ### 07 Achievement lists
 
@@ -124,7 +124,7 @@ A missing game exits 1. Give the list's Game an IGDB id in `scripts/data/achieve
 
 ### 08 RetroAchievements lists
 
-Same report as step 07, except that it doesn't check RetroAchievements' badge URLs: its API gives the badge ids they're built from. It does check the hand-written Platinum icons. Plus:
+Same report as step 07, except that it doesn't check RetroAchievements' badge URLs: its API gives the badge ids they're built from. It does check the hand-written Platinum icons. Its `Checking N icon URLs` line still counts the badges it skips. Plus:
 
 - `UNRESOLVED`: a set with no RetroAchievements id yet, with its candidates. Pick one in `scripts/data/retroachievements-games.ts`.
 - `COUNT`: the set's size differs from what the finder saw or from the owner's cached library. Reported, not a failure.
@@ -157,7 +157,7 @@ It needs the whole catalog, so it only runs when every step before it exited 0. 
    ```
 
 3. Step 05 ends with `unmatched 0`, and steps 07 and 08 with `0 missing game`.
-4. Hand `review.csv` to the owner.
+4. Hand `review.csv` and `switch-2-editions-to-review.csv` to the owner.
 5. Run every `scripts/verify-*.ts` against `trophy_test`, then `npm run lint` and `npm run build`.
 
 ## Going to production
@@ -176,7 +176,7 @@ Production doesn't run the pipeline. Step 03 took 22 minutes on a local database
    scripts/rebuild-catalog.sh postgresql://postgres@127.0.0.1:5499/trophy_launch --apply
    ```
 
-2. Run the [checks](#checks-after-the-run) on it. Every step exits 0, the second run writes nothing, and the owner has `review.csv`.
+2. Run the [checks](#checks-after-the-run) on it. Every step exits 0, the second run writes nothing, and the owner has both CSVs.
 3. Back up production. Keep the path it prints. Every command below that writes to production needs `DB_BACKUP=<that path>` in front of it, within the hour.
 
    ```bash
@@ -205,7 +205,7 @@ Plan 5 has to settle these before it runs this for real:
 
 ## Timing
 
-The smoke run (`--platforms atari-7800,neo-geo,wii-u` on a local database, 2026-12-09) took about 4 minutes:
+The smoke run (`--platforms atari-7800,neo-geo,wii-u` on a local database, 2026-12-09) took about 4 minutes. Back then steps 07 and 08 checked every icon URL. Now they check only the icons they're about to write, and step 08 doesn't check RetroAchievements' badges at all. So the times for 07 and 08 come from the two full runs of 2026-12-10, one from empty and one again on top of it:
 
 | Step | Time |
 | --- | --- |
@@ -214,10 +214,8 @@ The smoke run (`--platforms atari-7800,neo-geo,wii-u` on a local database, 2026-
 | 04 Game relations | 12 s |
 | 05 Curated catalog | 2 s |
 | 06 Game relations again | 10 s |
-| 07 Achievement lists | 55 s, nearly all checking 473 icon URLs |
-| 08 RetroAchievements lists | 148 s, 18 sets fetched and their badge URLs checked |
-
-On production every write is a round trip over the network, so expect step 03 to write many times slower there.
+| 07 Achievement lists | 56 s from empty, nearly all checking 473 icon URLs. 0 s on the second run, which checked none |
+| 08 RetroAchievements lists | 19 s from empty, 17 s on the second run. Most of it is the 500 ms spacing between RetroAchievements calls |
 
 ## Counts
 
@@ -229,8 +227,8 @@ From the full run on a local database, from empty (2026-12-10). It took 26.6 min
 | 02 Launch dates | 2 s | 118 launch dates |
 | 03 Platform games | 1,293 s | 38,812 created, 36,037 joined, 295,442 skipped |
 | 04 Game relations | 123 s | 299 remake Games, 444 remake Releases, 4,924 Editions, 12,811 Releases, 8,519 DLCs |
-| 05 Curated catalog | 3 s | created 289, updated 175, unmatched 0 |
-| 06 Game relations again | 98 s | 4 remake Games, 13 Editions, 44 Releases, 24 DLCs, 1 fold |
+| 05 Curated catalog | 3 s | created 289, updated 175, unmatched 0, needs review 113 (the Switch 2 rows) |
+| 06 Game relations again | 98 s | 4 remake Games, 3 remake Releases, 13 Editions, 44 Releases, 24 DLCs, 1 fold |
 | 07 Achievement lists | 56 s | 21 lists, 473 achievements |
 | 08 RetroAchievements lists | 19 s | 33 lists, 2,835 achievements |
 | 09 Restore | 1 s | 87 runs, 87 copies, 37 buylist items, 31 review rows |
