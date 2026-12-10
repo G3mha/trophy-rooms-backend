@@ -321,11 +321,19 @@ async function popularGamesSection() {
       status: "BACKLOG" as const,
       createdAt: new Date(Date.now() - daysAgo * day),
     }));
+  // Second editions of W2 and T1 (Switch 2 next to Switch): one game on a shelf
+  const otherPlatform = await makePlatform("popular-2");
+  const edition = (of: { gameFamilyId: string | null }) =>
+    prisma.game.create({ data: { gameFamilyId: of.gameFamilyId, platformId: otherPlatform.id } });
+  const w2b = await edition(w2!);
+  const t1b = await edition(t1!);
   await prisma.trophy.createMany({
     data: [
       { userId: users[0]!.id, gameId: t1!.id },
       { userId: users[1]!.id, gameId: t1!.id },
       { userId: users[0]!.id, gameId: t2!.id },
+      { userId: users[0]!.id, gameId: t1b.id },
+      { userId: users[1]!.id, gameId: t1b.id },
     ],
   });
   // Production starts here: trophies but no adds this week
@@ -337,6 +345,7 @@ async function popularGamesSection() {
     data: [
       ...adds(w2!.id, 3, 1),
       ...adds(w1.id, 2, 1),
+      ...adds(w2b.id, 2, 1),
       ...adds(w3!.id, 1, 1),
       ...adds(w5.id, 1, 1 / 12),
       ...adds(w4!.id, 5, 8),
@@ -346,6 +355,8 @@ async function popularGamesSection() {
   check("this week's adds first, most first", await popular(3), [w2!.id, w1.id, w5.id]);
   check("equal adds: the latest add first", (await popular(4)).slice(2), [w5.id, w3!.id]);
   check("topped up by trophies", await popular(6), [w2!.id, w1.id, w5.id, w3!.id, t1!.id, t2!.id]);
+  check("one edition per game from this week", (await popular(24)).includes(w2b.id), false);
+  check("one edition per game among filler", (await popular(24)).includes(t1b.id), false);
   check("adds from 8 days ago are not this week", (await popular(6)).includes(w4!.id), false);
   check("games without trophies are not filler", (await popular(24)).includes(z!.id), false);
   check("limit 0 is clamped to 1", await popular(0), [w2!.id]);

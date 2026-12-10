@@ -642,6 +642,22 @@ builder.queryField("popularGames", (t) =>
     },
     resolve: async (query, _root, args, ctx) => {
       const limit = Math.min(Math.max(args.limit ?? 6, 1), 24);
+      // One edition per family: a Switch and a Switch 2 edition are one game
+      // on a shelf, and the better-ranked one stands for it.
+      // shortcut: each list fetches 4 candidates per slot, so a shelf whose top
+      // games are mostly editions of a few families can come back short; rank
+      // by family in SQL if that ever shows up.
+      const candidates = limit * 4;
+      const ids: string[] = [];
+      const families = new Set<string>();
+      const pick = (game: { id: string; gameFamilyId: string | null }) => {
+        const family = game.gameFamilyId ?? game.id;
+        if (ids.length < limit && !families.has(family)) {
+          ids.push(game.id);
+          families.add(family);
+        }
+      };
+
       const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
       const week = await ctx.prisma.userGame.groupBy({
         by: ["gameId"],
@@ -650,17 +666,27 @@ builder.queryField("popularGames", (t) =>
         _max: { createdAt: true },
         // Equal counts are common early on (one add each): the latest add first
         orderBy: [{ _count: { gameId: "desc" } }, { _max: { createdAt: "desc" } }, { gameId: "asc" }],
-        take: limit,
+        take: candidates,
       });
-      const ids = week.map((group) => group.gameId);
+      if (week.length > 0) {
+        const weekGames = await ctx.prisma.game.findMany({
+          where: { id: { in: week.map((group) => group.gameId) } },
+          select: { id: true, gameFamilyId: true },
+        });
+        const byId = new Map(weekGames.map((game) => [game.id, game]));
+        for (const group of week) {
+          const game = byId.get(group.gameId);
+          if (game) pick(game);
+        }
+      }
       if (ids.length < limit) {
         const filler = await ctx.prisma.game.findMany({
           where: { id: { notIn: ids }, trophies: { some: {} } },
           orderBy: [{ trophies: { _count: "desc" } }, { id: "asc" }],
-          take: limit - ids.length,
-          select: { id: true },
+          take: candidates,
+          select: { id: true, gameFamilyId: true },
         });
-        ids.push(...filler.map((game) => game.id));
+        filler.forEach(pick);
       }
       const games = await ctx.prisma.game.findMany({ ...query, where: { id: { in: ids } } });
       return games.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
