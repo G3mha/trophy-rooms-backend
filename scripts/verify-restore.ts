@@ -413,7 +413,7 @@ for (const mode of ["network", 500, 401] as const) {
   failure = mode;
   const outcome = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir: failingDir }).then(
     () => "finished",
-    (error: Error) => (error.message.includes("failed after 3 tries") ? "threw" : error.message)
+    (error: Error) => (/failed after \d+ tries/.test(error.message) ? "threw" : error.message)
   );
   check(`a ${mode} failure throws and caches nothing`, [outcome, readFileSync(join(failingDir, "cover-ids.json"), "utf8") === earlier], ["threw", true]);
 }

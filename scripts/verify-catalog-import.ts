@@ -255,7 +255,7 @@ const crashed = await importPlatformGames(prisma, { apply: true }).then(
   () => "finished",
   (error: Error) => error.message
 );
-check("IGDB failing on the Switch platform stops the run", [/failed after 3 tries/.test(crashed), await prisma.release.count()], [true, 5]);
+check("IGDB failing on the Switch platform stops the run", [/failed after \d+ tries/.test(crashed), await prisma.release.count()], [true, 5]);
 useFakeIgdb();
 await importPlatformGames(prisma, { apply: true });
 check("rerun after IGDB failed between platforms ends like an uninterrupted run", await snapshot(), complete);

@@ -72,6 +72,22 @@ await check("three 429s throw an error naming the endpoint", async () => {
   assert.equal(fake.calls.length, 3);
 });
 
+// R48: no answer at all (DNS, a reset, a timeout) is an outage that may pass, so it's retried for about five minutes
+await check("a network outage is retried with backoff until it passes", async () => {
+  const { fake, clock } = setup();
+  fake.failNext(...Array<"network">(8).fill("network"));
+  await igdb.request("games", "fields id;");
+  assert.equal(fake.calls.length, 9);
+  assert.ok(clock.elapsed() < 300_000, `elapsed ${clock.elapsed()}`);
+});
+
+await check("an outage longer than about five minutes fails, naming the endpoint and the error", async () => {
+  const { fake, clock } = setup();
+  fake.failNext(...Array<"network">(100).fill("network"));
+  await assert.rejects(igdb.request("games", "fields id;"), /games.*failed after \d+ tries: fetch failed/);
+  assert.ok(clock.elapsed() >= 300_000 && clock.elapsed() < 360_000, `elapsed ${clock.elapsed()}`);
+});
+
 await check("a 400 is not retried", async () => {
   const { fake } = setup();
   fake.failNext(400);

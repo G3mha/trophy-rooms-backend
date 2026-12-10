@@ -271,8 +271,11 @@ export interface IgdbClock {
 }
 
 const IGDB_MIN_INTERVAL_MS = 250; // 4 requests per second
-const IGDB_MAX_TRIES = 3;
-const IGDB_BACKOFF_MS = 1000; // waits 1 s, then 2 s between tries
+const IGDB_MAX_TRIES = 3; // for a 429, 5xx or 401
+const IGDB_BACKOFF_MS = 1000; // waits 1 s, then 2 s between tries, doubling up to the cap
+const IGDB_MAX_BACKOFF_MS = 30_000;
+// No answer at all (DNS, a reset, a timeout): an outage that may pass, retried this long before the call fails
+const IGDB_OUTAGE_MS = 5 * 60_000;
 
 const realClock: IgdbClock = {
   now: () => Date.now(),
@@ -286,7 +289,9 @@ const defaultTransport: IgdbTransport = {
       { method: "POST" }
     );
     if (!response.ok) {
-      throw new Error(`Failed to get IGDB token: ${response.statusText}`);
+      // Bad credentials won't get better with retries
+      const fatal = response.status >= 400 && response.status < 500 && response.status !== 429;
+      throw new (fatal ? IgdbFatalError : Error)(`Failed to get IGDB token: ${response.statusText}`);
     }
     return (await response.json()) as IGDBToken;
   },
@@ -353,10 +358,13 @@ async function waitForSlot(): Promise<void> {
 }
 
 async function request<T>(endpoint: string, body: string): Promise<T> {
+  const start = clock.now();
   let lastProblem = "";
-  for (let attempt = 1; attempt <= IGDB_MAX_TRIES; attempt++) {
-    if (attempt > 1) await clock.sleep(IGDB_BACKOFF_MS * 2 ** (attempt - 2));
+  let answeredFailures = 0;
+  for (let attempt = 1; ; attempt++) {
+    if (attempt > 1) await clock.sleep(Math.min(IGDB_BACKOFF_MS * 2 ** (attempt - 2), IGDB_MAX_BACKOFF_MS));
     await waitForSlot();
+    let answered = false;
     try {
       const token = await getIGDBToken();
       const { status, text } = await transport.post(endpoint, body, token);
@@ -369,12 +377,16 @@ async function request<T>(endpoint: string, body: string): Promise<T> {
         throw new IgdbFatalError(`IGDB API error: ${status} - ${text}`);
       }
       lastProblem = `${status} - ${text}`;
+      answered = true;
     } catch (error) {
       if (error instanceof IgdbFatalError) throw error;
       lastProblem = error instanceof Error ? error.message : String(error);
     }
+    // A server that answers gets three tries; a network outage gets about five minutes (R48)
+    if (answered ? ++answeredFailures >= IGDB_MAX_TRIES : clock.now() - start >= IGDB_OUTAGE_MS) {
+      throw new Error(`IGDB request to ${endpoint} failed after ${attempt} tries: ${lastProblem}`);
+    }
   }
-  throw new Error(`IGDB request to ${endpoint} failed after ${IGDB_MAX_TRIES} tries: ${lastProblem}`);
 }
 
 class IgdbFatalError extends Error {}

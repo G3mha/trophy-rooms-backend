@@ -131,7 +131,7 @@ Same report as step 07, except that it doesn't check RetroAchievements' badge UR
 - `OVERRIDE`: a description override whose text RetroAchievements has changed.
 - `NO PLATINUM`: the game has another gating list, so no Platinum was added.
 
-RetroAchievements calls are spaced 500 ms apart and retried twice (1 s, then 2 s) on 429, 5xx and network errors.
+RetroAchievements calls are spaced 500 ms apart and retried twice (1 s, then 2 s) on a 429 or 5xx. With no answer at all (DNS down, a reset connection), a call keeps retrying with backoff up to 30 s for about five minutes before the step fails. IGDB calls work the same way.
 
 ### 09 Restore
 

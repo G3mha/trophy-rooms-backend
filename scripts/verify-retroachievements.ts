@@ -148,7 +148,9 @@ try {
     const downThenOk = await call("down", 200);
     const busy = await call(503, 503, 503);
     const missing = await call(404);
-    const down = await call("down", "down", "down");
+    // R48: no answer at all is an outage that may pass, so it's retried for about five minutes
+    const outage = await call(...Array<"down">(5).fill("down"), 200);
+    const down = await call(...Array<"down">(100).fill("down"));
     ra.setRaClock(fakeClock);
     answers.length = 0;
     slept.length = 0;
@@ -163,7 +165,13 @@ try {
     check("a network error is retried", [downThenOk.result, downThenOk.tries], [{ ID: 501 }, 2]);
     check("three busy answers fail, naming the call and status", [busy.result, busy.tries], ["RetroAchievements API_GetGameExtended.php?i=501 answered 503 after 3 tries", 3]);
     check("a 404 isn't retried", [missing.result, missing.tries], ["RetroAchievements API_GetGameExtended.php?i=501 answered 404", 1]);
-    check("three network errors fail", [down.result, down.tries], ["RetroAchievements API_GetGameExtended.php?i=501 failed to connect after 3 tries", 3]);
+    check("a network outage is retried with backoff until it passes", [outage.result, outage.tries], [{ ID: 501 }, 6]);
+    const downFor = down.slept.reduce((sum, ms) => sum + ms, 0);
+    check(
+      "an outage longer than about five minutes fails, naming the call",
+      [/^RetroAchievements API_GetGameExtended\.php\?i=501 failed to connect after \d+ tries$/.test(String(down.result)), downFor >= 300_000 && downFor < 360_000],
+      [true, true]
+    );
     check("calls are spaced 500 ms apart", spacing, [500, 500, 500]);
     check(
       "and no error carries the key, even when the network error quotes the URL",
