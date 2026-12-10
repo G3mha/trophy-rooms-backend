@@ -1,6 +1,6 @@
 # Catalog rebuild runbook
 
-This rebuilds the whole catalog, its achievement lists and the owner's data into one database. Plan 2 runs it on the local `trophy_dev`. Plan 5 replays it on production at launch.
+This rebuilds the whole catalog, its achievement lists and the owner's data into one database. Plan 2 runs it on the local `trophy_dev`. Production never runs it: at launch, Plan 5 builds on a fresh local database and copies that build's data to production (see [Going to production](#going-to-production)).
 
 One command runs every step in order:
 
@@ -159,6 +159,49 @@ It needs the whole catalog, so it only runs when every step before it exited 0. 
 3. Step 05 ends with `unmatched 0`, and steps 07 and 08 with `0 missing game`.
 4. Hand `review.csv` to the owner.
 5. Run every `scripts/verify-*.ts` against `trophy_test`, then `npm run lint` and `npm run build`.
+
+## Going to production
+
+This path is untested. Plan 5 rehearses it before launch, and until then the commands here are a sketch.
+
+Production doesn't run the pipeline. Step 03 took 22 minutes on a local database, and against production every write is a round trip over the network, so it would take far longer. IGDB's data also changes while a long run goes on. So the catalog is built locally on launch day and copied over. The script's `--env-file` mode still works on a remote database, but it isn't this path.
+
+1. Build on a fresh local database on launch day. That build is the rehearsal.
+
+   ```bash
+   scripts/local-db.sh reset trophy_launch
+   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_launch \
+   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_launch \
+   npx prisma migrate deploy
+   scripts/rebuild-catalog.sh postgresql://postgres@127.0.0.1:5499/trophy_launch --apply
+   ```
+
+2. Run the [checks](#checks-after-the-run) on it. Every step exits 0, the second run writes nothing, and the owner has `review.csv`.
+3. Back up production. Keep the path it prints. Every command below that writes to production needs `DB_BACKUP=<that path>` in front of it, within the hour.
+
+   ```bash
+   ~/.claude/bin/db-backup <path/to/production.env> DATABASE_URL
+   ```
+
+4. Apply the migrations to production with Prisma's `migrate deploy`. Take `DATABASE_URL` and `DIRECT_URL` from production's env file, not the command line.
+5. Load production's public schema from a data-only dump of the local build. Production's public tables must be empty. With `--single-transaction`, a conflict loads nothing.
+
+   ```bash
+   pg_dump --data-only --schema=public --exclude-table=_prisma_migrations --format=custom \
+     --file=catalog-data.dump postgresql://postgres@127.0.0.1:5499/trophy_launch
+   DB_BACKUP=<the backup> pg_restore --data-only --no-owner --single-transaction --dbname=<production> catalog-data.dump
+   ```
+
+6. Check that the counts match: every public table has as many rows in production as in the local build. `platform-counts.ts` gives a per-platform view of both, but it takes the URL as an argument, so on production it needs another way in.
+
+Plan 5 has to settle these before it runs this for real:
+
+- Which connection the load uses: Supabase's direct connection or its pooler.
+- How the password reaches `pg_restore` without showing up in a command line. `db-backup` passes it through `PGPASSWORD`.
+- Whether the foreign keys load in order without `--disable-triggers`, which needs a superuser that Supabase doesn't give.
+- The load must leave Supabase's `auth` schema untouched. Only `public` is dumped, and the owner's sign-in lives in `auth`.
+- The owner signs in after the load, to check that their Supabase account finds the User row the restore made.
+- The restore makes that row with the default role, USER. Plan 5 sets the owner's role to ADMIN on production, by their Supabase id (`../recovery-2026-12-09/owner-id.txt`), with a backup first.
 
 ## Timing
 
