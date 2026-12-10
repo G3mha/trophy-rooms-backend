@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { builder, MutationErrorRef } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
@@ -9,15 +10,37 @@ export const GameTypeEnum = builder.enumType("GameType", {
   values: ["BASE_GAME", "FANGAME", "ROM_HACK", "MOD", "DLC", "EXPANSION"] as const,
 });
 
-// The signed-in player's copy of a game, from their library entry. Each field
-// runs its own query, so a page only pays for what it selects.
-const GameCopy = builder.objectRef<{
+type Copy = {
   userId: string;
   gameId: string;
   gameFamilyId: string | null;
   gamePlatformId: string | null;
   platformId: string | null;
-}>("GameCopy");
+};
+
+// The player's collection items that are this game: the game itself, or a
+// compilation that contains its family on the game's platform
+function copyItemsWhere(copy: Omit<Copy, "platformId">): Prisma.CollectionItemWhereInput {
+  const compilation =
+    copy.gameFamilyId && copy.gamePlatformId
+      ? [
+          {
+            bundle: { gameFamilies: { some: { id: copy.gameFamilyId } } },
+            // The item's platform when it has one; a compilation sold on
+            // several platforms is otherwise a copy on each of them
+            OR: [
+              { platformId: copy.gamePlatformId },
+              { platformId: null, bundle: { platforms: { some: { id: copy.gamePlatformId } } } },
+            ],
+          },
+        ]
+      : [];
+  return { userId: copy.userId, OR: [{ gameId: copy.gameId }, ...compilation] };
+}
+
+// The signed-in player's copy of a game, from their library entry. Each field
+// runs its own query, so a page only pays for what it selects.
+const GameCopy = builder.objectRef<Copy>("GameCopy");
 
 GameCopy.implement({
   fields: (t) => ({
@@ -33,22 +56,8 @@ GameCopy.implement({
     isDigital: t.boolean({
       nullable: true,
       resolve: async (copy, _args, ctx) => {
-        const compilation =
-          copy.gameFamilyId && copy.gamePlatformId
-            ? [
-                {
-                  bundle: { gameFamilies: { some: { id: copy.gameFamilyId } } },
-                  // The item's platform when it has one; a compilation sold on
-                  // several platforms is otherwise a copy on each of them
-                  OR: [
-                    { platformId: copy.gamePlatformId },
-                    { platformId: null, bundle: { platforms: { some: { id: copy.gamePlatformId } } } },
-                  ],
-                },
-              ]
-            : [];
         const items = await ctx.prisma.collectionItem.findMany({
-          where: { userId: copy.userId, OR: [{ gameId: copy.gameId }, ...compilation] },
+          where: copyItemsWhere(copy),
           select: { isDigital: true },
         });
         return items.length > 0 ? items.every((item) => item.isDigital) : null;
