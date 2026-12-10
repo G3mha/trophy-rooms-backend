@@ -1,6 +1,7 @@
 import { builder, MutationErrorRef } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
 import type { Context } from "../../context.js";
+import { earnedDatesInSet } from "../../lib/earned-dates.js";
 
 // How many users have the list's game in their library, in any status. Every
 // trophy in a list shares the number, so it is counted once per request.
@@ -70,6 +71,15 @@ builder.prismaObject("Achievement", {
         });
         return !!userAchievement;
       },
+    }),
+    // When the current user earned it. Null when signed out, not earned, or
+    // bulk-imported (see lib/earned-dates.ts)
+    earnedAt: t.field({
+      type: "DateTime",
+      nullable: true,
+      select: { achievementSetId: true },
+      resolve: async (achievement, _args, ctx) =>
+        (await earnedDatesInSet(ctx, achievement.achievementSetId)).get(achievement.id) ?? null,
     }),
     createdAt: t.expose("createdAt", { type: "DateTime" }),
     updatedAt: t.expose("updatedAt", { type: "DateTime" }),
