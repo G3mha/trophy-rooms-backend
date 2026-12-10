@@ -138,10 +138,19 @@ const trioSwitch = await prisma.product.create({
     releases: { connect: [{ id: trio.releases.get("switch")! }, { id: trioTwo.releases.get("switch")! }] },
   },
 });
-// Retro Double is a compilation holding Retro Arcade, the game its two games are add-ons of
+// Retro Double is a compilation holding Retro Arcade, sold only in it with the compilation's cover, and a bonus game
+// (Super Mario Advance: Super Mario Bros. 2 and Mario Bros.)
 const retroArcade = await game("Retro Arcade", 9060, ["switch"]);
+await prisma.release.update({ where: { id: retroArcade.releases.get("switch")! }, data: { coverUrl: "https://images.igdb.com/igdb/image/upload/t_cover_big/coretro.jpg" } });
+const retroBonus = await game("Retro Bonus", 9062, ["switch"]);
 const retroDouble = await prisma.product.create({
-  data: { name: "Retro Double", platformId: await platformId("switch"), format: ProductFormat.CARTRIDGE, region: Region.WORLDWIDE, releases: { connect: { id: retroArcade.releases.get("switch")! } } },
+  data: {
+    name: "Retro Double",
+    platformId: await platformId("switch"),
+    format: ProductFormat.CARTRIDGE,
+    region: Region.WORLDWIDE,
+    releases: { connect: [{ id: retroArcade.releases.get("switch")! }, { id: retroBonus.releases.get("switch")! }] },
+  },
 });
 const trioSteam = await prisma.product.create({
   data: { name: "Trio Pack", platformId: await platformId("pc"), format: ProductFormat.DIGITAL, storefront: "Steam", region: Region.WORLDWIDE, releases: { connect: { id: trio.releases.get("pc")! } } },
@@ -287,7 +296,7 @@ check("both are listed as Switch copies played on Switch 2", ["run,Sky Galaxy,",
 check("a shared cover whose title no one Game has goes to the review file", reasonFor("run,Sky Galaxy 3,").map((row) => row.split(",").slice(4).join(",")), ["cover shared by Sky Galaxy and Sky Galaxy 2 and Sky Galaxy 3"]);
 check("a cover IGDB places outside the catalog goes to the review file", reasonFor("Ghost Title").some((row) => row.includes("isn't in the catalog")), true);
 check("a cover IGDB doesn't know goes to the review file", reasonFor("Nowhere").some((row) => row.includes("no IGDB game")), true);
-check("no Release is made for them", await prisma.release.count(), 26);
+check("no Release is made for them", await prisma.release.count(), 27);
 
 console.log("\nGuessed Releases");
 const runReasons = (title: string) => reviewRows().filter((row) => row.startsWith(`run,${title},`)).map((row) => row.split(",").slice(4).join(",").replace(/^"|"$/g, "").replace(/""/g, '"'));
@@ -352,7 +361,7 @@ check("buylist items land on the Release (steam is pc) and the compilation Produ
 const retroCopy = await copyOf("2026-01-27T09:00:00.000Z");
 const retroRun = await prisma.run.findFirst({ where: { createdAt: new Date("2026-01-27T10:00:00.000Z") } });
 check(
-  "a game whose cover is a compilation's own IGDB game is that compilation's Product, by its cached title; its run plays the Product's Game",
+  "a game whose cover is a compilation's own IGDB game is that compilation's Product, by its cached title; its run plays the member carrying that cover",
   [retroCopy?.productId, retroRun?.releaseId, retroRun?.method, retroRun?.copyId === retroCopy?.id, reasons("run,Retro Double,"), reasons("copy,Retro Double,"), reasons("buylist,Retro Double,")],
   [retroDouble.id, retroArcade.releases.get("switch")!, PlayMethod.BACKWARD_COMPATIBLE, true, ["Switch copy played on Switch 2: on the Switch Release, backward compatible"], [], []]
 );

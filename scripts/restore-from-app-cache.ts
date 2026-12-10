@@ -37,7 +37,9 @@
  *   is no Game in the catalog, is the curated compilation Product of its
  *   cached title (RetroRealms Double Feature). A library entry whose Game isn't
  *   found plays the Game of its cached title in its restored copy (Super Mario
- *   3D World in its bundle), else the copy's only Game.
+ *   3D World in its bundle), else the one whose Release there carries its
+ *   cover (Super Mario Bros. 2 in Super Mario Advance), else the copy's only
+ *   Game.
  * Anything unmatched or ambiguous, and every Switch copy played on Switch 2,
  * goes to <recovery>/review.csv with the reason. No catalog row is made but
  * the owner's Products.
@@ -373,11 +375,15 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       });
     }
 
-    async function gameInCopy(copy: Restored, title: string) {
-      const games = await tx.game.findMany({ where: { editions: { some: { releases: { some: { id: { in: [...copy.releaseIds] } } } } } }, select: { id: true, title: true } });
-      const titled = games.filter((row) => row.title.toLowerCase() === title.toLowerCase());
-      const one = titled.length === 1 ? titled[0] : games.length === 1 ? games[0] : undefined;
-      return one ? loadGame({ id: one.id }) : null;
+    // The copy's Game of the entry's title, else the one whose Release in the copy carries the entry's cover (a compilation's
+    // cover on the game sold only in it: Super Mario Bros. 2 in Super Mario Advance, beside Mario Bros.), else its only Game
+    async function gameInCopy(copy: Restored, title: string, url: string | null) {
+      const releases = await tx.release.findMany({ where: { id: { in: [...copy.releaseIds] } }, select: { coverUrl: true, edition: { select: { game: { select: { id: true, title: true } } } } } });
+      const games = [...new Map(releases.map((row) => [row.edition.game.id, row.edition.game])).values()];
+      const titled = games.filter((game) => game.title.toLowerCase() === title.toLowerCase());
+      const covered = [...new Set(releases.filter((row) => coverImageId(row.coverUrl) && coverImageId(row.coverUrl) === coverImageId(url)).map((row) => row.edition.game.id))];
+      const id = titled.length === 1 ? titled[0]!.id : covered.length === 1 ? covered[0] : games.length === 1 ? games[0]!.id : undefined;
+      return id ? loadGame({ id }) : null;
     }
 
     // Library: Runs, their ticks and trophies. The cached copy's platform counts even when the copy didn't restore
@@ -393,9 +399,9 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
       }
       const cachedCopy = copies.get(entry.gameId) ?? entry.bundles.map((bundle) => copies.get(`bundle:${bundle.name}`)).find(Boolean);
       let game = await findGame(entry.gameCoverUrl, entry.gameTitle);
-      // A compilation's own IGDB game is no Game: the Game of the cached title in the restored copy, else the copy's only
-      // Game (Super Mario 3D World in its compilation with Bowser's Fury, RetroRealms Arcade in its Double Feature)
-      if (typeof game === "string" && cachedCopy) game = (await gameInCopy(cachedCopy, entry.gameTitle)) ?? game;
+      // A compilation's own IGDB game is no Game: the copy's Game of the cached title or cover, else its only Game (Super
+      // Mario 3D World in its compilation with Bowser's Fury, RetroRealms Arcade in its Double Feature)
+      if (typeof game === "string" && cachedCopy) game = (await gameInCopy(cachedCopy, entry.gameTitle, entry.gameCoverUrl)) ?? game;
       if (typeof game === "string") {
         review.push({ ...row, reason: game });
         continue;
