@@ -630,6 +630,42 @@ builder.queryField("game", (t) =>
   })
 );
 
+// Home page shelf: the games added to the most libraries in the last 7 days.
+// While fewer than `limit` games have any adds, the games with the most
+// trophies fill the rest. Games with no trophies are never filler, so the
+// list can come back short.
+builder.queryField("popularGames", (t) =>
+  t.prismaField({
+    type: ["Game"],
+    args: {
+      limit: t.arg.int({ required: false, defaultValue: 6 }),
+    },
+    resolve: async (query, _root, args, ctx) => {
+      const limit = Math.min(Math.max(args.limit ?? 6, 1), 24);
+      const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const week = await ctx.prisma.userGame.groupBy({
+        by: ["gameId"],
+        where: { createdAt: { gte: weekAgo } },
+        _count: { gameId: true },
+        orderBy: [{ _count: { gameId: "desc" } }, { gameId: "asc" }],
+        take: limit,
+      });
+      const ids = week.map((group) => group.gameId);
+      if (ids.length < limit) {
+        const filler = await ctx.prisma.game.findMany({
+          where: { id: { notIn: ids }, trophies: { some: {} } },
+          orderBy: [{ trophies: { _count: "desc" } }, { id: "asc" }],
+          take: limit - ids.length,
+          select: { id: true },
+        });
+        ids.push(...filler.map((game) => game.id));
+      }
+      const games = await ctx.prisma.game.findMany({ ...query, where: { id: { in: ids } } });
+      return games.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    },
+  })
+);
+
 // Games by title query - returns all games with matching title (case-insensitive)
 // Deprecated: Use gameFamily or gameFamilyBySlug instead
 builder.queryField("gamesByTitle", (t) =>

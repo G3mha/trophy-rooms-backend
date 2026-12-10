@@ -286,11 +286,62 @@ async function myCopySection() {
   await cleanup();
 }
 
+async function popularGamesSection() {
+  console.log("popularGames");
+
+  const platform = await makePlatform("popular");
+  const makeGame = async (name: string) => {
+    const family = await prisma.gameFamily.create({ data: { title: `Verify GP ${name}`, slug: `${PREFIX}${name}` } });
+    return prisma.game.create({ data: { gameFamilyId: family.id, platformId: platform.id } });
+  };
+  const [w1, w2, w3, w4, t1, t2, z] = await Promise.all(["w1", "w2", "w3", "w4", "t1", "t2", "z"].map(makeGame)) as [
+    Awaited<ReturnType<typeof makeGame>>,
+    ...Awaited<ReturnType<typeof makeGame>>[],
+  ];
+  const users = await Promise.all(["u1", "u2", "u3", "u4", "u5"].map(makeUser));
+  const day = 24 * 60 * 60 * 1000;
+  const adds = (gameId: string, count: number, daysAgo: number) =>
+    users.slice(0, count).map((user) => ({
+      userId: user.id,
+      gameId,
+      status: "BACKLOG" as const,
+      createdAt: new Date(Date.now() - daysAgo * day),
+    }));
+  await prisma.userGame.createMany({
+    data: [...adds(w2!.id, 3, 1), ...adds(w1.id, 2, 1), ...adds(w3!.id, 1, 1), ...adds(w4!.id, 5, 8)],
+  });
+  await prisma.trophy.createMany({
+    data: [
+      { userId: users[0]!.id, gameId: t1!.id },
+      { userId: users[1]!.id, gameId: t1!.id },
+      { userId: users[0]!.id, gameId: t2!.id },
+    ],
+  });
+
+  const popular = async (limit: number) =>
+    (await run<{ popularGames: { id: string }[] }>(null, `query ($limit: Int) { popularGames(limit: $limit) { id } }`, { limit }))
+      .popularGames.map((game) => game.id);
+
+  check("this week's adds first, most first", await popular(3), [w2!.id, w1.id, w3!.id]);
+  check("topped up by trophies", await popular(6), [w2!.id, w1.id, w3!.id, t1!.id, t2!.id]);
+  check("adds from 8 days ago are not this week", (await popular(6)).includes(w4!.id), false);
+  check("games without trophies are not filler", (await popular(24)).includes(z!.id), false);
+  check("limit 0 is clamped to 1", await popular(0), [w2!.id]);
+
+  // Enough games that an unclamped limit would return more than 24
+  const extra = await Promise.all(Array.from({ length: 25 }, (_, index) => makeGame(`extra-${index}`)));
+  await prisma.trophy.createMany({ data: extra.map((game) => ({ userId: users[0]!.id, gameId: game.id })) });
+  check("limit above 24 is clamped to 24", (await popular(1000)).length, 24);
+
+  await cleanup();
+}
+
 async function main() {
   await cleanup();
   try {
     await earnedAtSection();
     await myCopySection();
+    await popularGamesSection();
   } finally {
     await cleanup();
   }
