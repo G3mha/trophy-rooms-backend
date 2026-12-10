@@ -125,15 +125,23 @@ try {
     const slept: number[] = [];
     const fakeClock = { now: () => now, sleep: async (ms: number) => void (slept.push(ms), (now += ms)) };
     const requested: string[] = [];
-    // Each call takes the next answer: a status, or "down" for a network error quoting the URL
-    const answers: Array<number | "down"> = [];
-    globalThis.fetch = (async (url: URL | string) => {
+    // Each call takes the next answer: a status, "down" for a network error quoting the URL, "hang" for a server that
+    // says nothing until Node gives up (about 5 min), or "html" for a 200 that isn't JSON
+    const answers: Array<number | "down" | "hang" | "html"> = [];
+    const signals: Array<AbortSignal | null | undefined> = [];
+    globalThis.fetch = (async (url: URL | string, init?: RequestInit) => {
       requested.push(String(url));
+      signals.push(init?.signal);
       const answer = answers.shift() ?? 200;
       if (answer === "down") throw new Error(`connect failed for ${url}`);
+      if (answer === "hang") {
+        now += 300_000;
+        throw new TypeError("fetch failed");
+      }
+      if (answer === "html") return new Response("<html>maintenance</html>", { status: 200 });
       return new Response(answer === 200 ? '{"ID":501}' : "busy", { status: answer });
     }) as typeof fetch;
-    const call = async (...script: Array<number | "down">) => {
+    const call = async (...script: Array<number | "down" | "hang" | "html">) => {
       ra.setRaClock(fakeClock);
       answers.splice(0, answers.length, ...script);
       requested.length = 0;
@@ -150,22 +158,37 @@ try {
     const missing = await call(404);
     // R48: no answer at all is an outage that may pass, so it's retried for about five minutes
     const outage = await call(...Array<"down">(5).fill("down"), 200);
+    // R49: a hung attempt leaves the outage window for retries; a body that isn't JSON fails at once; every call has a timeout
+    const hung = await call("hang", 200);
+    const html = await call("html");
+    const timedOut = signals.length > 0 && signals.every((signal) => signal instanceof AbortSignal);
     const down = await call(...Array<"down">(100).fill("down"));
     ra.setRaClock(fakeClock);
     answers.length = 0;
     slept.length = 0;
     for (let i = 0; i < 4; i++) await ra.httpTransport("API_GetGameExtended.php", { i: "501" });
     const spacing = [...slept];
+    const keySent = requested[0]?.includes(`y=${secret}`);
+    // No key: nothing to retry
+    const savedWebKey = process.env.RA_WEB_API_KEY;
+    delete process.env.RETROACHIEVEMENTS_API_KEY;
+    delete process.env.RA_WEB_API_KEY;
+    const noKey = await call(200);
+    if (savedWebKey !== undefined) process.env.RA_WEB_API_KEY = savedWebKey;
     ra.setRaClock(null);
     globalThis.fetch = savedFetch;
     if (savedKey === undefined) delete process.env.RETROACHIEVEMENTS_API_KEY;
     else process.env.RETROACHIEVEMENTS_API_KEY = savedKey;
-    check("the key is sent with the request", requested[0]?.includes(`y=${secret}`), true);
+    check("the key is sent with the request", keySent, true);
     check("a 429 and a 5xx are retried, 1 s then 2 s apart", busyThenOk, { result: { ID: 501 }, tries: 3, slept: [1000, 2000] });
     check("a network error is retried", [downThenOk.result, downThenOk.tries], [{ ID: 501 }, 2]);
     check("three busy answers fail, naming the call and status", [busy.result, busy.tries], ["RetroAchievements API_GetGameExtended.php?i=501 answered 503 after 3 tries", 3]);
     check("a 404 isn't retried", [missing.result, missing.tries], ["RetroAchievements API_GetGameExtended.php?i=501 answered 404", 1]);
     check("a network outage is retried with backoff until it passes", [outage.result, outage.tries], [{ ID: 501 }, 6]);
+    check("an attempt that hangs for five minutes before failing is retried, and the call succeeds", [hung.result, hung.tries], [{ ID: 501 }, 2]);
+    check("a 200 whose body isn't JSON fails at once", [/isn't JSON/.test(String(html.result)), html.tries], [true, 1]);
+    check("every call carries a timeout signal", timedOut, true);
+    check("a missing key fails at once", [noKey.result, noKey.tries], ["RETROACHIEVEMENTS_API_KEY is required", 0]);
     const downFor = down.slept.reduce((sum, ms) => sum + ms, 0);
     check(
       "an outage longer than about five minutes fails, naming the call",

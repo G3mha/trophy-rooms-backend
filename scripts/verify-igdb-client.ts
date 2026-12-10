@@ -88,6 +88,84 @@ await check("an outage longer than about five minutes fails, naming the endpoint
   assert.ok(clock.elapsed() >= 300_000 && clock.elapsed() < 360_000, `elapsed ${clock.elapsed()}`);
 });
 
+// R49: an attempt that hangs until Node gives up (about 5 min) still leaves the outage window for retries
+await check("an attempt that hangs for five minutes before failing is retried, and the call succeeds", async () => {
+  const { fake, clock } = setup();
+  let posts = 0;
+  setIgdbTransport({
+    ...fake.transport,
+    async post(endpoint, body, token) {
+      if (++posts === 1) {
+        await clock.sleep(300_000);
+        throw new Error("fetch failed");
+      }
+      return fake.transport.post(endpoint, body, token);
+    },
+  });
+  await igdb.request("games", "fields id;");
+  assert.equal(posts, 2);
+});
+
+await check("a 200 whose body isn't JSON fails at once", async () => {
+  const { fake, clock } = setup();
+  let posts = 0;
+  setIgdbTransport({ ...fake.transport, post: async () => (posts++, { status: 200, text: "<html>maintenance</html>" }) });
+  await assert.rejects(igdb.request("games", "fields id;"), /isn't JSON/);
+  assert.equal(posts, 1);
+  assert.ok(clock.elapsed() < 1000, `elapsed ${clock.elapsed()}`);
+});
+
+// The real transport, through a fake fetch: credentials from the environment, a timeout on every request
+await check("a missing TWITCH_CLIENT_ID fails at once", async () => {
+  const saved = { id: process.env.TWITCH_CLIENT_ID, secret: process.env.TWITCH_CLIENT_SECRET };
+  const savedFetch = globalThis.fetch;
+  let fetches = 0;
+  globalThis.fetch = (async () => (fetches++, new Response("{}"))) as typeof fetch;
+  delete process.env.TWITCH_CLIENT_ID;
+  process.env.TWITCH_CLIENT_SECRET = "verify-secret";
+  const clock = fakeClock();
+  setIgdbTransport(null);
+  setIgdbClock(clock);
+  try {
+    await assert.rejects(igdb.request("games", "fields id;"), (error: Error) => error.message === "TWITCH_CLIENT_ID is required");
+    assert.equal(fetches, 0);
+    assert.ok(clock.elapsed() < 1000, `elapsed ${clock.elapsed()}`);
+  } finally {
+    globalThis.fetch = savedFetch;
+    if (saved.id === undefined) delete process.env.TWITCH_CLIENT_ID;
+    else process.env.TWITCH_CLIENT_ID = saved.id;
+    if (saved.secret === undefined) delete process.env.TWITCH_CLIENT_SECRET;
+    else process.env.TWITCH_CLIENT_SECRET = saved.secret;
+  }
+});
+
+await check("the token fetch and every query carry a timeout signal", async () => {
+  const saved = { id: process.env.TWITCH_CLIENT_ID, secret: process.env.TWITCH_CLIENT_SECRET };
+  const savedFetch = globalThis.fetch;
+  const signals: Array<AbortSignal | null | undefined> = [];
+  globalThis.fetch = (async (url: URL | string, init?: RequestInit) => {
+    signals.push(init?.signal);
+    return new Response(String(url).includes("oauth2") ? JSON.stringify({ access_token: "t", expires_in: 5_000_000 }) : "[]");
+  }) as typeof fetch;
+  process.env.TWITCH_CLIENT_ID = "verify-id";
+  process.env.TWITCH_CLIENT_SECRET = "verify-secret";
+  setIgdbTransport(null);
+  setIgdbClock(fakeClock());
+  try {
+    await igdb.request("games", "fields id;");
+    assert.deepEqual(
+      signals.map((signal) => signal instanceof AbortSignal && !signal.aborted),
+      [true, true]
+    );
+  } finally {
+    globalThis.fetch = savedFetch;
+    if (saved.id === undefined) delete process.env.TWITCH_CLIENT_ID;
+    else process.env.TWITCH_CLIENT_ID = saved.id;
+    if (saved.secret === undefined) delete process.env.TWITCH_CLIENT_SECRET;
+    else process.env.TWITCH_CLIENT_SECRET = saved.secret;
+  }
+});
+
 await check("a 400 is not retried", async () => {
   const { fake } = setup();
   fake.failNext(400);

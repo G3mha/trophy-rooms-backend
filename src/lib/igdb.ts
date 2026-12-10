@@ -236,10 +236,11 @@ export enum IGDBGameCategory {
   Update = 14,
 }
 
+// Missing credentials won't appear on a retry
 function getTwitchClientId(): string {
   const clientId = process.env.TWITCH_CLIENT_ID;
   if (!clientId) {
-    throw new Error("TWITCH_CLIENT_ID is required");
+    throw new IgdbFatalError("TWITCH_CLIENT_ID is required");
   }
   return clientId;
 }
@@ -247,21 +248,21 @@ function getTwitchClientId(): string {
 function getTwitchClientSecret(): string {
   const clientSecret = process.env.TWITCH_CLIENT_SECRET;
   if (!clientSecret) {
-    throw new Error("TWITCH_CLIENT_SECRET is required");
+    throw new IgdbFatalError("TWITCH_CLIENT_SECRET is required");
   }
   return clientSecret;
 }
 
 // ---------------------------------------------------------------------------
-// Client: replaceable transport, token cache, 4 requests/second limiter and
-// retries with exponential backoff. Every IGDB call in the repo goes through
-// igdb.request (igdbRequest is the old name for it).
+// Client: replaceable transport, token cache, 4 requests/second limiter, a
+// 30 s timeout per request and retries with exponential backoff. Every IGDB
+// call in the repo goes through igdb.request (igdbRequest is the old name for it).
 // ---------------------------------------------------------------------------
 
 export interface IgdbTransport {
   /** Twitch client_credentials token. */
   fetchToken(): Promise<{ access_token: string; expires_in: number }>;
-  /** POST a query to https://api.igdb.com/v4/<endpoint>. Throws on network errors. */
+  /** POST a query to https://api.igdb.com/v4/<endpoint>. Throws only when no answer comes (network errors, the timeout). */
   post(endpoint: string, body: string, token: string): Promise<{ status: number; text: string }>;
 }
 
@@ -274,8 +275,10 @@ const IGDB_MIN_INTERVAL_MS = 250; // 4 requests per second
 const IGDB_MAX_TRIES = 3; // for a 429, 5xx or 401
 const IGDB_BACKOFF_MS = 1000; // waits 1 s, then 2 s between tries, doubling up to the cap
 const IGDB_MAX_BACKOFF_MS = 30_000;
-// No answer at all (DNS, a reset, a timeout): an outage that may pass, retried this long before the call fails
+// No answer at all (DNS, a reset, a timeout): an outage that may pass, retried this long after its first failure
 const IGDB_OUTAGE_MS = 5 * 60_000;
+// Each request's own limit, so a silent server is a failed try, not the whole outage window (R49)
+const IGDB_REQUEST_TIMEOUT_MS = 30_000;
 
 const realClock: IgdbClock = {
   now: () => Date.now(),
@@ -286,14 +289,14 @@ const defaultTransport: IgdbTransport = {
   async fetchToken() {
     const response = await fetch(
       `https://id.twitch.tv/oauth2/token?client_id=${getTwitchClientId()}&client_secret=${getTwitchClientSecret()}&grant_type=client_credentials`,
-      { method: "POST" }
+      { method: "POST", signal: AbortSignal.timeout(IGDB_REQUEST_TIMEOUT_MS) }
     );
     if (!response.ok) {
       // Bad credentials won't get better with retries
       const fatal = response.status >= 400 && response.status < 500 && response.status !== 429;
       throw new (fatal ? IgdbFatalError : Error)(`Failed to get IGDB token: ${response.statusText}`);
     }
-    return (await response.json()) as IGDBToken;
+    return parseJson<IGDBToken>(await response.text(), "Twitch's token answer");
   },
   async post(endpoint, body, token) {
     const response = await fetch(`https://api.igdb.com/v4/${endpoint}`, {
@@ -304,6 +307,7 @@ const defaultTransport: IgdbTransport = {
         "Content-Type": "text/plain",
       },
       body,
+      signal: AbortSignal.timeout(IGDB_REQUEST_TIMEOUT_MS),
     });
     return { status: response.status, text: await response.text() };
   },
@@ -357,8 +361,17 @@ async function waitForSlot(): Promise<void> {
   if (wait > 0) await clock.sleep(wait);
 }
 
+// A body that isn't JSON won't parse on a retry either
+function parseJson<T>(text: string, what: string): T {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new IgdbFatalError(`${what} isn't JSON`);
+  }
+}
+
 async function request<T>(endpoint: string, body: string): Promise<T> {
-  const start = clock.now();
+  let outageSince: number | null = null;
   let lastProblem = "";
   let answeredFailures = 0;
   for (let attempt = 1; ; attempt++) {
@@ -369,7 +382,7 @@ async function request<T>(endpoint: string, body: string): Promise<T> {
       const token = await getIGDBToken();
       const { status, text } = await transport.post(endpoint, body, token);
       if (status >= 200 && status < 300) {
-        return JSON.parse(text) as T;
+        return parseJson<T>(text, `IGDB's answer to ${endpoint}`);
       }
       // An expired or revoked token: drop it and let the next try fetch a new one.
       if (status === 401) cachedToken = null;
@@ -382,10 +395,15 @@ async function request<T>(endpoint: string, body: string): Promise<T> {
       if (error instanceof IgdbFatalError) throw error;
       lastProblem = error instanceof Error ? error.message : String(error);
     }
-    // A server that answers gets three tries; a network outage gets about five minutes (R48)
-    if (answered ? ++answeredFailures >= IGDB_MAX_TRIES : clock.now() - start >= IGDB_OUTAGE_MS) {
-      throw new Error(`IGDB request to ${endpoint} failed after ${attempt} tries: ${lastProblem}`);
+    // A server that answers gets three tries. Anything else that reaches here is fetch's own failure (all else is fatal
+    // above): a network outage, which gets about five minutes from its first failure (R48, R49)
+    let giveUp: boolean;
+    if (answered) giveUp = ++answeredFailures >= IGDB_MAX_TRIES;
+    else {
+      outageSince ??= clock.now();
+      giveUp = clock.now() - outageSince >= IGDB_OUTAGE_MS;
     }
+    if (giveUp) throw new Error(`IGDB request to ${endpoint} failed after ${attempt} tries: ${lastProblem}`);
   }
 }
 
