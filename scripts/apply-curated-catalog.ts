@@ -835,7 +835,7 @@ export async function applyCuratedCatalog(db: PrismaClient, catalog: CuratedCata
           }
           touched = (await foldGames(tx, game, member.pieces, () => member.edition ?? "", out)) || touched;
         }
-        if (!touched && !out.failed) return { label: `pieces ${entry.name}`, status: "absent" };
+        return !touched && !out.failed ? { label: `pieces ${entry.name}`, status: "absent" } : undefined;
       });
     }
 

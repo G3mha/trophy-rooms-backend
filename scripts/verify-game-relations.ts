@@ -347,13 +347,11 @@ const daysGoneRemastered = 9_000_002;
 const splinter = removal("tom-clancy-s-splinter-cell", "xbox-one").igdbId!;
 const ultimate = 9_000_001;
 games.push(
-  ...([
-    { id: odyssey, name: "Assassin's Creed Odyssey", slug: "assassins-creed-odyssey", game_type: 0, platforms: [48, 167], cover: { id: 2, image_id: "coodyssey" }, rating_count: 10 },
-    { id: ultimate, name: "Assassin's Creed Odyssey: Ultimate Edition", game_type: 0, version_parent: odyssey, version_title: "Ultimate Edition", platforms: [48, 167] },
-    { id: splinter, name: "Tom Clancy's Splinter Cell", slug: "tom-clancys-splinter-cell", game_type: 0, platforms: [49], cover: { id: 3, image_id: "cosplinter" }, rating_count: 10 },
-    { id: daysGone, name: "Days Gone", slug: "days-gone", game_type: 0, platforms: [48, 167], remasters: [daysGoneRemastered], cover: { id: 4, image_id: "codaysgone" }, rating_count: 10 },
-    { id: daysGoneRemastered, name: "Days Gone Remastered", slug: "days-gone-remastered", game_type: 9, platforms: [167], cover: { id: 5, image_id: "codgremaster" }, rating_count: 10 },
-  ] as FixtureGame[])
+  { id: odyssey, name: "Assassin's Creed Odyssey", slug: "assassins-creed-odyssey", game_type: 0, platforms: [48, 167], cover: { id: 2, image_id: "coodyssey" }, rating_count: 10 } as FixtureGame,
+  { id: ultimate, name: "Assassin's Creed Odyssey: Ultimate Edition", game_type: 0, version_parent: odyssey, version_title: "Ultimate Edition", platforms: [48, 167] } as FixtureGame,
+  { id: splinter, name: "Tom Clancy's Splinter Cell", slug: "tom-clancys-splinter-cell", game_type: 0, platforms: [49], cover: { id: 3, image_id: "cosplinter" }, rating_count: 10 } as FixtureGame,
+  { id: daysGone, name: "Days Gone", slug: "days-gone", game_type: 0, platforms: [48, 167], remasters: [daysGoneRemastered], cover: { id: 4, image_id: "codaysgone" }, rating_count: 10 } as FixtureGame,
+  { id: daysGoneRemastered, name: "Days Gone Remastered", slug: "days-gone-remastered", game_type: 9, platforms: [167], cover: { id: 5, image_id: "codgremaster" }, rating_count: 10 } as FixtureGame,
 );
 releaseDates.push(
   ...[

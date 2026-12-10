@@ -406,6 +406,7 @@ try {
     const refused = (() => {
       try {
         validateLists([{ ...STAR, achievements: [a("Twice"), a("Twice")] }, STAR, STAR]);
+        return [];
       } catch (error) {
         return (error as Error).message.split("\n").slice(1);
       }
