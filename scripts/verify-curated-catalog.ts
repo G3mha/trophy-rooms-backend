@@ -782,6 +782,11 @@ check(
   [cityAgain.counts.updated, await releasesOf("city")],
   [0, ["Game of the Year Edition | ps3 |  | WORLDWIDE 2012-05-29", "Standard (default) | pc |  | "]]
 );
+check(
+  "so the games entry's date doesn't land, and it needs review instead of passing as unchanged",
+  statuses(cityAgain),
+  { "game city": "needs review", "edition city / Game of the Year Edition": "unchanged" }
+);
 
 console.log("task 11b");
 // import-game-relations.ts made the GBA port an Edition of Arc with an undated Release; the port's games entry dates it

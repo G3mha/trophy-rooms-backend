@@ -107,7 +107,7 @@ Every curated entry gets one line with its status: `created`, `updated`, `remove
 created 235, updated 3, removed 1, unchanged 1, absent 177, unmatched 402, needs review 0
 ```
 
-Any `unmatched` makes the step exit 1, but every other entry is still written. Each unmatched line says why, usually `no Game for IGDB #<id>` or a slug IGDB doesn't know. Fix the entry in `scripts/data/curated-catalog.ts`, or the import that should have brought the game in, and rerun. The full run must end with `unmatched 0`.
+A games entry whose date or cover would land on another Edition's Release leaves it to that Edition and is `needs review`, with the Releases it left in its line. Move those dates to an Edition entry for that Edition, as Resident Evil 5's are under Remastered. Any `unmatched` makes the step exit 1, but every other entry is still written. Each unmatched line says why, usually `no Game for IGDB #<id>` or a slug IGDB doesn't know. Fix the entry in `scripts/data/curated-catalog.ts`, or the import that should have brought the game in, and rerun. The full run must end with `unmatched 0`.
 
 `switch-2-editions-to-review.csv` has the columns of the reviewed Switch 2 sheet: `decision, game, family_slug, family_date, switch_2_release, igdb_game, edition_name, switch_2_cover, notes`. `decision` is blank. For each row, look up the Nintendo store page and add a row to `switch2Editions` in the curated data: `added` with the Edition name ("Nintendo Switch 2 Edition", or "Standard" when the Switch 2 version is the same game), date and cover, or `skip`. Then rerun. A row listed here doesn't fail the run.
 

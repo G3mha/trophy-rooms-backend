@@ -676,8 +676,8 @@ export const games: CuratedGame[] = [
     igdbId: 134014,
     igdbSlug: "the-legend-of-zelda-twilight-princess",
     title: "The Legend of Zelda: Twilight Princess",
-    releases: [{ platform: "wii", date: "2006-11-19" }, { platform: "gamecube", date: "2006-12-08" }],
-    note: "GameCube 2006-12-11 in the script; release-dates-leftovers-2026-10-07.json set IGDB's 2006-12-08",
+    releases: [{ platform: "wii", date: "2006-11-19" }],
+    note: "GameCube 2006-12-11 in the script; release-dates-leftovers-2026-10-07.json set IGDB's 2006-12-08, which the GameCube Release (#1036, the Game's own) gets from the import in Europe",
   },
   {
     game: "the-legend-of-zelda-the-wind-waker-hd",
@@ -1021,20 +1021,7 @@ export const games: CuratedGame[] = [
       ...["ios", "macos"].map((platform) => ({ platform, date: "2023-12-20" })),
     ],
   },
-  {
-    game: "resident-evil-5",
-    title: "Resident Evil 5",
-    releases: [{ platform: "ps4", date: "2016-06-28" }, { platform: "xbox-one", date: "2016-06-28" }, { platform: "switch", date: "2019-10-29" }],
-  },
-  {
-    game: "resident-evil-revelations",
-    title: "Resident Evil: Revelations",
-    releases: [
-      ...["wii-u", "ps3", "xbox-360"].map((platform) => ({ platform, date: "2013-05-21" })),
-      ...["ps4", "xbox-one"].map((platform) => ({ platform, date: "2017-08-29" })),
-      { platform: "switch", date: "2017-11-28" },
-    ],
-  },
+  // Resident Evil 5's and Revelations' dates here are their Remastered Editions' (editions)
   {
     game: "resident-evil-revelations-2",
     igdbId: 7725,
@@ -1360,7 +1347,8 @@ export const games: CuratedGame[] = [
     game: "dragon-quest-vii-reimagined",
     igdbId: 366884,
     title: "Dragon Quest VII Reimagined",
-    releases: ["switch", "switch-2", "ps5", "xbox-series", "steam"].map((platform) => ({ platform, date: "2026-02-03" })),
+    // Switch 2 and PC are a Standard Edition entry (editions)
+    releases: ["switch", "ps5", "xbox-series"].map((platform) => ({ platform, date: "2026-02-03" })),
     note: "2026-02-05 in the script; release-dates-2026-10-06.json set IGDB's 2026-02-03",
   },
   {
@@ -1719,6 +1707,16 @@ export const editions: CuratedEdition[] = [
     title: "Sniper Elite 5",
     name: "Standard",
     releases: [{ platform: "xbox-series", igdbId: 116238, date: "2022-05-26" }],
+  },
+  // Dragon Quest VII Reimagined (#366884) ships on Switch 2 and PC too (IGDB: Full Release 2026-02-05 on both, fetched
+  // 2026-12-10), but no import makes those Standard Releases. In its games entry the Digital Deluxe Edition's Releases
+  // there (#367098) would stand in for them; its date is the games entry's
+  {
+    game: "dragon-quest-vii-reimagined",
+    igdbId: 366884,
+    title: "Dragon Quest VII Reimagined",
+    name: "Standard",
+    releases: ["switch-2", "steam"].map((platform) => ({ platform, igdbId: 366884, date: "2026-02-03" })),
   },
   // The Switch 2 Remastered (11b), its switch2Editions row's Edition. IGDB has it as an update (#415005, Switch 2 2026-09-29,
   // fetched 2026-12-09), not on #1942's platforms, so the platform import's Switch 2 plan never lists it
@@ -2161,6 +2159,24 @@ export const editions: CuratedEdition[] = [
     releases: [
       ...["ps3", "xbox-360", "ps4", "xbox-one"].map((platform) => ({ platform, moveFrom: "Standard", date: "2016-01-19" })),
       { platform: "switch", moveFrom: "Standard", date: "2019-05-21" },
+    ],
+  },
+  // The script's dates for Resident Evil 5 and Revelations on later platforms, whose only Releases there are their
+  // Remastered Editions' (IGDB #23215 and #150045). A games entry leaves another Edition's Release to that Edition
+  {
+    game: "resident-evil-5",
+    title: "Resident Evil 5",
+    name: "Remastered",
+    releases: [{ platform: "ps4", date: "2016-06-28" }, { platform: "xbox-one", date: "2016-06-28" }, { platform: "switch", date: "2019-10-29" }],
+  },
+  {
+    game: "resident-evil-revelations",
+    title: "Resident Evil: Revelations",
+    name: "Remastered",
+    releases: [
+      ...["wii-u", "ps3", "xbox-360"].map((platform) => ({ platform, date: "2013-05-21" })),
+      ...["ps4", "xbox-one"].map((platform) => ({ platform, date: "2017-08-29" })),
+      { platform: "switch", date: "2017-11-28" },
     ],
   },
   {

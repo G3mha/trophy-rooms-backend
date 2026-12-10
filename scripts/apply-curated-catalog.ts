@@ -27,8 +27,10 @@
  * next to the plan), unless the Game already has a Switch 2 Release.
  *
  * Every entry is reported created, updated, removed, unchanged, absent (a
- * removal with nothing to remove), unmatched or needs review. Any unmatched entry makes the
- * run exit non-zero; the others still apply. A change to an Edition's
+ * removal with nothing to remove), unmatched or needs review. A games entry
+ * whose date or cover would go on another Edition's Release leaves it to that
+ * Edition and needs review. Any unmatched entry makes the run exit non-zero;
+ * the others still apply. A change to an Edition's
  * included DLC, a Release moved between Editions and a removal settle the
  * Releases' trophies (settleReleaseTrophies). The whole run is one
  * transaction; a dry run rolls it back, so it reports exactly what --apply
@@ -51,7 +53,8 @@ import { readReviewSheet } from "./lib/review-sheet.js";
 import { foldBlocker, foldInto, gamesWithData } from "./import-game-relations.js";
 import type { CompilationMember, Cover, CuratedCatalog, CuratedCompilation, CuratedGame, CuratedRelease, GameRef, Switch2Edition } from "./data/curated-catalog.js";
 
-// "needs review": a Switch 2 plan row nobody has reviewed yet, written to the review CSV; it doesn't fail the run
+// "needs review": a Switch 2 plan row nobody has reviewed yet, written to the review CSV, or a games entry's date or cover
+// left out because another Edition holds the platform's Release; neither fails the run
 export type Status = "created" | "updated" | "removed" | "unchanged" | "absent" | "unmatched" | "needs review";
 export interface EntryResult {
   label: string;
@@ -210,6 +213,7 @@ async function fetchIgdbGames(slugs: string[]): Promise<Map<string, IgdbGame>> {
 class Outcome {
   private created = false;
   private updated = false;
+  private unlanded = false;
   private problems: string[] = [];
   readonly notes: string[] = [];
   readonly settle = new Set<string>();
@@ -221,6 +225,11 @@ class Outcome {
     this.updated = true;
     this.notes.push(note);
   }
+  // Curated data that didn't land and isn't a failure: the entry needs review, so it shows in the totals
+  review(note: string) {
+    this.unlanded = true;
+    this.notes.push(note);
+  }
   problem(note: string) {
     // Once: a compilation's missing cover would otherwise be listed per Release
     if (!this.problems.includes(note)) this.problems.push(note);
@@ -229,7 +238,7 @@ class Outcome {
     return this.problems.length > 0;
   }
   result(label: string): EntryResult {
-    const status: Status = this.problems.length ? "unmatched" : this.created ? "created" : this.updated ? "updated" : "unchanged";
+    const status: Status = this.problems.length ? "unmatched" : this.unlanded ? "needs review" : this.created ? "created" : this.updated ? "updated" : "unchanged";
     const detail = (this.problems.length ? this.problems : this.notes).join("; ");
     return detail ? { label, status, detail } : { label, status };
   }
@@ -405,7 +414,7 @@ async function applyEdition(ctx: Context, game: Game, spec: EditionSpec, out: Ou
     // Another IGDB entry's Release on the platform (a GOTY Edition's, or the original's) is left to that entry
     const other = !release && spec.anyEdition ? editions.find((row) => row.releases.some((r) => r.platformId === id)) : undefined;
     if (other) {
-      if (curated.date || curated.dates || curated.cover) out.notes.push(`${what} is under ${other.name} and isn't this entry's IGDB game; not dated`);
+      if (curated.date || curated.dates || curated.cover) out.review(`${what} is under ${other.name} and isn't this entry's IGDB game; not dated`);
       continue;
     }
     const duplicate = release && moveFrom && moveFrom !== target ? moveFrom.releases.find((row) => row.platformId === id) : undefined;
