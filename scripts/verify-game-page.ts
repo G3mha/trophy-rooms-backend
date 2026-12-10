@@ -215,7 +215,7 @@ async function myCopySection() {
   const inLibrary = (user: User, gameId: string, platformId?: string) =>
     prisma.userGame.create({ data: { userId: user.id, gameId, platformId, status: "PLAYING" } });
   await inLibrary(ana, g1.id, p2.id);
-  await Promise.all([inLibrary(cal, g1.id), inLibrary(eve, g1.id), inLibrary(fay, g1.id), inLibrary(hal, g2.id)]);
+  await Promise.all([inLibrary(cal, g1.id), inLibrary(eve, g1.id), inLibrary(fay, g1.id), inLibrary(hal, g1.id), inLibrary(hal, g2.id)]);
 
   await prisma.collectionItem.createMany({
     data: [
@@ -269,6 +269,7 @@ async function myCopySection() {
   check("digital only", (await copy(cal, g1.id))?.isDigital, true);
   check("no collection item", (await copy(eve, g1.id))?.isDigital, null);
   check("a compilation cart for another platform is not a copy", (await copy(hal, g2.id))?.isDigital, null);
+  check("a compilation cart for this platform is a copy", (await copy(hal, g1.id))?.isDigital, false);
   check("first played is the earliest session", (await copy(ana, g1.id))?.firstPlayedOn, "2026-01-20T00:00:00.000Z");
   check("never played", (await copy(cal, g1.id))?.firstPlayedOn, null);
   check("last trophy is ana's latest own tick", (await copy(ana, g1.id))?.lastTrophyAt, latestTick.toISOString());
@@ -289,6 +290,12 @@ async function myCopySection() {
 async function popularGamesSection() {
   console.log("popularGames");
 
+  const popular = async (limit: number) =>
+    (await run<{ popularGames: { id: string }[] }>(null, `query ($limit: Int) { popularGames(limit: $limit) { id } }`, { limit }))
+      .popularGames.map((game) => game.id);
+
+  check("an empty catalog returns nothing", await popular(6), []);
+
   const platform = await makePlatform("popular");
   const makeGame = async (name: string) => {
     const family = await prisma.gameFamily.create({ data: { title: `Verify GP ${name}`, slug: `${PREFIX}${name}` } });
@@ -307,9 +314,6 @@ async function popularGamesSection() {
       status: "BACKLOG" as const,
       createdAt: new Date(Date.now() - daysAgo * day),
     }));
-  await prisma.userGame.createMany({
-    data: [...adds(w2!.id, 3, 1), ...adds(w1.id, 2, 1), ...adds(w3!.id, 1, 1), ...adds(w4!.id, 5, 8)],
-  });
   await prisma.trophy.createMany({
     data: [
       { userId: users[0]!.id, gameId: t1!.id },
@@ -317,10 +321,12 @@ async function popularGamesSection() {
       { userId: users[0]!.id, gameId: t2!.id },
     ],
   });
+  // Production starts here: trophies but no adds this week
+  check("no adds this week: the games with the most trophies", await popular(6), [t1!.id, t2!.id]);
 
-  const popular = async (limit: number) =>
-    (await run<{ popularGames: { id: string }[] }>(null, `query ($limit: Int) { popularGames(limit: $limit) { id } }`, { limit }))
-      .popularGames.map((game) => game.id);
+  await prisma.userGame.createMany({
+    data: [...adds(w2!.id, 3, 1), ...adds(w1.id, 2, 1), ...adds(w3!.id, 1, 1), ...adds(w4!.id, 5, 8)],
+  });
 
   check("this week's adds first, most first", await popular(3), [w2!.id, w1.id, w3!.id]);
   check("topped up by trophies", await popular(6), [w2!.id, w1.id, w3!.id, t1!.id, t2!.id]);
