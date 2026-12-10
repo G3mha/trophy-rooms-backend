@@ -470,7 +470,12 @@ async function verify() {
   // Imports write many completions at one instant; a player's own ticks never share one
   const hank = await makeUser("hank");
   await mark(hank, firstOfficial.id);
-  const bulkAt = new Date();
+  // The import comes after the tick. new Date() right after the mutation can
+  // still read the tick's millisecond, which would make the tick part of the import.
+  const tick = await prisma.userAchievement.findUniqueOrThrow({
+    where: { userId_achievementId: { userId: hank.id, achievementId: firstOfficial.id } },
+  });
+  const bulkAt = new Date(tick.createdAt.getTime() + 1);
   await prisma.userAchievement.createMany({
     data: eligible
       .filter((achievement) => achievement.id !== firstOfficial.id)
