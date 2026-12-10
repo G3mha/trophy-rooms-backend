@@ -3,8 +3,9 @@
  * dates, "Your copy", editions, family platforms, popularGames) end to end,
  * through the real GraphQL schema.
  *
- * It writes fixtures, so it only runs against a database on localhost (see
- * verify-trophy-progress.ts for a recipe):
+ * It writes fixtures, so it only runs against a database on localhost, and
+ * the popularGames checks expect exact lists, so that database must start
+ * empty (see verify-trophy-progress.ts for a recipe):
  *
  *   npx tsx scripts/verify-game-page.ts
  *
@@ -161,6 +162,12 @@ async function earnedAtSection() {
   check("ben's own tick has his date", typeof (await earned(ben, d.id)), "string");
   check("unearned has no date", await earned(ben, a.id), null);
   check("signed out has no date", await earned(null, a.id), null);
+  // Without the rows, a null earnedAt below would only mean "not earned"
+  check(
+    "finishing both lists awarded both Platinums",
+    await prisma.userAchievement.count({ where: { userId: gus.id, achievementId: { in: [plat1.id, plat2.id] } } }),
+    2
+  );
   check("two Platinums awarded together read as bulk", [await earned(gus, plat1.id), await earned(gus, plat2.id)], [null, null]);
   check("gus's own ticks keep their dates", typeof (await earned(gus, d.id)), "string");
 
