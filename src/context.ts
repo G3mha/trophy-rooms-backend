@@ -31,14 +31,15 @@ export async function createContext(request: Request): Promise<Context> {
         where: { supabaseId: identity.id },
       });
 
-      // The catalog restore makes a row with only the Supabase id: fill a
-      // missing email or name from the verified identity, never overwriting one
-      if (user && ((!user.email && identity.email) || (!user.name && identity.name))) {
+      // The catalog restore makes a row with only the Supabase id: its first sign-in
+      // fills the email and a missing name. Keyed on the email, so a name the user
+      // clears later is never refilled
+      if (user && !user.email && identity.email) {
         const found = user;
         user = await prisma.user
           .update({
             where: { id: found.id },
-            data: { email: found.email || identity.email || null, name: found.name ?? identity.name },
+            data: { email: identity.email, name: found.name ?? identity.name },
           })
           // Another row holds the email (it's unique): keep this one as it is
           .catch(() => found);

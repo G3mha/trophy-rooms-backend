@@ -274,6 +274,12 @@ try {
     [other.id, OTHER_EMAIL, "Owner"],
     "a later sign-in never overwrites them"
   );
+  await prisma.user.update({ where: { id: other.id }, data: { name: null } });
+  assert.deepEqual(
+    await signIn({ email: OTHER_EMAIL, user_metadata: { full_name: "Owner" } }),
+    [other.id, OTHER_EMAIL, null],
+    "a name the user cleared stays cleared"
+  );
 
   console.log("verify-account-deletion: all checks passed");
 } finally {
