@@ -2,7 +2,7 @@
 # Rebuild the catalog into one database: every import step in order, each a
 # dry run unless --apply. docs/catalog-rebuild.md is the runbook.
 #
-# Usage: scripts/rebuild-catalog.sh <database-url> [--apply] [--platforms a,b] [--skip-restore] [--keep-going]
+# Usage: scripts/rebuild-catalog.sh <local-database-url> | --env-file <path> <VAR>  [--apply] [--platforms a,b] [--skip-restore] [--keep-going]
 #
 #   --platforms     import only these platform slugs (a smoke run). It implies
 #                   --keep-going, since most curated entries and lists name
@@ -16,10 +16,14 @@
 # Game relations runs twice: again after the curated data, so the Games it
 # creates get their editions, remakes and DLC in the same run.
 # It stops at the first step that exits non-zero and names it. Only
-# 127.0.0.1 or localhost on port 5499 (scripts/local-db.sh) is local; any other
-# URL is refused unless DB_BACKUP names the backup ~/.claude/bin/db-backup made
-# of it. A URL with a host query parameter is always refused, since that
-# parameter, not the URL's host, picks the server.
+# 127.0.0.1 or localhost on port 5499 (scripts/local-db.sh) is local, and only
+# a local database can be given as a URL. Any other is given as --env-file
+# <path> <VAR>, read the way ~/.claude/bin/db-backup reads it, so the URL and
+# its password stay out of the command line. It's refused unless DB_BACKUP
+# names a dump that passes the db-guard hook's test: under ~/Backups/databases,
+# verified by db-backup (its <dump>.json), and less than an hour old. A URL with
+# a host query parameter is always refused, since that parameter, not the
+# URL's host, picks the server.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,23 +31,60 @@ usage() {
   sed -n '5p' "$0" | sed 's/^# //' >&2
   exit 2
 }
-
-URL="${1:-}"
-[[ "$URL" == postgres* ]] || usage
-shift
-
-read -r HOST PORT HOST_PARAM < <(node -e 'const u = new URL(process.argv[1]); console.log(u.hostname, u.port || "-", u.searchParams.has("host"))' "$URL")
-if [ "$HOST_PARAM" != false ]; then
-  echo "Refusing: the URL has a host query parameter, which overrides its host. Give the host in the URL itself." >&2
+refuse() {
+  echo "Refusing: $1" >&2
   exit 1
+}
+
+# db-guard's fresh_backup (~/.claude/hooks/db-guard.py): the dump's real path is under ~/Backups/databases, the
+# <dump>.json db-backup writes next to it says verified, and the dump is less than an hour old
+fresh_backup() {
+  DUMP="${1/#\~/$HOME}" ROOT="$HOME/Backups/databases" node -e '
+    const fs = require("fs");
+    try {
+      const dump = fs.realpathSync(process.env.DUMP);
+      const root = fs.realpathSync(process.env.ROOT) + "/";
+      const verified = JSON.parse(fs.readFileSync(dump + ".json", "utf8")).verified === true;
+      process.exit(dump.startsWith(root) && verified && Date.now() - fs.statSync(dump).mtimeMs < 3600000 ? 0 : 1);
+    } catch {
+      process.exit(1);
+    }
+  '
+}
+
+ENV_FILE=""
+VAR=""
+if [ "${1:-}" = --env-file ]; then
+  ENV_FILE="${2:-}"
+  VAR="${3:-}"
+  [[ -f "$ENV_FILE" && "$VAR" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || usage
+  shift 3
+  # db-backup's read_env_var: the first `[export ]VAR=value` line, trimmed, one pair of matching quotes dropped
+  URL=$(ENV_FILE="$ENV_FILE" VAR="$VAR" node -e '
+    const pattern = new RegExp("^\\s*(?:export\\s+)?" + process.env.VAR + "\\s*=\\s*(.*)$");
+    const line = require("fs").readFileSync(process.env.ENV_FILE, "utf8").split("\n").find((row) => pattern.test(row));
+    if (line === undefined) process.exit(1);
+    let value = pattern.exec(line)[1].trim();
+    if (value.length >= 2 && value[0] === value.at(-1) && "\x27\"".includes(value[0])) value = value.slice(1, -1);
+    console.log(value);
+  ') || refuse "$VAR isn't in $ENV_FILE."
+  [[ "$URL" == postgres* ]] || refuse "$VAR in $ENV_FILE isn't a postgres URL."
+else
+  URL="${1:-}"
+  [[ "$URL" == postgres* ]] || usage
+  shift
 fi
+
+read -r HOST PORT HOST_PARAM < <(URL="$URL" node -e 'const u = new URL(process.env.URL); console.log(u.hostname, u.port || "-", u.searchParams.has("host"))')
+[ "$HOST_PARAM" = false ] || refuse "the URL has a host query parameter, which overrides its host. Give the host in the URL itself."
 if [ "$PORT" != 5499 ] || { [ "$HOST" != 127.0.0.1 ] && [ "$HOST" != localhost ]; }; then
-  if [ -z "${DB_BACKUP:-}" ] || [ ! -f "$DB_BACKUP" ]; then
-    echo "Refusing: $HOST:$PORT isn't the local database (127.0.0.1 or localhost, port 5499). Back it up with ~/.claude/bin/db-backup and rerun with DB_BACKUP=<the dump it printed>." >&2
-    exit 1
-  fi
+  [ -n "$ENV_FILE" ] || refuse "$HOST:$PORT isn't the local database (127.0.0.1 or localhost, port 5499). Give its URL as --env-file <path> <VAR>, so it stays off the command line."
+  fresh_backup "${DB_BACKUP:-}" ||
+    refuse "$HOST:$PORT isn't the local database (127.0.0.1 or localhost, port 5499). Back it up with ~/.claude/bin/db-backup $ENV_FILE $VAR and rerun within the hour with DB_BACKUP=<the dump it printed>."
   echo "Database on $HOST:$PORT, backup $DB_BACKUP"
 fi
+# The steps get the URL from the environment, never as an argument
+export DATABASE_URL="$URL" DIRECT_URL="$URL"
 
 APPLY=""
 PLATFORMS=""
@@ -88,15 +129,15 @@ step() {
   exit $rc
 }
 
-step 01-seed-platforms env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/seed-platforms.ts $APPLY
-step 02-launch-dates env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-platform-release-dates.ts $APPLY
-step 03-platform-games env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-platform-games.ts ${PLATFORM_ARGS[@]+"${PLATFORM_ARGS[@]}"} --plan-out "$RUN/platform-games-plan.csv" $APPLY
-step 04-game-relations env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-game-relations.ts --extras-out "$RUN/extras.csv" $APPLY
-step 05-curated-catalog env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/apply-curated-catalog.ts --switch2-plan "$RUN/platform-games-plan.csv" --switch2-review-out "$RUN/switch-2-editions-to-review.csv" $APPLY
+step 01-seed-platforms npx tsx scripts/seed-platforms.ts $APPLY
+step 02-launch-dates npx tsx scripts/import-platform-release-dates.ts $APPLY
+step 03-platform-games npx tsx scripts/import-platform-games.ts ${PLATFORM_ARGS[@]+"${PLATFORM_ARGS[@]}"} --plan-out "$RUN/platform-games-plan.csv" $APPLY
+step 04-game-relations npx tsx scripts/import-game-relations.ts --extras-out "$RUN/extras.csv" $APPLY
+step 05-curated-catalog npx tsx scripts/apply-curated-catalog.ts --switch2-plan "$RUN/platform-games-plan.csv" --switch2-review-out "$RUN/switch-2-editions-to-review.csv" $APPLY
 # The second run lists every extra, the curated Games' too, so it rewrites the CSV
-step 06-game-relations-again env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-game-relations.ts --extras-out "$RUN/extras.csv" $APPLY
-step 07-achievement-lists env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-achievement-lists.ts $APPLY
-step 08-retroachievements-lists env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/import-retroachievements-lists.ts $APPLY
+step 06-game-relations-again npx tsx scripts/import-game-relations.ts --extras-out "$RUN/extras.csv" $APPLY
+step 07-achievement-lists npx tsx scripts/import-achievement-lists.ts $APPLY
+step 08-retroachievements-lists npx tsx scripts/import-retroachievements-lists.ts $APPLY
 
 if $SKIP_RESTORE; then
   echo "Skipped 09-restore (--skip-restore)" | tee -a "$SUMMARY"
@@ -105,7 +146,7 @@ elif [ -n "$FAILED" ]; then
 elif [ ! -s "$OWNER_FILE" ]; then
   echo "Skipped 09-restore: no owner id in $OWNER_FILE (one line, the owner's Supabase user id)" | tee -a "$SUMMARY"
 else
-  step 09-restore env DATABASE_URL="$URL" DIRECT_URL="$URL" npx tsx scripts/restore-from-app-cache.ts --owner-file "$OWNER_FILE" $APPLY
+  step 09-restore npx tsx scripts/restore-from-app-cache.ts --owner-file "$OWNER_FILE" $APPLY
 fi
 
 if [ -n "$FAILED" ]; then

@@ -5,7 +5,7 @@ This rebuilds the whole catalog, its achievement lists and the owner's data into
 One command runs every step in order:
 
 ```bash
-scripts/rebuild-catalog.sh <database-url> [--apply] [--platforms a,b] [--skip-restore] [--keep-going]
+scripts/rebuild-catalog.sh <local-database-url> [--apply] [--platforms a,b] [--skip-restore] [--keep-going]
 ```
 
 Without `--apply` every step is a dry run. Each step is idempotent, so a second `--apply` should report 0 created and 0 updated everywhere.
@@ -23,11 +23,11 @@ Without `--apply` every step is a dry run. Each step is idempotent, so a second 
 
 - `.env` has `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` and `RETROACHIEVEMENTS_API_KEY`. Never print them.
 - `../recovery-2026-12-09/owner-id.txt` holds the owner's Supabase user id on one line. It's outside the repo and never committed. The restore reads it with `--owner-file`, so the id never shows up in a command line. Without it the restore is skipped with a message.
-- Only 127.0.0.1 or localhost on port 5499 counts as local. On any other database, back it up first. The script refuses to start otherwise, and it always refuses a URL with a `host` query parameter, since that parameter picks the server:
+- Only 127.0.0.1 or localhost on port 5499 counts as local, and only a local database can be given as a URL. Any other database is named by an env file and a variable, so its URL and password never show up in a command line or in `ps`. Back it up first. The script refuses to start unless `DB_BACKUP` names a dump that `db-backup` made under `~/Backups/databases`, verified, less than an hour ago. That's the same test the db-guard hook uses. It always refuses a URL with a `host` query parameter, since that parameter picks the server:
 
   ```bash
   ~/.claude/bin/db-backup <path/to/.env> DATABASE_URL
-  DB_BACKUP=<the path it printed> scripts/rebuild-catalog.sh <production-url> --apply
+  DB_BACKUP=<the path it printed> scripts/rebuild-catalog.sh --env-file <path/to/.env> DATABASE_URL --apply
   ```
 
 ## The run folder
