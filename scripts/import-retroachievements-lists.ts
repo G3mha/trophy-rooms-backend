@@ -13,7 +13,8 @@
  * - A description override applies while RetroAchievements still has the old
  *   text; otherwise it's reported.
  * - The game's Platinum is appended when the RetroAchievements list is the
- *   game's only gating list. It's derived, never ticked (notPlatinum).
+ *   game's only curated gating list (a user's published custom list doesn't
+ *   count). It's derived, never ticked (notPlatinum).
  * - Icons are checked as import-achievement-lists.ts checks them, except
  *   RetroAchievements' own badges, whose URLs come from its API (R47).
  * - An achievement RetroAchievements renamed or dropped that runs have
@@ -95,8 +96,9 @@ export async function importRetroAchievementsLists(db: PrismaClient, options: Ra
 
     const platinum = platinums[slug];
     if (platinum) {
+      // Curated lists only: a user's published custom list gates too, but it mustn't take the Platinum away on a rerun
       const others = await db.achievementSet.count({
-        where: { gameId: game.id, ...trophyEligibleSetWhere, NOT: { title: RA_LIST_TITLE, type: AchievementSetType.OFFICIAL, createdByUserId: null } },
+        where: { gameId: game.id, ...trophyEligibleSetWhere, createdByUserId: null, NOT: { title: RA_LIST_TITLE, type: AchievementSetType.OFFICIAL } },
       });
       if (others === 0) achievements = [...achievements, { ...platinum, tier: AchievementTier.PLATINUM }];
       else report.noPlatinum.push(slug);

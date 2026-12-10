@@ -329,6 +329,26 @@ try {
     check("a second apply changes nothing", again.totals, { lists: 0, created: 0, updated: 0, deleted: 0, settled: 0 });
     check("and checks no badge (R46)", checkedAgain, []);
     check("and reports every list unchanged", again.entries.slice(0, 4).map((entry) => entry.status), ["unchanged", "unchanged", "unchanged", "unchanged"]);
+    // A user's published custom list gates the trophy too, but it isn't curated, so a rerun keeps the Platinum
+    const fan = await prisma.user.create({ data: { supabaseId: "verify-ra-custom" } });
+    await prisma.achievementSet.create({
+      data: {
+        gameId: star.game.id,
+        title: "My Star Quest list",
+        type: AchievementSetType.CUSTOM,
+        visibility: AchievementSetVisibility.PUBLIC,
+        countsTowardTrophy: true,
+        createdByUserId: fan.id,
+        releases: { connect: star.releases.map((id) => ({ id })) },
+        achievements: { create: [{ title: "My own goal", tier: BRONZE }] },
+      },
+    });
+    const withCustom = await importRetroAchievementsLists(prisma, { ...options, apply: true });
+    check(
+      "a user's published custom list isn't another gating list, so a rerun keeps the Platinum",
+      [withCustom.noPlatinum, withCustom.totals.deleted, (await raList(star.game.id))!.achievements.at(-1)?.tier],
+      [["twin-lists"], 0, PLATINUM]
+    );
     const resolvedOnly = await importRetroAchievementsLists(prisma, { ...options, games: [STAR, DOUBLE] });
     check("unresolved ids alone don't fail the run", [resolvedOnly.failed, resolvedOnly.unresolved], [false, ["double-trouble"]]);
   }

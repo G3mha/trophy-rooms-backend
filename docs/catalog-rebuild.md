@@ -131,7 +131,7 @@ Same report as step 07, except that it doesn't check RetroAchievements' badge UR
 - `UNRESOLVED`: a set with no RetroAchievements id yet, with its candidates. Pick one in `scripts/data/retroachievements-games.ts`.
 - `COUNT`: the set's size differs from what the finder saw or from the owner's cached library. Reported, not a failure.
 - `OVERRIDE`: a description override whose text RetroAchievements has changed.
-- `NO PLATINUM`: the game has another gating list, so no Platinum was added.
+- `NO PLATINUM`: the game has another curated gating list, so no Platinum was added. A user's published custom list doesn't count.
 
 RetroAchievements calls are spaced 500 ms apart and retried twice (1 s, then 2 s) on a 429 or 5xx. Each request times out after 30 s. With no answer at all (DNS down, a reset connection, the timeout), a call keeps retrying with backoff up to 30 s, for about five minutes from its first failure, before the step fails. A missing key or an answer that isn't JSON fails at once. IGDB calls work the same way.
 
