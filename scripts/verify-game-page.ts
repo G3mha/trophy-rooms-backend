@@ -167,10 +167,130 @@ async function earnedAtSection() {
   await cleanup();
 }
 
+type Copy = {
+  platform: { id: string } | null;
+  isDigital: boolean | null;
+  firstPlayedOn: string | null;
+  lastTrophyAt: string | null;
+} | null;
+
+async function myCopySection() {
+  console.log("myCopy, editions and family platforms");
+
+  const [p1, p2] = await Promise.all([makePlatform("copy-1"), makePlatform("copy-2")]);
+  const family = await prisma.gameFamily.create({ data: { title: "Verify GP Copy", slug: `${PREFIX}copy` } });
+  const g1 = await prisma.game.create({ data: { gameFamilyId: family.id, platformId: p1.id } });
+  const g2 = await prisma.game.create({ data: { gameFamilyId: family.id, platformId: p2.id } });
+  // A compilation released on both platforms that contains the family
+  const bundle = await prisma.bundle.create({
+    data: {
+      name: "Verify GP Compilation",
+      slug: `${PREFIX}compilation`,
+      type: "COLLECTION",
+      platforms: { connect: [{ id: p1.id }, { id: p2.id }] },
+      gameFamilies: { connect: { id: family.id } },
+    },
+  });
+  await prisma.gameVersion.create({
+    data: { name: "Deluxe Edition", slug: `${PREFIX}deluxe`, games: { connect: { id: g1.id } } },
+  });
+  await prisma.gameVersion.create({
+    data: { name: "Standard", slug: `${PREFIX}standard`, isDefault: true, games: { connect: { id: g1.id } } },
+  });
+  const set = await prisma.achievementSet.create({
+    data: {
+      title: "Official",
+      type: AchievementSetType.OFFICIAL,
+      visibility: AchievementSetVisibility.PUBLIC,
+      gameFamilyId: family.id,
+      achievements: { create: ["A", "B", "C", "D", "E"].map((title) => ({ title })) },
+    },
+    include: { achievements: { orderBy: { title: "asc" } } },
+  });
+  const [a, b, c, d, e] = set.achievements as [(typeof set.achievements)[number], ...(typeof set.achievements)[number][]];
+
+  const [ana, ben, cal, dee, eve, fay, hal] = (await Promise.all(
+    ["ana", "ben", "cal", "dee", "eve", "fay", "hal"].map(makeUser)
+  )) as [User, User, User, User, User, User, User];
+  const inLibrary = (user: User, gameId: string, platformId?: string) =>
+    prisma.userGame.create({ data: { userId: user.id, gameId, platformId, status: "PLAYING" } });
+  await inLibrary(ana, g1.id, p2.id);
+  await Promise.all([inLibrary(cal, g1.id), inLibrary(eve, g1.id), inLibrary(fay, g1.id), inLibrary(hal, g2.id)]);
+
+  await prisma.collectionItem.createMany({
+    data: [
+      // No platform recorded on the item: the compilation's platforms decide
+      { userId: ana.id, bundleId: bundle.id, hasDisc: true },
+      { userId: ana.id, gameId: g1.id, platformId: p1.id, isDigital: true },
+      { userId: cal.id, gameId: g1.id, platformId: p1.id, isDigital: true },
+      { userId: dee.id, gameId: g1.id, platformId: p1.id },
+      // hal's cart is the P1 release, so it isn't a copy of his P2 game
+      { userId: hal.id, bundleId: bundle.id, platformId: p1.id, hasDisc: true },
+    ],
+  });
+  await prisma.playSession.createMany({
+    data: [
+      { userId: ana.id, gameId: g1.id, playedOn: new Date("2026-03-05"), minutes: 30 },
+      { userId: ana.id, gameId: g1.id, playedOn: new Date("2026-01-20"), minutes: 45 },
+    ],
+  });
+
+  await mark(ana, a!.id);
+  await mark(ana, b!.id);
+  const latestTick = (
+    await prisma.userAchievement.findUniqueOrThrow({
+      where: { userId_achievementId: { userId: ana.id, achievementId: b!.id } },
+    })
+  ).createdAt;
+  // An import newer than her last tick still isn't a trophy date
+  const importedAt = new Date(Date.now() + 60_000);
+  await prisma.userAchievement.createMany({
+    data: [c!.id, d!.id].map((achievementId) => ({ userId: ana.id, achievementId, createdAt: importedAt })),
+  });
+  await mark(ben, e!.id);
+  await prisma.userAchievement.createMany({
+    data: [a!.id, b!.id].map((achievementId) => ({ userId: fay.id, achievementId, createdAt: importedAt })),
+  });
+
+  const copy = async (user: User | null, gameId: string) =>
+    (
+      await run<{ game: { myCopy: Copy } }>(
+        user,
+        `query ($id: ID!) { game(id: $id) { myCopy { platform { id } isDigital firstPlayedOn lastTrophyAt } } }`,
+        { id: gameId }
+      )
+    ).game.myCopy;
+
+  check("signed out has no copy", await copy(null, g1.id), null);
+  check("no library entry, no copy", await copy(dee, g1.id), null);
+  check("platform is where ana plays it", (await copy(ana, g1.id))?.platform?.id, p2.id);
+  check("no platform set", (await copy(eve, g1.id))?.platform, null);
+  check("a physical compilation makes it physical", (await copy(ana, g1.id))?.isDigital, false);
+  check("digital only", (await copy(cal, g1.id))?.isDigital, true);
+  check("no collection item", (await copy(eve, g1.id))?.isDigital, null);
+  check("a compilation cart for another platform is not a copy", (await copy(hal, g2.id))?.isDigital, null);
+  check("first played is the earliest session", (await copy(ana, g1.id))?.firstPlayedOn, "2026-01-20T00:00:00.000Z");
+  check("never played", (await copy(cal, g1.id))?.firstPlayedOn, null);
+  check("last trophy is ana's latest own tick", (await copy(ana, g1.id))?.lastTrophyAt, latestTick.toISOString());
+  check("bulk rows don't count as last trophy", (await copy(fay, g1.id))?.lastTrophyAt, null);
+  check("no trophies, no last trophy", (await copy(eve, g1.id))?.lastTrophyAt, null);
+
+  const page = await run<{
+    game: { versions: { name: string }[]; gameFamily: { platforms: { slug: string }[] } };
+  }>(null, `query ($id: ID!) { game(id: $id) { versions { name } gameFamily { platforms { slug } } } }`, {
+    id: g1.id,
+  });
+  check("editions reachable", page.game.versions.map((v) => v.name), ["Standard", "Deluxe Edition"]);
+  check("family platforms reachable", page.game.gameFamily.platforms.map((p) => p.slug).sort(), [p1.slug, p2.slug].sort());
+
+  await cleanup();
+}
+
 async function main() {
   await cleanup();
   try {
     await earnedAtSection();
+    await myCopySection();
   } finally {
     await cleanup();
   }

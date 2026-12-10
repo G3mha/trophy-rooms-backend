@@ -1,6 +1,7 @@
 import { builder, MutationErrorRef } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
+import { bulkMarkedTimes } from "../../lib/earned-dates.js";
 import { notPlatinum, trophyEligibleSetWhere, trophySetsFirstOrderBy } from "../../lib/trophies.js";
 
 // GameType enum for categorizing games (base games, fangames, ROM hacks, mods, DLCs, expansions)
@@ -8,9 +9,110 @@ export const GameTypeEnum = builder.enumType("GameType", {
   values: ["BASE_GAME", "FANGAME", "ROM_HACK", "MOD", "DLC", "EXPANSION"] as const,
 });
 
+// The signed-in player's copy of a game, from their library entry. Each field
+// runs its own query, so a page only pays for what it selects.
+const GameCopy = builder.objectRef<{
+  userId: string;
+  gameId: string;
+  gameFamilyId: string | null;
+  gamePlatformId: string | null;
+  platformId: string | null;
+}>("GameCopy");
+
+GameCopy.implement({
+  fields: (t) => ({
+    // Where they play it, which can differ from the game's own platform
+    platform: t.prismaField({
+      type: "Platform",
+      nullable: true,
+      resolve: (query, copy, _args, ctx) =>
+        copy.platformId ? ctx.prisma.platform.findUnique({ ...query, where: { id: copy.platformId } }) : null,
+    }),
+    // Null without a collection item. Owning any physical copy, a compilation
+    // cart included, reads as physical.
+    isDigital: t.boolean({
+      nullable: true,
+      resolve: async (copy, _args, ctx) => {
+        const compilation =
+          copy.gameFamilyId && copy.gamePlatformId
+            ? [
+                {
+                  bundle: { gameFamilies: { some: { id: copy.gameFamilyId } } },
+                  // The item's platform when it has one; a compilation sold on
+                  // several platforms is otherwise a copy on each of them
+                  OR: [
+                    { platformId: copy.gamePlatformId },
+                    { platformId: null, bundle: { platforms: { some: { id: copy.gamePlatformId } } } },
+                  ],
+                },
+              ]
+            : [];
+        const items = await ctx.prisma.collectionItem.findMany({
+          where: { userId: copy.userId, OR: [{ gameId: copy.gameId }, ...compilation] },
+          select: { isDigital: true },
+        });
+        return items.length > 0 ? items.every((item) => item.isDigital) : null;
+      },
+    }),
+    firstPlayedOn: t.field({
+      type: "DateTime",
+      nullable: true,
+      resolve: async (copy, _args, ctx) => {
+        const first = await ctx.prisma.playSession.aggregate({
+          where: { userId: copy.userId, gameId: copy.gameId },
+          _min: { playedOn: true },
+        });
+        return first._min.playedOn;
+      },
+    }),
+    // The latest dated completion in the family's lists: bulk-imported ones
+    // carry the import's time (see lib/earned-dates.ts)
+    lastTrophyAt: t.field({
+      type: "DateTime",
+      nullable: true,
+      resolve: async (copy, _args, ctx) => {
+        if (!copy.gameFamilyId) return null;
+        const [rows, bulk] = await Promise.all([
+          ctx.prisma.userAchievement.findMany({
+            where: {
+              userId: copy.userId,
+              achievement: { achievementSet: { gameFamilyId: copy.gameFamilyId, AND: [visibleSetWhere(ctx.user)] } },
+            },
+            orderBy: { createdAt: "desc" },
+            select: { createdAt: true },
+          }),
+          bulkMarkedTimes(ctx),
+        ]);
+        return rows.find((row) => !bulk.has(row.createdAt.getTime()))?.createdAt ?? null;
+      },
+    }),
+  }),
+});
+
 builder.prismaObject("Game", {
   fields: (t) => ({
     id: t.exposeID("id"),
+    // The signed-in player's copy; null when signed out or not in their library
+    myCopy: t.field({
+      type: GameCopy,
+      nullable: true,
+      select: { gameFamilyId: true, platformId: true },
+      resolve: async (game, _args, ctx) => {
+        if (!ctx.user) return null;
+        const entry = await ctx.prisma.userGame.findUnique({
+          where: { userId_gameId: { userId: ctx.user.id, gameId: game.id } },
+          select: { platformId: true },
+        });
+        if (!entry) return null;
+        return {
+          userId: ctx.user.id,
+          gameId: game.id,
+          gameFamilyId: game.gameFamilyId,
+          gamePlatformId: game.platformId,
+          platformId: entry.platformId,
+        };
+      },
+    }),
 
     // Link to GameFamily
     gameFamily: t.relation("gameFamily", { nullable: true }),
