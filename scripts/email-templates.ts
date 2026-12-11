@@ -92,7 +92,7 @@ const notMeWarning = row(
   28,
   `        <table cellpadding="0" cellspacing="0" width="100%"><tr>
           <td style="background-color:#fef2f2;border-radius:12px;padding:14px 18px;" align="center">
-            <span style="font-size:13px;line-height:19px;color:#b91c1c;">Didn't do this? Reset your password immediately and contact <a href="mailto:${SUPPORT}" style="color:#b91c1c;font-weight:600;">${SUPPORT}</a> &mdash; someone may have access to your account.</span>
+            <span style="font-size:13px;line-height:19px;color:#b91c1c;">Didn't do this? Reset your password immediately and contact <a href="mailto:${SUPPORT}" style="color:#b91c1c;font-weight:600;">${SUPPORT}</a>. Someone may have access to your account.</span>
           </td>
         </tr></table>`
 );
@@ -116,7 +116,7 @@ const EMAILS: Record<string, { subject: string; rows: string[] }> = {
       title("Confirm it's you"),
       intro("You're about to make a sensitive change to your Trophy Rooms account. Enter this code to confirm it's really you."),
       codeBox,
-      note("If you didn't try to change anything, please reset your password immediately &mdash; someone may have access to your account."),
+      note("If you didn't try to change anything, please reset your password immediately. Someone may have access to your account."),
     ],
   },
   magic_link: {
@@ -124,7 +124,7 @@ const EMAILS: Record<string, { subject: string; rows: string[] }> = {
     rows: [
       title("Your sign-in link"),
       intro("Tap the button below to sign in to Trophy Rooms. No password needed."),
-      button("Sign In to Trophy Rooms"),
+      button("Sign in to Trophy Rooms"),
       altCode,
       note("This link expires in 1 hour and can only be used once. If you didn't request it, you can safely ignore this email."),
     ],
@@ -134,7 +134,7 @@ const EMAILS: Record<string, { subject: string; rows: string[] }> = {
     rows: [
       title("Reset your password"),
       intro("Someone requested a password reset for this account. If it was you, tap the button below to choose a new password."),
-      button("Reset Password"),
+      button("Reset password"),
       altCode,
       note("This link expires in 1 hour. If you didn't request a reset, your password is safe and you can ignore this email."),
     ],
@@ -144,17 +144,17 @@ const EMAILS: Record<string, { subject: string; rows: string[] }> = {
     rows: [
       title("Confirm your new email"),
       intro('You asked to change your Trophy Rooms email to <strong style="color:#18181b;">{{ .NewEmail }}</strong>. Confirm the change below.'),
-      button("Confirm New Email"),
+      button("Confirm new email"),
       altCode,
-      note("If you didn't request this change, please reset your password immediately &mdash; someone may have access to your account."),
+      note("If you didn't request this change, please reset your password immediately. Someone may have access to your account."),
     ],
   },
   invite: {
     subject: "You're invited to Trophy Rooms",
     rows: [
       title("You're invited to Trophy Rooms"),
-      intro("You've been invited to join Trophy Rooms &mdash; track your games, trophies, and physical collection across every platform."),
-      button("Accept Invitation"),
+      intro("You've been invited to join Trophy Rooms, where you can track your games, trophies, and physical collection across every platform."),
+      button("Accept invitation"),
       note("This invitation was sent to {{ .Email }}. If you weren't expecting it, you can safely ignore this email."),
     ],
   },
