@@ -70,6 +70,10 @@ builder.prismaObject("Achievement", {
     // Every path to an achievement already passed its list's visibility
     achievementSet: t.relation("achievementSet", { nullable: false }),
     // The share of the list's players who ticked it, 0 to 100
-    earnedPercent: t.float({ nullable: true, resolve: (achievement, _args, ctx) => loadEarnedPercent(ctx, achievement) }),
+    earnedPercent: t.float({
+      nullable: true,
+      description: "Percent, 0 to 100; null when nobody has played a release the list links to",
+      resolve: (achievement, _args, ctx) => loadEarnedPercent(ctx, achievement),
+    }),
   }),
 });

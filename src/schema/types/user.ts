@@ -53,7 +53,10 @@ UserStats.implement({
     goldCount: t.exposeInt("goldCount", { nullable: false }),
     silverCount: t.exposeInt("silverCount", { nullable: false }),
     bronzeCount: t.exposeInt("bronzeCount", { nullable: false }),
-    completionRate: t.exposeFloat("completionRate", { nullable: false }),
+    completionRate: t.exposeFloat("completionRate", {
+      nullable: false,
+      description: "Percent, 0 to 100, one decimal; releases with only a backlog run don't count",
+    }),
   }),
 });
 

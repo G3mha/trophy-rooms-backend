@@ -1,6 +1,10 @@
 type Achievement {
   achievementSet: AchievementSet!
   description: String
+
+  """
+  Percent, 0 to 100; null when nobody has played a release the list links to
+  """
   earnedPercent: Float
   iconUrl: String
   id: ID
@@ -367,7 +371,10 @@ type Game {
   slug: String
   title: String
   trophyCount: Int!
-  trophyHolders(first: Int = 20): [Trophy!]!
+  trophyHolders(
+    """At most 50"""
+    first: Int = 20
+  ): [Trophy!]!
   type: GameType
 }
 
@@ -640,7 +647,14 @@ type PublicUser {
 }
 
 type Query {
-  achievementSets(after: ID, first: Int = 50, gameId: ID, search: String): [AchievementSet!]!
+  achievementSets(
+    after: ID
+
+    """At most 100"""
+    first: Int = 50
+    gameId: ID
+    search: String
+  ): [AchievementSet!]!
   activityFeed(limit: Int = 30): [ActivityEntry!]
   autocomplete(limit: Int = 10, query: String!): [AutocompleteItem!]
   autocompleteAchievements(limit: Int = 10, query: String!): [AchievementAutocompleteItem!]
@@ -650,7 +664,18 @@ type Query {
   dlc(id: ID!): DLC
   fastestCompletions(limit: Int = 10): [FastestCompletionEntry!]
   game(id: ID, slug: String): Game
-  games(after: String, before: String, first: Int, hasAchievements: Boolean, last: Int, orderBy: GameOrderBy, platformSlug: String, search: String): QueryGamesConnection
+  games(
+    after: String
+    before: String
+    first: Int
+    hasAchievements: Boolean
+    last: Int
+
+    """Omit with `search` to sort by relevance"""
+    orderBy: GameOrderBy
+    platformSlug: String
+    search: String
+  ): QueryGamesConnection
   globalSearch(limit: Int = 20, query: String!): GlobalSearchResults
   isInBuylist(productId: ID, releaseId: ID): Boolean
   isInSellList(copyId: ID!): Boolean
@@ -668,10 +693,21 @@ type Query {
   myTrophies(after: String, before: String, first: Int, last: Int): QueryMyTrophiesConnection
   platform(slug: String!): Platform
   platforms: [Platform!]
-  popularGames(limit: Int = 6): [Game!]!
+  popularGames(
+    """At most 50"""
+    limit: Int = 6
+  ): [Game!]!
   product(id: ID!): Product
   productByBarcode(barcode: String!): Product
-  products(after: ID, first: Int = 50, platformSlug: String, releaseId: ID, search: String): [Product!]!
+  products(
+    after: ID
+
+    """At most 100"""
+    first: Int = 50
+    platformSlug: String
+    releaseId: ID
+    search: String
+  ): [Product!]!
   recentRunActivity(limit: Int = 20): [ActivityEntry!]
   recentTrophyActivity(limit: Int = 10): [ActivityEntry!]
   release(id: ID!): Release
@@ -680,7 +716,14 @@ type Query {
   sellListStats: SellListStats
   user(id: ID!): User
   userBuylist(filter: BuylistFilterInput, orderBy: BuylistOrderBy, userId: ID!): [BuylistItem!]
-  userRuns(after: ID, first: Int = 50, status: RunStatus, userId: ID!): [Run!]!
+  userRuns(
+    after: ID
+
+    """At most 100"""
+    first: Int = 50
+    status: RunStatus
+    userId: ID!
+  ): [Run!]!
   userTrophies(after: String, before: String, first: Int, last: Int, userId: ID!): QueryUserTrophiesConnection
   users(after: String, before: String, first: Int, last: Int, search: String): QueryUsersConnection
 }
@@ -751,7 +794,10 @@ type Release {
   platform: Platform
   products: [Product!]
   releaseDates: [ReleaseDate!]
-  trophies(first: Int = 20): [Trophy!]!
+  trophies(
+    """At most 50"""
+    first: Int = 20
+  ): [Trophy!]!
 }
 
 type ReleaseDate {
@@ -762,16 +808,26 @@ type ReleaseDate {
 type Run {
   achievements: [RunAchievement!]
   completedAt: DateTime
+
+  """The run's owner only: null for other viewers"""
   copy: Copy
+
+  """The run's owner only: null for other viewers"""
   device: Platform
   finishedAt: DateTime
   id: ID
+
+  """The run's owner only: null for other viewers"""
   method: PlayMethod
+
+  """The run's owner only: null for other viewers"""
   notes: String
   progress: RunProgress
   release: Release
   startedAt: DateTime
   status: RunStatus
+
+  """The run's owner only: null for other viewers"""
   subscription: RunSubscription
 }
 
@@ -1052,6 +1108,10 @@ type UserSocialLink {
 
 type UserStats {
   bronzeCount: Int!
+
+  """
+  Percent, 0 to 100, one decimal; releases with only a backlog run don't count
+  """
   completionRate: Float!
   goldCount: Int!
   silverCount: Int!

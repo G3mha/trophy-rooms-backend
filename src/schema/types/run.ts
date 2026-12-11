@@ -28,6 +28,8 @@ builder.prismaObject("RunAchievement", {
 // Runs are public (userRuns, trophies on profiles), so the copy (price, notes),
 // the run's notes, and how it was played (subscription, device, method) are the
 // owner's only
+const OWNER_ONLY = "The run's owner only: null for other viewers";
+
 export const RunObject = builder.prismaObject("Run", {
   fields: (t) => ({
     id: t.exposeID("id"),
@@ -36,23 +38,27 @@ export const RunObject = builder.prismaObject("Run", {
     device: t.field({
       type: PlatformObject,
       nullable: true,
+      description: OWNER_ONLY,
       select: (_args, _ctx, nestedSelection) => ({ device: nestedSelection(true) }),
       resolve: (run, _args, ctx) => (run.userId === ctx.user?.id ? run.device : null),
     }),
     method: t.field({
       type: PlayMethodEnum,
       nullable: true,
+      description: OWNER_ONLY,
       resolve: (run, _args, ctx) => (run.userId === ctx.user?.id ? run.method : null),
     }),
     copy: t.prismaField({
       type: "Copy",
       nullable: true,
+      description: OWNER_ONLY,
       resolve: (query, run, _args, ctx) =>
         run.copyId && run.userId === ctx.user?.id ? ctx.prisma.copy.findUnique({ ...query, where: { id: run.copyId } }) : null,
     }),
     subscription: t.field({
       type: SubscriptionEnum,
       nullable: true,
+      description: OWNER_ONLY,
       resolve: (run, _args, ctx) => (run.userId === ctx.user?.id ? run.subscription : null),
     }),
     status: t.expose("status", { type: RunStatusEnum }),
@@ -60,7 +66,7 @@ export const RunObject = builder.prismaObject("Run", {
     finishedAt: t.expose("finishedAt", { type: "DateTime", nullable: true }),
     // Set when every gating list is ticked; independent of status
     completedAt: t.expose("completedAt", { type: "DateTime", nullable: true }),
-    notes: t.string({ nullable: true, resolve: (run, _args, ctx) => (run.userId === ctx.user?.id ? run.notes : null) }),
+    notes: t.string({ nullable: true, description: OWNER_ONLY, resolve: (run, _args, ctx) => (run.userId === ctx.user?.id ? run.notes : null) }),
     // Batched per request: a list of runs costs a fixed number of queries
     progress: t.field({ type: RunProgress, resolve: (run, _args, ctx) => loadRunProgress(ctx, run) }),
     // Ticks in lists the viewer can't see (someone's private list) stay hidden

@@ -38,7 +38,7 @@ builder.queryField("achievementSets", (t) =>
     args: {
       gameId: t.arg.id(),
       search: t.arg.string(),
-      first: t.arg.int({ defaultValue: 50 }),
+      first: t.arg.int({ defaultValue: 50, description: "At most 100" }),
       after: t.arg.id(),
     },
     resolve: (query, _root, args, ctx) => {
@@ -143,7 +143,7 @@ builder.queryField("games", (t) =>
       search: t.arg.string(),
       platformSlug: t.arg.string(),
       // Omitted: a search ranks by relevance, browsing by title
-      orderBy: t.arg({ type: GameOrderBy }),
+      orderBy: t.arg({ type: GameOrderBy, description: "Omit with `search` to sort by relevance" }),
       // Whether the game has an achievement that counts toward a trophy (achievementCount > 0)
       hasAchievements: t.arg.boolean(),
     },
@@ -177,7 +177,7 @@ builder.queryField("popularGames", (t) =>
   t.prismaField({
     type: ["Game"],
     nullable: { list: false, items: false },
-    args: { limit: t.arg.int({ defaultValue: 6 }) },
+    args: { limit: t.arg.int({ defaultValue: 6, description: "At most 50" }) },
     resolve: async (query, _root, args, ctx) => {
       const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
       const rows = await ctx.prisma.$queryRaw<{ id: string }[]>`

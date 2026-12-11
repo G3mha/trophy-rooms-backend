@@ -31,7 +31,7 @@ builder.queryField("userRuns", (t) =>
     args: {
       userId: t.arg.id({ required: true }),
       status: t.arg({ type: RunStatusEnum }),
-      first: t.arg.int({ defaultValue: 50 }),
+      first: t.arg.int({ defaultValue: 50, description: "At most 100" }),
       after: t.arg.id(),
     },
     resolve: (query, _root, args, ctx) =>

@@ -36,7 +36,7 @@ builder.queryField("products", (t) =>
       search: t.arg.string(),
       // The platform the product is sold for, not its releases'
       platformSlug: t.arg.string(),
-      first: t.arg.int({ defaultValue: 50 }),
+      first: t.arg.int({ defaultValue: 50, description: "At most 100" }),
       after: t.arg.id(),
     },
     resolve: (query, _root, args, ctx) => {

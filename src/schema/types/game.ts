@@ -59,7 +59,7 @@ builder.prismaObject("Game", {
     trophyHolders: t.prismaField({
       type: ["Trophy"],
       nullable: { list: false, items: false },
-      args: { first: t.arg.int({ defaultValue: 20 }) },
+      args: { first: t.arg.int({ defaultValue: 20, description: "At most 50" }) },
       resolve: async (query, game, args, ctx) => {
         const newest = await ctx.prisma.$queryRaw<{ id: string }[]>`
           SELECT id FROM (

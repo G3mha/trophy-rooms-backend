@@ -43,7 +43,7 @@ builder.prismaObject("Release", {
     // Who holds the release's trophy, newest first
     trophies: t.relation("trophies", {
       nullable: false,
-      args: { first: t.arg.int({ defaultValue: 20 }) },
+      args: { first: t.arg.int({ defaultValue: 20, description: "At most 50" }) },
       query: (args) => ({ orderBy: trophiesNewestFirst, take: holdersTake(args.first) }),
     }),
     // The lists the release's trophy asks for
