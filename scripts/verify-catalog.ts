@@ -719,7 +719,13 @@ check(
 );
 
 // "Echo" is the closer match, though "Delta Echo" comes first by title
-check("search keeps its ranking and ignores orderBy", await browseSlugs({ search: "echo", orderBy: "TITLE_ASC" }), ["echo", "delta-echo"]);
+check("search without orderBy ranks by relevance", await browseSlugs({ search: "echo" }), ["echo", "delta-echo"]);
+// "Delta Echo" is the closer match, though Echo is newer
+check(
+  "search with orderBy: CREATED_AT_DESC returns newest first",
+  [await browseSlugs({ search: "delta echo" }), await browseSlugs({ search: "delta echo", orderBy: "CREATED_AT_DESC" })],
+  [["delta-echo", "echo"], ["echo", "delta-echo"]]
+);
 check(
   "search with hasAchievements",
   await browsePage({ search: "echo", hasAchievements: true }).then((page) => [page.totalCount, page.edges.map((edge) => edge.node.slug)], orError),

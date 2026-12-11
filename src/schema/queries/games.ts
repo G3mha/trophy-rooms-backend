@@ -142,8 +142,8 @@ builder.queryField("games", (t) =>
     args: {
       search: t.arg.string(),
       platformSlug: t.arg.string(),
-      // Ignored with a search, whose results stay ranked by relevance
-      orderBy: t.arg({ type: GameOrderBy, defaultValue: "TITLE_ASC" }),
+      // Omitted: a search ranks by relevance, browsing by title
+      orderBy: t.arg({ type: GameOrderBy }),
       // Whether the game has an achievement that counts toward a trophy (achievementCount > 0)
       hasAchievements: t.arg.boolean(),
     },
@@ -157,7 +157,11 @@ builder.queryField("games", (t) =>
     },
     resolve: async (query, _root, args, ctx) => {
       const ranked = args.search ? await searchGames(ctx.prisma, args.search) : null;
-      const order = ranked ? { columns: [Prisma.sql`array_position(${ranked}::text[], id)`] } : ORDERS[args.orderBy ?? "TITLE_ASC"];
+      const order = args.orderBy
+        ? ORDERS[args.orderBy]
+        : ranked
+          ? { columns: [Prisma.sql`array_position(${ranked}::text[], id)`] }
+          : ORDERS.TITLE_ASC;
       const ids = await pageIds(ctx.prisma, gamesWhere(args, ranked), order, query.take, query.cursor?.id);
       const rows = await ctx.prisma.game.findMany({ ...query, take: undefined, skip: undefined, cursor: undefined, where: { id: { in: ids } } });
       return inOrder(ids, rows);

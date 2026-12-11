@@ -650,7 +650,7 @@ type Query {
   dlc(id: ID!): DLC
   fastestCompletions(limit: Int = 10): [FastestCompletionEntry!]
   game(id: ID, slug: String): Game
-  games(after: String, before: String, first: Int, hasAchievements: Boolean, last: Int, orderBy: GameOrderBy = TITLE_ASC, platformSlug: String, search: String): QueryGamesConnection
+  games(after: String, before: String, first: Int, hasAchievements: Boolean, last: Int, orderBy: GameOrderBy, platformSlug: String, search: String): QueryGamesConnection
   globalSearch(limit: Int = 20, query: String!): GlobalSearchResults
   isInBuylist(productId: ID, releaseId: ID): Boolean
   isInSellList(copyId: ID!): Boolean
