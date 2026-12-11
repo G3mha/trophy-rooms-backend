@@ -962,6 +962,9 @@ try {
     const page2 = await page(`, first: 2, after: "${page1[1]}"`);
     const page3 = await page(`, first: 2, after: "${page2[1]}"`);
     check("first and after page through the same list", [page1.length, [...page1, ...page2, ...page3]], [2, listedForB.map((row) => row.id)]);
+    // A's first run is the oldest; editing its private notes mustn't move it up for B
+    await prisma.run.update({ where: { id: done.id }, data: { notes: "Secret" } });
+    check("userRuns lists the newest-added run first, however recently one was edited", (await userRuns(b)).map((row) => row.id).at(-1), done.id);
     check(
       "userRuns with progress and device costs one run query, one grouped tick count and one total per release",
       (await counted(b, `query($id: ID!) { userRuns(userId: $id) { id device { id } progress { ticked total } } }`, { id: a.user.id })).queries,

@@ -38,7 +38,8 @@ builder.queryField("userRuns", (t) =>
       ctx.prisma.run.findMany({
         ...query,
         where: { userId: String(args.userId), status: args.status ?? undefined },
-        orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+        // Not updatedAt: that would show when the owner last edited a private field
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         take: Math.min(Math.max(args.first ?? 50, 1), 100),
         ...(args.after == null ? {} : { cursor: { id: String(args.after) }, skip: 1 }),
       }),
