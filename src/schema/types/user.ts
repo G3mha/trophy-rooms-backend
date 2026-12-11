@@ -143,6 +143,14 @@ builder.prismaObject("User", {
       resolve: async (user, _args, ctx) =>
         (await tickedByTier(ctx.prisma, user.id)).reduce((sum, row) => sum + row._count._all, 0),
     }),
+    gamesPlayedCount: t.int({
+      nullable: false,
+      description: "Distinct games with at least one run past the backlog; public like trophyCount",
+      resolve: (user, _args, ctx) =>
+        ctx.prisma.game.count({
+          where: { editions: { some: { releases: { some: { runs: { some: { userId: user.id, status: { not: RunStatus.BACKLOG } } } } } } } },
+        }),
+    }),
     stats: t.field({ type: UserStats, nullable: false, resolve: (user, _args, ctx) => userStats(ctx.prisma, user.id) }),
     createdAt: t.expose("createdAt", { type: "DateTime" }),
     updatedAt: t.expose("updatedAt", { type: "DateTime" }),

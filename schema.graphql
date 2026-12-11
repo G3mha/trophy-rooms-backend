@@ -1082,6 +1082,11 @@ type User {
   bio: String
   createdAt: DateTime
   email: String
+
+  """
+  Distinct games with at least one run past the backlog; public like trophyCount
+  """
+  gamesPlayedCount: Int!
   id: ID
   name: String
   role: UserRole

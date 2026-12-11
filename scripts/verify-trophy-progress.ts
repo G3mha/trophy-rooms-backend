@@ -1012,6 +1012,25 @@ try {
     check("a trophy on a release that stopped gating counts in trophyCount, not completionRate", [lowered.trophyCount, lowered.stats.completionRate], [1, 0]);
   }
 
+  {
+    // gamesPlayedCount: distinct Games with a run past the backlog, public
+    const one = await fixture();
+    const two = await fixture();
+    const three = await fixture();
+    const remaster = await prisma.edition.create({ data: { gameId: one.game.id, name: "Remaster", slug: "remaster" } });
+    const port = await prisma.release.create({ data: { editionId: remaster.id, platformId: (await platform()).id } });
+    await newRun(one);
+    await newRun({ user: one.user, release: port }, RunStatus.COMPLETED);
+    await newRun({ user: one.user, release: two.release }, RunStatus.PAUSED);
+    await newRun({ user: one.user, release: three.release }, RunStatus.BACKLOG);
+    const PLAYED = `query($id: ID!) { user(id: $id) { gamesPlayedCount } }`;
+    const played = async (viewer: User | null, id: string) => (await gql<{ user: { gamesPlayedCount: number } }>(viewer, PLAYED, { id })).user.gamesPlayedCount;
+    const viewer = await stranger();
+    check("gamesPlayedCount counts distinct games with a run past the backlog", await played(one.user, one.user.id), 2);
+    check("another viewer and a signed-out viewer see the same count", [await played(viewer, one.user.id), await played(null, one.user.id)], [2, 2]);
+    check("a user with no runs has played 0 games", await played(null, viewer.id), 0);
+  }
+
   console.log("Trophy holders");
 
   {
