@@ -31,6 +31,8 @@ const CreateAchievementSetInput = builder.inputType("CreateAchievementSetInput",
 const UpdateAchievementSetInput = builder.inputType("UpdateAchievementSetInput", {
   fields: (t) => ({
     title: t.string(),
+    // ADMIN only. Any type but CUSTOM is always PUBLIC.
+    type: t.field({ type: AchievementSetTypeEnum }),
     visibility: t.field({ type: AchievementSetVisibilityEnum }),
     // Replaces the releases the list is linked to
     releaseIds: t.idList(),
@@ -134,23 +136,28 @@ builder.mutationField("updateAchievementSet", (t) =>
       if (isDenied(found)) return found;
       const { set, releaseIds: before } = found;
 
+      const type = input.type ?? set.type;
+      const typeChanged = type !== set.type;
+      if (typeChanged && !hasRequiredRole(ctx.user, UserRole.ADMIN)) {
+        return fail(ErrorCode.FORBIDDEN, "You do not have permission to change a list's type", "type");
+      }
       const title = input.title?.trim();
       if (input.title != null && !title) return fail(ErrorCode.VALIDATION_ERROR, "Title cannot be empty", "title");
-      if (title && title !== set.title) {
+      if ((title && title !== set.title) || typeChanged) {
         const duplicate = await ctx.prisma.achievementSet.findFirst({
           where: {
             gameId: set.gameId,
-            title,
-            type: set.type,
-            ...(set.type === AchievementSetType.CUSTOM ? { createdByUserId: set.createdByUserId } : {}),
+            title: title || set.title,
+            type,
+            ...(type === AchievementSetType.CUSTOM ? { createdByUserId: set.createdByUserId } : {}),
             NOT: { id: set.id },
           },
         });
         if (duplicate) {
-          return fail(ErrorCode.ALREADY_EXISTS, `A trophy list named "${title}" already exists for this game`, "title");
+          return fail(ErrorCode.ALREADY_EXISTS, `A trophy list named "${title || set.title}" already exists for this game`, "title");
         }
       }
-      if (input.visibility != null && set.type !== AchievementSetType.CUSTOM) {
+      if (input.visibility != null && type !== AchievementSetType.CUSTOM) {
         return fail(ErrorCode.VALIDATION_ERROR, "Only custom lists can change visibility", "visibility");
       }
       const releaseIds = input.releaseIds ? [...new Set(input.releaseIds.map(String))] : null;
@@ -163,13 +170,15 @@ builder.mutationField("updateAchievementSet", (t) =>
           where: { id: set.id },
           data: {
             ...(title ? { title } : {}),
-            visibility: input.visibility ?? undefined,
+            type,
+            visibility: type === AchievementSetType.CUSTOM ? (input.visibility ?? undefined) : AchievementSetVisibility.PUBLIC,
             ...(releaseIds ? { releases: { set: releaseIds.map((releaseId) => ({ id: releaseId })) } } : {}),
           },
         });
         // Going private or leaving a release stops the list gating it, which
-        // lowers the bar there; joining a release only raises it
-        if (releaseIds || (input.visibility != null && input.visibility !== set.visibility)) {
+        // lowers the bar there; joining a release only raises it. A new type
+        // can do either, and settling a raised bar takes no trophy away.
+        if (releaseIds || typeChanged || (input.visibility != null && input.visibility !== set.visibility)) {
           for (const releaseId of new Set([...before, ...(releaseIds ?? [])])) await settleReleaseTrophies(tx, releaseId);
         }
       });

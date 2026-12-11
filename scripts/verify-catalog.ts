@@ -1044,4 +1044,55 @@ check(
   [{ game: { slug: "lookup" }, achievements: [{ title: "First steps", achievementSet: { title: "Official trophies" } }] }]
 );
 
+console.log("admin: a list's type");
+const UPDATE_SET = `mutation($id: ID!, $input: UpdateAchievementSetInput!) { updateAchievementSet(id: $id, input: $input) { success id error { code message field } } }`;
+// The release's only list is a fan's private draft, so nobody can earn its trophy yet
+const typed = await prisma.game.create({ data: { title: "Typed", slug: "typed" } });
+const typedEdition = await prisma.edition.create({ data: { gameId: typed.id, name: "Standard", slug: "standard", isDefault: true } });
+const typedRelease = await prisma.release.create({ data: { editionId: typedEdition.id, platformId: admConsole.id } });
+const typedDraft = await prisma.achievementSet.create({
+  data: {
+    title: "Checklist", type: AchievementSetType.CUSTOM, visibility: AchievementSetVisibility.PRIVATE, createdByUserId: fan.id,
+    gameId: typed.id, releases: { connect: { id: typedRelease.id } }, achievements: { create: { title: "t1" } },
+  },
+  include: { achievements: true },
+});
+const typedRun = await playRun(typedRelease.id);
+await prisma.runAchievement.create({ data: { runId: typedRun.id, achievementId: typedDraft.achievements[0].id } });
+await settleReleaseTrophies(prisma, typedRelease.id);
+check("a run ticking only a private list has no trophy", (await prisma.run.findUniqueOrThrow({ where: { id: typedRun.id } })).completedAt, null);
+check(
+  "changing a list's type is ADMIN only",
+  [
+    code(await gql(fan, UPDATE_SET, { id: typedDraft.id, input: { type: "OFFICIAL" } })),
+    code(await gql(curator, UPDATE_SET, { id: typedDraft.id, input: { type: "OFFICIAL" } })),
+  ],
+  ["FORBIDDEN", "FORBIDDEN"]
+);
+check("its creator can still rename it", (await gql(fan, UPDATE_SET, { id: typedDraft.id, input: { title: "Checklist", type: "CUSTOM" } })).success, true);
+check(
+  "an OFFICIAL list can't be PRIVATE",
+  code(await gql(adm, UPDATE_SET, { id: typedDraft.id, input: { type: "OFFICIAL", visibility: "PRIVATE" } })),
+  "VALIDATION_ERROR"
+);
+await prisma.achievementSet.create({ data: { title: "Checklist", type: AchievementSetType.COMPLETIONIST, gameId: typed.id } });
+check(
+  "a type another list of that title already has",
+  code(await gql(adm, UPDATE_SET, { id: typedDraft.id, input: { type: "COMPLETIONIST" } })),
+  "ALREADY_EXISTS"
+);
+const madeOfficial = await gql(adm, UPDATE_SET, { id: typedDraft.id, input: { type: "OFFICIAL" } });
+const officialRow = await prisma.achievementSet.findUniqueOrThrow({ where: { id: typedDraft.id } });
+check("ADMIN makes a draft OFFICIAL, which is always PUBLIC", [madeOfficial.success, officialRow.type, officialRow.visibility], [true, "OFFICIAL", "PUBLIC"]);
+check(
+  "and settles: the run that ticked all of it now holds the trophy",
+  [(await prisma.run.findUniqueOrThrow({ where: { id: typedRun.id } })).completedAt !== null, await prisma.trophy.count({ where: { runId: typedRun.id } })],
+  [true, 1]
+);
+check(
+  "ADMIN can make it a private CUSTOM list again in one go",
+  [(await gql(adm, UPDATE_SET, { id: typedDraft.id, input: { type: "CUSTOM", visibility: "PRIVATE" } })).success, (await prisma.achievementSet.findUniqueOrThrow({ where: { id: typedDraft.id } })).visibility],
+  [true, "PRIVATE"]
+);
+
 await finish();

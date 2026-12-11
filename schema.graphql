@@ -902,6 +902,7 @@ input UpdateAchievementInput {
 input UpdateAchievementSetInput {
   releaseIds: [ID!]
   title: String
+  type: AchievementSetType
   visibility: AchievementSetVisibility
 }
 
