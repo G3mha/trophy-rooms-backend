@@ -10,7 +10,7 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import { AchievementSetType, AchievementSetVisibility, ProductFormat, Region, RunStatus } from "@prisma/client";
+import { AchievementSetType, AchievementSetVisibility, AchievementTier, ProductFormat, Region, RunStatus } from "@prisma/client";
 import { check, finish, prisma, resetDatabase, run } from "./lib/verify.js";
 
 await resetDatabase();
@@ -116,6 +116,20 @@ const board = await run<Record<string, { rank: number; userId: string; userName:
 check("trophies are counted per user", board.leaderboardByTrophies.map((e) => [e.userName, e.value, e.rank]), [["Alice", 2, 1], ["Bob", 1, 2]]);
 check("games played counts runs, not backlog entries", board.leaderboardByGamesPlayed.map((e) => [e.userId, e.value]), [[alice.id, 2], [bob.id, 1]]);
 check("achievements count only public lists", board.leaderboardByAchievements.map((e) => [e.userId, e.value]), [[alice.id, 1]]);
+// A Platinum ticked by a script is derived, never earned by a tick
+const platinum = await prisma.achievement.create({ data: { title: "Platinum", tier: AchievementTier.PLATINUM, achievementSetId: publicSet.id } });
+await prisma.runAchievement.create({ data: { runId: runs.aliceZelda.id, achievementId: platinum.id } });
+const withPlatinum = await run<{ leaderboardByAchievements: { userId: string; value: number }[]; user: { achievementCount: number } }>(
+  null,
+  `query($id: ID!) { leaderboardByAchievements { userId value } user(id: $id) { achievementCount } }`,
+  { id: alice.id }
+);
+check(
+  "achievements leave out a ticked Platinum, like User.achievementCount",
+  [withPlatinum.leaderboardByAchievements.map((e) => [e.userId, e.value]), withPlatinum.user.achievementCount],
+  [[[alice.id, 1]], 1]
+);
+await prisma.runAchievement.delete({ where: { runId_achievementId: { runId: runs.aliceZelda.id, achievementId: platinum.id } } });
 
 console.log("fastestCompletions");
 // Alice's Zelda run was ticked 5 hours before her trophy, Bob's 90 minutes

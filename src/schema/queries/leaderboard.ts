@@ -30,14 +30,15 @@ const TROPHIES = (limit: number) => Prisma.sql`
   FROM "Trophy" GROUP BY "userId" ORDER BY value DESC, "userId" LIMIT ${limit}`;
 
 // Distinct achievements, so replaying a game doesn't count its ticks twice.
-// Private custom lists stay out: the board is public.
+// Private custom lists stay out: the board is public. So does the derived
+// Platinum, as in User.achievementCount.
 const ACHIEVEMENTS = (limit: number, userIds?: string[]) => Prisma.sql`
   SELECT r."userId", count(DISTINCT ra."achievementId")::int AS value
   FROM "RunAchievement" ra
   JOIN "Run" r ON r.id = ra."runId"
   JOIN "Achievement" a ON a.id = ra."achievementId"
   JOIN "AchievementSet" s ON s.id = a."achievementSetId"
-  WHERE (s.type <> 'CUSTOM' OR s.visibility = 'PUBLIC')
+  WHERE (s.type <> 'CUSTOM' OR s.visibility = 'PUBLIC') AND a.tier <> 'PLATINUM'
     ${userIds ? Prisma.sql`AND r."userId" IN (${Prisma.join(userIds)})` : Prisma.empty}
   GROUP BY r."userId" ORDER BY value DESC, r."userId" LIMIT ${limit}`;
 
