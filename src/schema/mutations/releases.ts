@@ -3,7 +3,7 @@ import { builder } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { invalidateGameCaches } from "../../lib/cache.js";
 import { RegionEnum } from "../types/release.js";
-import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok } from "./catalog.js";
+import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, refuseOnUserData } from "./catalog.js";
 
 const CreateReleaseInput = builder.inputType("CreateReleaseInput", {
   fields: (t) => ({
@@ -107,6 +107,27 @@ builder.mutationField("setReleaseDate", (t) =>
         update: { date },
       });
       return ok(row.id);
+    },
+  })
+);
+
+// Takes its dates and unlinks it from products, lists and DLC. No run can be
+// on it, and a list's gating is per release, so no trophy needs settling.
+builder.mutationField("deleteRelease", (t) =>
+  t.field({
+    type: CatalogMutationResult,
+    args: { id: t.arg.id({ required: true }) },
+    resolve: async (_root, { id }, ctx) => {
+      const denied = needRole(ctx.user, UserRole.ADMIN, "delete releases");
+      if (denied || !ctx.user) return denied!;
+      if (!(await ctx.prisma.release.findUnique({ where: { id }, select: { id: true } }))) return notFound("Release");
+      const refused = await refuseOnUserData(ctx.prisma, ctx.user, "release", { releaseIds: [id] });
+      if (refused) return refused;
+
+      await ctx.prisma.release.delete({ where: { id } });
+      // Autocomplete caches each game's platforms
+      await invalidateGameCaches().catch(() => {});
+      return ok(id);
     },
   })
 );

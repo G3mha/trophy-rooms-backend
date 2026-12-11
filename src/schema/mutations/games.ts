@@ -1,10 +1,10 @@
 import { UserRole } from "@prisma/client";
 import { builder } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
-import { invalidateGameCaches } from "../../lib/cache.js";
+import { invalidateAchievementCaches, invalidateGameCaches } from "../../lib/cache.js";
 import { normalizeForSearch } from "../../lib/normalize-search.js";
 import { GameRelationKindEnum, GameTypeEnum } from "../types/game.js";
-import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, slugFrom } from "./catalog.js";
+import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, refuseOnUserData, slugFrom } from "./catalog.js";
 
 const CreateGameInput = builder.inputType("CreateGameInput", {
   fields: (t) => ({
@@ -134,6 +134,47 @@ builder.mutationField("relateGames", (t) =>
         update: {},
       });
       return ok(relation.id);
+    },
+  })
+);
+
+// Takes its editions, releases and their dates, DLC, lists and relations.
+// No run can be on its releases, so no trophy needs settling.
+builder.mutationField("deleteGame", (t) =>
+  t.field({
+    type: CatalogMutationResult,
+    args: { id: t.arg.id({ required: true }) },
+    resolve: async (_root, { id }, ctx) => {
+      const denied = needRole(ctx.user, UserRole.ADMIN, "delete games");
+      if (denied || !ctx.user) return denied!;
+      const game = await ctx.prisma.game.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          editions: { select: { releases: { select: { id: true } } } },
+          dlcs: { select: { id: true } },
+          achievementSets: { select: { id: true } },
+        },
+      });
+      if (!game) return notFound("Game");
+      const refused = await refuseOnUserData(ctx.prisma, ctx.user, "game", {
+        releaseIds: game.editions.flatMap((edition) => edition.releases.map((release) => release.id)),
+        dlcIds: game.dlcs.map((dlc) => dlc.id),
+        setIds: game.achievementSets.map((set) => set.id),
+        gameId: game.id,
+      });
+      if (refused) return refused;
+
+      // Lists first: a list's DLC is Restrict, and whether the game's cascade
+      // reaches a list before its DLC depends on the order its constraints were made
+      await ctx.prisma.$transaction([
+        ctx.prisma.achievementSet.deleteMany({ where: { gameId: game.id } }),
+        ctx.prisma.game.delete({ where: { id: game.id } }),
+      ]);
+      // Searches cache game and achievement ids for minutes
+      await invalidateGameCaches().catch(() => {});
+      await invalidateAchievementCaches().catch(() => {});
+      return ok(game.id);
     },
   })
 );

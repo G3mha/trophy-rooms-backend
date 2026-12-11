@@ -465,9 +465,13 @@ type Mutation {
   createRun(input: CreateRunInput!): RunMutationResult
   deleteAchievement(id: ID!): CatalogMutationResult
   deleteAchievementSet(id: ID!): CatalogMutationResult
+  deleteDlc(id: ID!): CatalogMutationResult
+  deleteEdition(id: ID!): CatalogMutationResult
+  deleteGame(id: ID!): CatalogMutationResult
   deleteMyAccount: DeleteMyAccountResult
   deletePlaySession(id: ID!): PlaySessionMutationResult
   deleteProduct(id: ID!): CatalogMutationResult
+  deleteRelease(id: ID!): CatalogMutationResult
   deleteRun(id: ID!): RunMutationResult
   logPlaySession(input: LogPlaySessionInput!): PlaySessionMutationResult
   markAsPurchased(id: ID!, input: MarkAsPurchasedInput!): BuylistMutationResult

@@ -4,7 +4,8 @@
  * searchTitle, release(id).gatingAchievementSets against gatingSetsWhere,
  * platforms and platform(slug), and browsing: games' six orders (cursor paging
  * included) and hasAchievements, Game.achievementCount and trophyCount, and
- * popularGames.
+ * popularGames. The admin section checks the catalog deletes, which refuse on
+ * user data and otherwise remove exactly their rows.
  *
  *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
  *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
@@ -202,7 +203,7 @@ check(
 check("unknown platform is null", (await run<{ platform: null }>(null, `{ platform(slug: "nope") { id } }`)).platform, null);
 
 console.log("curation mutations");
-type Res = { success: boolean; id: string | null; error: { code: string; field: string | null } | null };
+type Res = { success: boolean; id: string | null; error: { code: string; field: string | null; message?: string } | null };
 const gql = async (user: Awaited<ReturnType<typeof prisma.user.create>> | null, source: string, variables?: Record<string, unknown>) => {
   const data = await run<Record<string, Res>>(user, source, variables);
   return Object.values(data)[0];
@@ -754,6 +755,165 @@ check(
     ["$queryRaw", "Game.findMany"],
     ["$queryRaw", "Game.findMany"],
     ["$queryRaw", "Game.findMany"],
+  ]
+);
+
+console.log("admin: deletes refuse on user data");
+await resetDatabase();
+const adm = await prisma.user.create({ data: { supabaseId: "adm-admin", role: UserRole.ADMIN } });
+const curator = await prisma.user.create({ data: { supabaseId: "adm-trusted", role: UserRole.TRUSTED } });
+const fan = await prisma.user.create({ data: { supabaseId: "adm-fan" } });
+const admConsole = await prisma.platform.create({ data: { name: "Admin Console", slug: "admin-console" } });
+
+// Every table a catalog delete could touch, so a check can say exactly what changed
+const TABLES = [
+  "Game", "Edition", "Release", "ReleaseDate", "DLC", "AchievementSet", "Achievement", "GameRelation", "Product",
+  "Platform", "PlatformRelease", "PlatformCompatibility", "Run", "RunAchievement", "Trophy", "Copy", "BuylistItem",
+  "ProfileShowcaseEntry", "_ProductReleases", "_ProductDLCs", "_AchievementSetReleases", "_DLCReleases", "_EditionDLCs",
+];
+const tally = async () => {
+  const counts: Record<string, number> = {};
+  for (const table of TABLES) {
+    counts[table] = Number((await prisma.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM "${table}"`))[0].n);
+  }
+  return counts;
+};
+/** The rows a write added (+) or removed (-), by table. */
+const delta = async (write: () => Promise<unknown>) => {
+  const before = await tally();
+  const result = await write();
+  const after = await tally();
+  const changed = Object.fromEntries(TABLES.filter((t) => after[t] !== before[t]).map((t) => [t, after[t] - before[t]]));
+  return { result: result as Res, changed };
+};
+const refusal = (r: Res) => [r.success, r.error?.code ?? null, r.error?.message ?? null];
+
+// A game with a row of every kind a delete removes: two editions, a release
+// each (one dated), DLC in the GOTY edition, a base list and a DLC list, a
+// product holding the standard release and the DLC, and a relation
+const survivor = await prisma.game.create({ data: { title: "Survivor", slug: "survivor" } });
+const doomed = async (slug: string) => {
+  const g = await prisma.game.create({ data: { title: slug, slug } });
+  const std = await prisma.edition.create({ data: { gameId: g.id, name: "Standard", slug: "standard", isDefault: true } });
+  const goty = await prisma.edition.create({ data: { gameId: g.id, name: "GOTY", slug: "goty" } });
+  const dlc = await prisma.dLC.create({ data: { gameId: g.id, name: "Expansion", slug: "expansion", editions: { connect: { id: goty.id } } } });
+  const rStd = await prisma.release.create({
+    data: { editionId: std.id, platformId: admConsole.id, releaseDates: { create: { region: Region.JAPAN, date: new Date("2001-01-01") } } },
+  });
+  const rGoty = await prisma.release.create({ data: { editionId: goty.id, platformId: admConsole.id, dlcs: { connect: { id: dlc.id } } } });
+  const list = await prisma.achievementSet.create({
+    data: { title: "Trophies", gameId: g.id, releases: { connect: [{ id: rStd.id }, { id: rGoty.id }] }, achievements: { create: { title: "a1" } } },
+    include: { achievements: true },
+  });
+  const dlcList = await prisma.achievementSet.create({
+    data: { title: "Expansion", gameId: g.id, dlcId: dlc.id, releases: { connect: { id: rGoty.id } }, achievements: { create: { title: "e1" } } },
+    include: { achievements: true },
+  });
+  const product = await prisma.product.create({
+    data: { name: slug, platformId: admConsole.id, format: "DISC", region: Region.JAPAN, releases: { connect: { id: rStd.id } }, includedDlcs: { connect: { id: dlc.id } } },
+  });
+  await prisma.gameRelation.create({ data: { fromGameId: g.id, toGameId: survivor.id, kind: "REMAKE_OF" } });
+  return { g, std, goty, dlc, rStd, rGoty, list, dlcList, product };
+};
+const playRun = (releaseId: string, userId = fan.id) => prisma.run.create({ data: { userId, releaseId, status: "PLAYING" } });
+
+const DELETE = (name: string) => `mutation($id: ID!) { ${name}(id: $id) { success id error { code message field } } }`;
+for (const name of ["deleteGame", "deleteRelease", "deleteEdition", "deleteDlc"]) {
+  check(`a TRUSTED user can't ${name}`, code(await gql(curator, DELETE(name), { id: "nope" })), "FORBIDDEN");
+}
+check("signed out can't deleteGame", code(await gql(null, DELETE("deleteGame"), { id: "nope" })), "UNAUTHORIZED");
+check("deleteGame of a missing game", code(await gql(adm, DELETE("deleteGame"), { id: "nope" })), "NOT_FOUND");
+
+// deleteRelease: unlinks products and lists, takes its dates
+const dr = await doomed("del-release");
+let attached = await playRun(dr.rStd.id);
+let tried = await delta(() => gql(adm, DELETE("deleteRelease"), { id: dr.rStd.id }));
+check("deleteRelease refuses with one run, naming the count", [refusal(tried.result), tried.changed], [[false, "VALIDATION_ERROR", "User data still depends on this release: 1 run"], {}]);
+await prisma.run.delete({ where: { id: attached.id } });
+const fanCopy = await prisma.copy.create({ data: { userId: fan.id, productId: dr.product.id } });
+const fanWish = await prisma.buylistItem.create({ data: { userId: fan.id, releaseId: dr.rStd.id } });
+const fanList = await prisma.achievementSet.create({
+  data: { title: "My list", type: "CUSTOM", gameId: dr.g.id, createdByUserId: fan.id, releases: { connect: { id: dr.rStd.id } } },
+});
+tried = await delta(() => gql(adm, DELETE("deleteRelease"), { id: dr.rStd.id }));
+check(
+  "deleteRelease refuses on a copy of a product holding it, a buylist item and another user's list",
+  [refusal(tried.result), tried.changed],
+  [[false, "VALIDATION_ERROR", "User data still depends on this release: 1 copy, 1 buylist item, 1 custom list"], {}]
+);
+await prisma.copy.delete({ where: { id: fanCopy.id } });
+await prisma.buylistItem.delete({ where: { id: fanWish.id } });
+await prisma.achievementSet.delete({ where: { id: fanList.id } });
+tried = await delta(() => gql(adm, DELETE("deleteRelease"), { id: dr.rStd.id }));
+check(
+  "deleteRelease when clean removes it and its dates, and unlinks its product and list",
+  [tried.result.success, tried.changed],
+  [true, { Release: -1, ReleaseDate: -1, _ProductReleases: -1, _AchievementSetReleases: -1 }]
+);
+check("the product and list stay", [await prisma.product.count({ where: { id: dr.product.id } }), await prisma.achievementSet.count({ where: { id: dr.list.id } })], [1, 1]);
+
+// deleteEdition: never the default; otherwise takes its releases
+const de = await doomed("del-edition");
+tried = await delta(() => gql(adm, DELETE("deleteEdition"), { id: de.std.id }));
+check("deleteEdition refuses the default edition", [tried.result.success, code(tried.result), tried.changed], [false, "VALIDATION_ERROR", {}]);
+attached = await playRun(de.rGoty.id);
+tried = await delta(() => gql(adm, DELETE("deleteEdition"), { id: de.goty.id }));
+check("deleteEdition refuses with one run on its release", [refusal(tried.result), tried.changed], [[false, "VALIDATION_ERROR", "User data still depends on this edition: 1 run"], {}]);
+await prisma.run.delete({ where: { id: attached.id } });
+tried = await delta(() => gql(adm, DELETE("deleteEdition"), { id: de.goty.id }));
+check(
+  "deleteEdition when clean removes it and its release, unlinking DLC and lists",
+  [tried.result.success, tried.changed],
+  [true, { Edition: -1, Release: -1, _AchievementSetReleases: -2, _DLCReleases: -1, _EditionDLCs: -1 }]
+);
+
+// deleteDlc: takes its lists, refuses on their ticks, settles the releases they gated
+const dd = await doomed("del-dlc");
+attached = await playRun(dd.rGoty.id);
+await prisma.runAchievement.create({ data: { runId: attached.id, achievementId: dd.dlcList.achievements[0].id } });
+tried = await delta(() => gql(adm, DELETE("deleteDlc"), { id: dd.dlc.id }));
+check("deleteDlc refuses with one run ticking its list", [refusal(tried.result), tried.changed], [[false, "VALIDATION_ERROR", "User data still depends on this DLC: 1 ticked achievement"], {}]);
+await prisma.run.delete({ where: { id: attached.id } });
+const productCopy = await prisma.copy.create({ data: { userId: fan.id, productId: dd.product.id } });
+check("deleteDlc refuses on a copy of a product including it", refusal(await gql(adm, DELETE("deleteDlc"), { id: dd.dlc.id })), [false, "VALIDATION_ERROR", "User data still depends on this DLC: 1 copy"]);
+await prisma.copy.delete({ where: { id: productCopy.id } });
+// A GOTY run with the base list done lacks only the DLC list
+const lacking = await playRun(dd.rGoty.id);
+await prisma.runAchievement.create({ data: { runId: lacking.id, achievementId: dd.list.achievements[0].id } });
+check("a GOTY run lacking only the DLC list isn't complete", (await runProgress(prisma, lacking.id)).total, 2);
+tried = await delta(() => gql(adm, DELETE("deleteDlc"), { id: dd.dlc.id }));
+check(
+  "deleteDlc when clean removes it and its list, unlinking releases, editions and products",
+  [tried.result.success, tried.changed],
+  [true, { DLC: -1, AchievementSet: -1, Achievement: -1, Trophy: 1, _AchievementSetReleases: -1, _DLCReleases: -1, _EditionDLCs: -1, _ProductDLCs: -1 }]
+);
+check("and settles: the run lacking only its list now holds the trophy", (await prisma.run.findUniqueOrThrow({ where: { id: lacking.id } })).completedAt !== null, true);
+
+// deleteGame: takes editions, releases, dates, DLC, lists and relations
+const dg = await doomed("del-game");
+attached = await playRun(dg.rStd.id);
+tried = await delta(() => gql(adm, DELETE("deleteGame"), { id: dg.g.id }));
+check("deleteGame refuses with one run, naming the count", [refusal(tried.result), tried.changed], [[false, "VALIDATION_ERROR", "User data still depends on this game: 1 run"], {}]);
+await prisma.run.delete({ where: { id: attached.id } });
+const draft = await prisma.achievementSet.create({ data: { title: "Draft", type: "CUSTOM", gameId: dg.g.id, createdByUserId: fan.id } });
+const pinned = await prisma.profileShowcaseEntry.create({ data: { userId: fan.id, list: "ALL_TIME", gameId: dg.g.id, position: 0 } });
+check(
+  "deleteGame refuses on another user's draft list and a profile pin",
+  refusal(await gql(adm, DELETE("deleteGame"), { id: dg.g.id })),
+  [false, "VALIDATION_ERROR", "User data still depends on this game: 1 custom list, 1 profile pin"]
+);
+await prisma.achievementSet.delete({ where: { id: draft.id } });
+await prisma.profileShowcaseEntry.delete({ where: { id: pinned.id } });
+tried = await delta(() => gql(adm, DELETE("deleteGame"), { id: dg.g.id }));
+check(
+  "deleteGame when clean removes exactly its editions, releases, dates, DLC, lists and relations",
+  [tried.result.success, tried.changed],
+  [
+    true,
+    {
+      Game: -1, Edition: -2, Release: -2, ReleaseDate: -1, DLC: -1, AchievementSet: -2, Achievement: -2, GameRelation: -1,
+      _ProductReleases: -1, _ProductDLCs: -1, _AchievementSetReleases: -3, _DLCReleases: -1, _EditionDLCs: -1,
+    },
   ]
 );
 

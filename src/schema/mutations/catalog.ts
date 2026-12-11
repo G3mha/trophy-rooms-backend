@@ -1,4 +1,4 @@
-import { UserRole, type User } from "@prisma/client";
+import { AchievementSetType, UserRole, type Prisma, type User } from "@prisma/client";
 import { builder, MutationErrorRef } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { hasRequiredRole } from "../../context.js";
@@ -37,6 +37,55 @@ export function needRole(user: User | null, role: UserRole, what: string): Catal
   if (!user) return fail(ErrorCode.UNAUTHORIZED, `You must be logged in to ${what}`);
   if (!hasRequiredRole(user, role)) return fail(ErrorCode.FORBIDDEN, `You do not have permission to ${what}`);
   return null;
+}
+
+/** "1 run, 2 trophies" from [count, singular, plural] rows, leaving out zeros; null when all are zero. */
+export function countsText(counts: [number, string, string][]): string | null {
+  const parts = counts.filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  return parts.length ? parts.join(", ") : null;
+}
+
+/**
+ * The failure a catalog delete returns when user data hangs on the rows it
+ * would remove or change, else null. `releaseIds` and `dlcIds` go away or
+ * lose their links; `setIds` are lists that go away; `gameId` is a game that
+ * goes away. A copy or buylist item of a product holding them counts, since
+ * the product would lose what it held. Lists count when another user made a
+ * CUSTOM one; curated lists are catalog.
+ */
+export async function refuseOnUserData(
+  db: Prisma.TransactionClient,
+  user: User,
+  what: string,
+  rows: { releaseIds?: string[]; dlcIds?: string[]; setIds?: string[]; gameId?: string }
+): Promise<CatalogResult | null> {
+  const releases = { id: { in: rows.releaseIds ?? [] } };
+  const products = { OR: [{ releases: { some: releases } }, { includedDlcs: { some: { id: { in: rows.dlcIds ?? [] } } } }] };
+  const [runs, trophies, copies, buylistItems, ticks, lists, pins] = await Promise.all([
+    db.run.count({ where: { release: releases } }),
+    db.trophy.count({ where: { release: releases } }),
+    db.copy.count({ where: { product: products } }),
+    db.buylistItem.count({ where: { OR: [{ release: releases }, { product: products }] } }),
+    db.runAchievement.count({ where: { achievement: { achievementSetId: { in: rows.setIds ?? [] } } } }),
+    db.achievementSet.count({
+      where: {
+        type: AchievementSetType.CUSTOM,
+        NOT: { createdByUserId: user.id },
+        OR: [{ id: { in: rows.setIds ?? [] } }, { releases: { some: releases } }],
+      },
+    }),
+    rows.gameId ? db.profileShowcaseEntry.count({ where: { gameId: rows.gameId } }) : 0,
+  ]);
+  const text = countsText([
+    [runs, "run", "runs"],
+    [trophies, "trophy", "trophies"],
+    [copies, "copy", "copies"],
+    [buylistItems, "buylist item", "buylist items"],
+    [ticks, "ticked achievement", "ticked achievements"],
+    [lists, "custom list", "custom lists"],
+    [pins, "profile pin", "profile pins"],
+  ]);
+  return text ? fail(ErrorCode.VALIDATION_ERROR, `User data still depends on this ${what}: ${text}`) : null;
 }
 
 export const slugify = (text: string) =>

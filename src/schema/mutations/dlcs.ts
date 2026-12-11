@@ -2,8 +2,10 @@ import { UserRole } from "@prisma/client";
 import { builder } from "../builder.js";
 import type { Context } from "../../context.js";
 import { ErrorCode } from "../../lib/errors.js";
+import { invalidateAchievementCaches } from "../../lib/cache.js";
+import { settleReleaseTrophies } from "../../lib/trophies.js";
 import { DLCTypeEnum } from "../types/dlc.js";
-import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, slugFrom } from "./catalog.js";
+import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, refuseOnUserData, slugFrom } from "./catalog.js";
 
 const CreateDlcInput = builder.inputType("CreateDlcInput", {
   fields: (t) => ({
@@ -104,6 +106,37 @@ builder.mutationField("updateDlc", (t) =>
           ...(releaseIds ? { releases: { set: releaseIds.map((releaseId) => ({ id: releaseId })) } } : {}),
         },
       });
+      return ok(id);
+    },
+  })
+);
+
+// Takes its lists too (a list's DLC is Restrict), which lowers the bar on the
+// releases they gated, so those settle
+builder.mutationField("deleteDlc", (t) =>
+  t.field({
+    type: CatalogMutationResult,
+    args: { id: t.arg.id({ required: true }) },
+    resolve: async (_root, { id }, ctx) => {
+      const denied = needRole(ctx.user, UserRole.ADMIN, "delete DLC");
+      if (denied || !ctx.user) return denied!;
+      const dlc = await ctx.prisma.dLC.findUnique({
+        where: { id },
+        select: { id: true, achievementSets: { select: { id: true, releases: { select: { id: true } } } } },
+      });
+      if (!dlc) return notFound("DLC");
+      const setIds = dlc.achievementSets.map((set) => set.id);
+      const refused = await refuseOnUserData(ctx.prisma, ctx.user, "DLC", { dlcIds: [id], setIds });
+      if (refused) return refused;
+
+      await ctx.prisma.$transaction(async (tx) => {
+        await tx.achievementSet.deleteMany({ where: { id: { in: setIds } } });
+        await tx.dLC.delete({ where: { id } });
+        const releaseIds = new Set(dlc.achievementSets.flatMap((set) => set.releases.map((release) => release.id)));
+        for (const releaseId of releaseIds) await settleReleaseTrophies(tx, releaseId);
+      });
+      // Achievement searches cache their ids for minutes
+      if (setIds.length) await invalidateAchievementCaches().catch(() => {});
       return ok(id);
     },
   })

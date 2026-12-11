@@ -1,8 +1,9 @@
 import { UserRole } from "@prisma/client";
 import { builder } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
+import { invalidateGameCaches } from "../../lib/cache.js";
 import { settleReleaseTrophies } from "../../lib/trophies.js";
-import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, slugFrom } from "./catalog.js";
+import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, refuseOnUserData, slugFrom } from "./catalog.js";
 
 const CreateEditionInput = builder.inputType("CreateEditionInput", {
   fields: (t) => ({
@@ -115,6 +116,29 @@ builder.mutationField("updateEdition", (t) =>
         // raises it, which settling never uses to take a trophy away
         if (dlcChanged) for (const release of edition.releases) await settleReleaseTrophies(tx, release.id);
       });
+      return ok(id);
+    },
+  })
+);
+
+// Takes its releases, as deleteRelease does each. Never the default: a game
+// always has one.
+builder.mutationField("deleteEdition", (t) =>
+  t.field({
+    type: CatalogMutationResult,
+    args: { id: t.arg.id({ required: true }) },
+    resolve: async (_root, { id }, ctx) => {
+      const denied = needRole(ctx.user, UserRole.ADMIN, "delete editions");
+      if (denied || !ctx.user) return denied!;
+      const edition = await ctx.prisma.edition.findUnique({ where: { id }, include: { releases: { select: { id: true } } } });
+      if (!edition) return notFound("Edition");
+      if (edition.isDefault) return fail(ErrorCode.VALIDATION_ERROR, "Make another edition the default first", "id");
+      const refused = await refuseOnUserData(ctx.prisma, ctx.user, "edition", { releaseIds: edition.releases.map((release) => release.id) });
+      if (refused) return refused;
+
+      await ctx.prisma.edition.delete({ where: { id } });
+      // Autocomplete caches each game's platforms
+      if (edition.releases.length) await invalidateGameCaches().catch(() => {});
       return ok(id);
     },
   })
