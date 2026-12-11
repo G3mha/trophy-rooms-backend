@@ -908,7 +908,7 @@ try {
       [seenByB.trophyCount, seenByB.achievementCount, seenByB.stats.goldCount, seenByB.stats.silverCount, seenByB.stats.bronzeCount],
       [1, 4, 1, 2, 1]
     );
-    check("A's completionRate is 1 trophy over 2 releases with gating lists", seenByB.stats.completionRate, 0.5);
+    check("A's completionRate is 1 trophy over 2 releases with gating lists, in percent", seenByB.stats.completionRate, 50);
     check("the stats are the same for A, B and a signed-out viewer", [await stats(a.user, a.user.id), await stats(null, a.user.id)], [seenByB, seenByB]);
     check("a user with no runs has zero stats and a completionRate of 0", await stats(null, nobody.id), {
       trophyCount: 0,
@@ -974,6 +974,12 @@ try {
     check("myRuns(releaseId:) returns only that release's runs", await myRuns(a.user, `(releaseId: "${second.release.id}")`), [partial.id, planned.id].sort());
     check("the filters combine with status", await myRuns(a.user, `(releaseId: "${second.release.id}", status: BACKLOG)`), [planned.id]);
     check("myRuns(gameId:) stays the viewer's own", await myRuns(b, `(gameId: "${a.game.id}")`), [theirs.id]);
+
+    // A plans a third gated release, a run that doesn't count against the rate
+    const backlogOnly = await fixture();
+    await list(backlogOnly, { count: 1 });
+    await newRun({ user: a.user, release: backlogOnly.release }, RunStatus.BACKLOG);
+    check("a release with only a backlog run doesn't count against completionRate", (await stats(null, a.user.id)).stats.completionRate, 50);
 
     // A's first release stops gating: the trophy stays, but leaves completionRate
     await prisma.achievementSet.update({ where: { id: first.set.id }, data: { countsTowardTrophy: false } });

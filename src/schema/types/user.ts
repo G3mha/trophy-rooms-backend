@@ -1,5 +1,5 @@
 import { builder } from "../builder.js";
-import { AchievementTier, UserRole, type Prisma } from "@prisma/client";
+import { AchievementTier, RunStatus, UserRole, type Prisma } from "@prisma/client";
 import { hasRequiredRole } from "../../context.js";
 import { signAvatarUrl } from "../../lib/supabase.js";
 import { showcaseEligibleWhere } from "../../lib/profile.js";
@@ -21,13 +21,13 @@ const tickedByTier = (db: Db, userId: string) =>
 
 type Stats = { goldCount: number; silverCount: number; bronzeCount: number; completionRate: number };
 
-// completionRate: trophies over the distinct releases the user has runs of that
-// have a gating list. A trophy on a release whose lists stopped gating stays
-// out of both sides, so the rate never passes 1.
+// completionRate: trophies over the distinct releases the user has a run past
+// the backlog of that have a gating list, as a percent. A trophy on a release
+// whose lists stopped gating stays out of both sides, so it never passes 100.
 async function userStats(db: Db, userId: string): Promise<Stats> {
   const [tiers, played] = await Promise.all([
     tickedByTier(db, userId),
-    db.run.groupBy({ by: ["releaseId"], where: { userId } }),
+    db.run.groupBy({ by: ["releaseId"], where: { userId, status: { not: RunStatus.BACKLOG } } }),
   ]);
   // shortcut: one OR branch per release played, the batchProgress pattern; move to SQL if a big library gets slow
   const gated = played.length
@@ -42,7 +42,7 @@ async function userStats(db: Db, userId: string): Promise<Stats> {
     goldCount: count(AchievementTier.GOLD),
     silverCount: count(AchievementTier.SILVER),
     bronzeCount: count(AchievementTier.BRONZE),
-    completionRate: gated.length ? trophies / gated.length : 0,
+    completionRate: gated.length ? Math.round((1000 * trophies) / gated.length) / 10 : 0,
   };
 }
 
