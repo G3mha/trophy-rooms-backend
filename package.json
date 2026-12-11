@@ -19,6 +19,7 @@
     "db:import-retroachievements-lists": "tsx scripts/import-retroachievements-lists.ts",
     "db:restore-from-app-cache": "tsx scripts/restore-from-app-cache.ts",
     "postinstall": "node -e \"if (!process.env.PRISMA_SKIP_POSTINSTALL_GENERATE) { require('child_process').execSync('npx prisma generate', { stdio: 'inherit' }); }\"",
+    "schema:print": "tsx scripts/print-schema.ts",
     "lint": "eslint ."
   },
   "dependencies": {

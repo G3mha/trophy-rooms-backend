@@ -1,0 +1,990 @@
+type Achievement {
+  description: String
+  iconUrl: String
+  id: ID
+  tier: AchievementTier
+  title: String
+}
+
+type AchievementAutocompleteItem {
+  gameSlug: String
+  gameTitle: String
+  iconUrl: String
+  id: String
+  title: String
+}
+
+type AchievementSet {
+  achievementCount: Int!
+  achievements: [Achievement!]
+  countsTowardTrophy: Boolean
+  dlc: DLC
+  id: ID
+  releases: [Release!]
+  title: String
+  type: AchievementSetType
+  visibility: AchievementSetVisibility
+}
+
+enum AchievementSetType {
+  COMPLETIONIST
+  CUSTOM
+  OFFICIAL
+}
+
+enum AchievementSetVisibility {
+  PRIVATE
+  PUBLIC
+}
+
+enum AchievementTier {
+  BRONZE
+  GOLD
+  PLATINUM
+  SILVER
+}
+
+type ActivityEntry {
+  gameId: String
+  gameSlug: String
+  gameTitle: String
+  happenedAt: DateTime
+  id: String
+  platformName: String
+  platformSlug: String
+  releaseId: String
+  runStatus: RunStatus
+  type: ActivityEntryType
+  userId: String
+  userName: String
+}
+
+enum ActivityEntryType {
+  RUN
+  TROPHY
+}
+
+input AddCopyInput {
+  condition: ItemCondition
+  hasBox: Boolean
+  hasDisc: Boolean
+  hasExtras: Boolean
+  hasManual: Boolean
+  isSealed: Boolean
+  notes: String
+  productId: ID!
+  purchasePrice: Float
+  purchasedAt: DateTime
+}
+
+input AddToBuylistInput {
+  notes: String
+  priority: BuylistPriority
+  productId: ID
+  releaseId: ID
+  targetPrice: Float
+}
+
+input AddToSellListInput {
+  copyId: ID!
+  listingUrl: String
+  notes: String
+  price: Float
+}
+
+type AutocompleteItem {
+  gameSlug: String
+  id: String
+  subtitle: String
+  title: String
+  type: AutocompleteItemType
+}
+
+enum AutocompleteItemType {
+  ACHIEVEMENT
+  GAME
+}
+
+type BulkDeleteResult {
+  deletedCount: Int
+  error: MutationError
+  success: Boolean
+}
+
+input BuylistFilterInput {
+  kind: BuylistKind
+  priority: BuylistPriority
+}
+
+type BuylistItem {
+  addedAt: DateTime
+  id: ID
+  notes: String
+  priority: BuylistPriority
+  product: Product
+  release: Release
+  targetPrice: Float
+}
+
+enum BuylistKind {
+  PRODUCT
+  RELEASE
+}
+
+type BuylistMutationResult {
+  copy: Copy
+  error: MutationError
+  item: BuylistItem
+  success: Boolean
+}
+
+enum BuylistOrderBy {
+  ADDED_AT_ASC
+  ADDED_AT_DESC
+  PRICE_ASC
+  PRICE_DESC
+  PRIORITY_ASC
+  PRIORITY_DESC
+}
+
+enum BuylistPriority {
+  HIGH
+  LOW
+  MEDIUM
+}
+
+type BuylistStats {
+  highPriorityCount: Int
+  lowPriorityCount: Int
+  mediumPriorityCount: Int
+  productCount: Int
+  releaseCount: Int
+  totalItems: Int
+  totalTargetCost: Float
+}
+
+type CatalogMutationResult {
+  error: MutationError
+  id: ID
+  success: Boolean
+}
+
+type Copy {
+  condition: ItemCondition
+  hasBox: Boolean
+  hasDisc: Boolean
+  hasExtras: Boolean
+  hasManual: Boolean
+  id: ID
+  isSealed: Boolean
+  notes: String
+  product: Product
+  purchasePrice: Float
+  purchasedAt: DateTime
+}
+
+type CopyMutationResult {
+  copy: Copy
+  error: MutationError
+  success: Boolean
+}
+
+input CreateAchievementInput {
+  achievementSetId: ID!
+  description: String
+  iconUrl: String
+  tier: AchievementTier
+  title: String!
+}
+
+input CreateAchievementSetInput {
+  dlcId: ID
+  gameId: ID!
+  releaseIds: [ID!]!
+  title: String!
+  type: AchievementSetType!
+  visibility: AchievementSetVisibility
+}
+
+input CreateDlcInput {
+  coverUrl: String
+  description: String
+  gameId: ID!
+  name: String!
+  releaseIds: [ID!]
+  slug: String
+  type: DLCType
+}
+
+input CreateEditionInput {
+  description: String
+  gameId: ID!
+  includedDlcIds: [ID!]
+  isDefault: Boolean
+  name: String!
+  slug: String
+}
+
+input CreateGameInput {
+  coverUrl: String
+  description: String
+  developer: String
+  firstReleaseDate: DateTime
+  genre: String
+  publisher: String
+  slug: String
+  title: String!
+  type: GameType
+}
+
+input CreatePlatformInput {
+  consolePictureUrl: String
+  description: String
+  hasReleases: Boolean
+  kind: PlatformKind
+  name: String!
+  slug: String
+}
+
+input CreateProductInput {
+  barcode: String
+  contents: [String!]
+  format: ProductFormat!
+  includedDlcIds: [ID!]
+  mediaCount: Int
+  name: String!
+  platformId: ID!
+  region: Region!
+  releaseDate: DateTime
+  releaseIds: [ID!]!
+  serial: String
+  storefront: String
+  variant: String
+}
+
+input CreateReleaseInput {
+  coverUrl: String
+  description: String
+  editionId: ID!
+  igdbId: Int
+  platformId: ID!
+}
+
+input CreateRunInput {
+  copyId: ID
+  deviceId: ID
+  finishedAt: DateTime
+  method: PlayMethod
+  notes: String
+  releaseId: ID!
+  startedAt: DateTime
+  status: RunStatus!
+  subscription: RunSubscription
+}
+
+type DLC {
+  coverUrl: String
+  description: String
+  game: Game
+  id: ID
+  name: String
+  slug: String
+  type: DLCType
+}
+
+enum DLCType {
+  DLC
+  EXPANSION
+  FREE_UPDATE
+}
+
+scalar DateTime
+
+type DeleteMyAccountResult {
+  error: MutationError
+  success: Boolean
+}
+
+type Edition {
+  description: String
+  game: Game
+  id: ID
+  includedDlcs: [DLC!]
+  isDefault: Boolean
+  name: String
+  releases: [Release!]
+  slug: String
+}
+
+enum ErrorCode {
+  ALREADY_EXISTS
+  FORBIDDEN
+  INTERNAL_ERROR
+  NOT_FOUND
+  UNAUTHORIZED
+  VALIDATION_ERROR
+}
+
+type FastestCompletionEntry {
+  completedAt: DateTime
+  completionTimeHours: Float
+  gameId: String
+  gameSlug: String
+  gameTitle: String
+  platformName: String
+  platformSlug: String
+  rank: Int
+  releaseId: String
+  userId: String
+  userName: String
+}
+
+type Game {
+  achievementSets: [AchievementSet!]
+  coverUrl: String
+  description: String
+  developer: String
+  dlcs: [DLC!]
+  editions: [Edition!]
+  firstReleaseDate: DateTime
+  genre: String
+  id: ID
+  publisher: String
+  relations: [GameRelation!]
+  releases: [Release!]
+  slug: String
+  title: String
+  type: GameType
+}
+
+type GameAutocompleteItem {
+  coverUrl: String
+  id: String
+  platformNames: [String!]
+  slug: String
+  title: String
+}
+
+type GameRelation {
+  fromGame: Game
+  id: ID
+  kind: GameRelationKind
+  toGame: Game
+}
+
+enum GameRelationKind {
+  BASED_ON
+  REMAKE_OF
+}
+
+enum GameType {
+  BASE_GAME
+  FANGAME
+  MOD
+  ROM_HACK
+}
+
+type GlobalSearchItem {
+  coverUrl: String
+  gameSlug: String
+  id: ID
+  subtitle: String
+  title: String
+  type: SearchResultType
+}
+
+type GlobalSearchResults {
+  items: [GlobalSearchItem!]
+  totalCount: Int
+}
+
+enum ItemCondition {
+  FAIR
+  GOOD
+  MINT
+  NEAR_MINT
+  POOR
+  VERY_GOOD
+}
+
+type LeaderboardEntry {
+  rank: Int
+  secondaryValue: Int
+  userId: String
+  userName: String
+  value: Int
+}
+
+input LogPlaySessionInput {
+  minutes: Int!
+  notes: String
+  playedOn: DateTime!
+  runId: ID!
+}
+
+input MarkAsPurchasedInput {
+  condition: ItemCondition
+  notes: String
+  productId: ID
+  purchasePrice: Float
+  purchasedAt: DateTime
+}
+
+input MarkAsSoldInput {
+  salePrice: Float
+  soldAt: DateTime
+}
+
+type Mutation {
+  addCopy(input: AddCopyInput!): CopyMutationResult
+  addToBuylist(input: AddToBuylistInput!): BuylistMutationResult
+  addToSellList(input: AddToSellListInput!): SellListMutationResult
+  createAchievement(input: CreateAchievementInput!): CatalogMutationResult
+  createAchievementSet(input: CreateAchievementSetInput!): CatalogMutationResult
+  createDlc(input: CreateDlcInput!): CatalogMutationResult
+  createEdition(input: CreateEditionInput!): CatalogMutationResult
+  createGame(input: CreateGameInput!): CatalogMutationResult
+  createPlatform(input: CreatePlatformInput!): CatalogMutationResult
+  createProduct(input: CreateProductInput!): CatalogMutationResult
+  createRelease(input: CreateReleaseInput!): CatalogMutationResult
+  createRun(input: CreateRunInput!): RunMutationResult
+  deleteAchievement(id: ID!): CatalogMutationResult
+  deleteAchievementSet(id: ID!): CatalogMutationResult
+  deleteMyAccount: DeleteMyAccountResult
+  deletePlaySession(id: ID!): PlaySessionMutationResult
+  deleteProduct(id: ID!): CatalogMutationResult
+  deleteRun(id: ID!): RunMutationResult
+  logPlaySession(input: LogPlaySessionInput!): PlaySessionMutationResult
+  markAsPurchased(id: ID!, input: MarkAsPurchasedInput!): BuylistMutationResult
+  markAsSold(id: ID!, input: MarkAsSoldInput!): SellListMutationResult
+  mergeProducts(keepId: ID!, mergeId: ID!): CatalogMutationResult
+  relateGames(from: ID!, kind: GameRelationKind!, to: ID!): CatalogMutationResult
+  removeCopy(id: ID!): CopyMutationResult
+  removeFromBuylist(id: ID!): BuylistMutationResult
+  removeFromSellList(id: ID!): SellListMutationResult
+  setCompatibility(deviceId: ID!, method: PlayMethod!, note: String, playsId: ID!): CatalogMutationResult
+  setProductImage(path: String, productId: ID!, side: ProductImageSide!): CatalogMutationResult
+  setProfileShowcase(gameIds: [ID!]!, list: ShowcaseList!): ProfileMutationResult
+  setReleaseDate(date: DateTime!, region: Region!, releaseId: ID!): CatalogMutationResult
+  setRunAchievement(achievementId: ID!, earned: Boolean!, runId: ID!): RunMutationResult
+  setUserRole(role: UserRole!, userId: ID!): UserRoleMutationResult
+  updateAchievement(id: ID!, input: UpdateAchievementInput!): CatalogMutationResult
+  updateAchievementSet(id: ID!, input: UpdateAchievementSetInput!): CatalogMutationResult
+  updateBuylistItem(id: ID!, input: UpdateBuylistItemInput!): BuylistMutationResult
+  updateCopy(id: ID!, input: UpdateCopyInput!): CopyMutationResult
+  updateDlc(id: ID!, input: UpdateDlcInput!): CatalogMutationResult
+  updateEdition(id: ID!, input: UpdateEditionInput!): CatalogMutationResult
+  updateGame(id: ID!, input: UpdateGameInput!): CatalogMutationResult
+  updateMyProfile(input: UpdateMyProfileInput!): ProfileMutationResult
+  updatePlaySession(id: ID!, input: UpdatePlaySessionInput!): PlaySessionMutationResult
+  updateProduct(id: ID!, input: UpdateProductInput!): CatalogMutationResult
+  updateRelease(id: ID!, input: UpdateReleaseInput!): CatalogMutationResult
+  updateRun(id: ID!, input: UpdateRunInput!): RunMutationResult
+  updateSellListItem(id: ID!, input: UpdateSellListItemInput!): SellListMutationResult
+}
+
+type MutationError {
+  code: ErrorCode
+  field: String
+  message: String
+}
+
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+}
+
+type Platform {
+  compatibleWith: [PlatformCompatibility!]
+  consolePictureUrl: String
+  description: String
+  hasReleases: Boolean
+  id: ID
+  kind: PlatformKind
+  launchDates: [PlatformRelease!]
+  name: String
+  promotionalPictures: [String!]
+  slug: String
+}
+
+type PlatformCompatibility {
+  method: PlayMethod
+  note: String
+  platform: Platform
+}
+
+enum PlatformKind {
+  CONSOLE
+  HANDHELD
+  HYBRID
+  MOBILE
+  OTHER
+  PC
+}
+
+type PlatformRelease {
+  date: DateTime
+  region: String
+}
+
+enum PlayMethod {
+  BACKWARD_COMPATIBLE
+  EMULATOR
+  FPGA
+  NATIVE
+  OFFICIAL_EMULATION
+  STREAMING
+}
+
+type PlaySession {
+  createdAt: DateTime
+  id: ID
+  minutes: Int
+  notes: String
+  playedOn: DateTime
+  run: Run
+}
+
+type PlaySessionMutationResult {
+  error: MutationError
+  session: PlaySession
+  success: Boolean
+}
+
+type PlayStats {
+  currentStreakDays: Int
+  daysLogged: Int
+  sessionCount: Int
+  thisWeekMinutes: Int
+  totalMinutes: Int
+}
+
+type Product {
+  backImageUrl: String
+  barcode: String
+  contents: [String!]
+  createdBy: User
+  format: ProductFormat
+  frontImageUrl: String
+  id: ID
+  includedDlcs: [DLC!]
+  mediaCount: Int
+  name: String
+  platform: Platform
+  region: Region
+  releaseDate: DateTime
+  releases: [Release!]
+  serial: String
+  storefront: String
+  variant: String
+}
+
+enum ProductFormat {
+  CARD
+  CARTRIDGE
+  DIGITAL
+  DISC
+  DOWNLOAD_CODE
+}
+
+enum ProductImageSide {
+  BACK
+  FRONT
+}
+
+type ProfileMutationResult {
+  error: MutationError
+  success: Boolean
+  user: User
+}
+
+type Query {
+  activityFeed(limit: Int = 30): [ActivityEntry!]
+  autocomplete(limit: Int = 10, query: String!): [AutocompleteItem!]
+  autocompleteAchievements(limit: Int = 10, query: String!): [AchievementAutocompleteItem!]
+  autocompleteGames(limit: Int = 10, query: String!): [GameAutocompleteItem!]
+  buylistItem(id: ID!): BuylistItem
+  buylistStats: BuylistStats
+  dlc(id: ID!): DLC
+  fastestCompletions(limit: Int = 10): [FastestCompletionEntry!]
+  game(id: ID, slug: String): Game
+  games(after: String, before: String, first: Int, last: Int, platformSlug: String, search: String): QueryGamesConnection
+  globalSearch(limit: Int = 20, query: String!): GlobalSearchResults
+  isInBuylist(productId: ID, releaseId: ID): Boolean
+  isInSellList(copyId: ID!): Boolean
+  leaderboardByAchievements(limit: Int = 10): [LeaderboardEntry!]
+  leaderboardByGamesPlayed(limit: Int = 10): [LeaderboardEntry!]
+  leaderboardByTrophies(limit: Int = 10): [LeaderboardEntry!]
+  me: User
+  myBuylist(filter: BuylistFilterInput, orderBy: BuylistOrderBy): [BuylistItem!]
+  myCollection: [Copy!]
+  myPlaySessions(from: DateTime, limit: Int = 200, runId: ID, to: DateTime): [PlaySession!]
+  myPlayStats: PlayStats
+  myRuns(status: RunStatus): [Run!]
+  mySellHistory(limit: Int): [SellListItem!]
+  mySellList(filter: SellListFilterInput, orderBy: SellListOrderBy): [SellListItem!]
+  myTrophies(after: String, before: String, first: Int, last: Int): QueryMyTrophiesConnection
+  platform(slug: String!): Platform
+  platforms: [Platform!]
+  product(id: ID!): Product
+  productByBarcode(barcode: String!): Product
+  products(releaseId: ID!): [Product!]
+  recentRunActivity(limit: Int = 20): [ActivityEntry!]
+  recentTrophyActivity(limit: Int = 10): [ActivityEntry!]
+  release(id: ID!): Release
+  run(id: ID!): Run
+  sellListItem(id: ID!): SellListItem
+  sellListStats: SellListStats
+  user(id: ID!): User
+  userBuylist(filter: BuylistFilterInput, orderBy: BuylistOrderBy, userId: ID!): [BuylistItem!]
+  userTrophies(after: String, before: String, first: Int, last: Int, userId: ID!): QueryUserTrophiesConnection
+  users(after: String, before: String, first: Int, last: Int, search: String): QueryUsersConnection
+}
+
+type QueryGamesConnection {
+  edges: [QueryGamesConnectionEdge]
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type QueryGamesConnectionEdge {
+  cursor: String!
+  node: Game
+}
+
+type QueryMyTrophiesConnection {
+  edges: [QueryMyTrophiesConnectionEdge]
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type QueryMyTrophiesConnectionEdge {
+  cursor: String!
+  node: Trophy
+}
+
+type QueryUserTrophiesConnection {
+  edges: [QueryUserTrophiesConnectionEdge]
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type QueryUserTrophiesConnectionEdge {
+  cursor: String!
+  node: Trophy
+}
+
+type QueryUsersConnection {
+  edges: [QueryUsersConnectionEdge]
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type QueryUsersConnectionEdge {
+  cursor: String!
+  node: User
+}
+
+enum Region {
+  ASIA
+  AUSTRALIA
+  BRAZIL
+  EUROPE
+  JAPAN
+  KOREA
+  NORTH_AMERICA
+  OTHER
+  WORLDWIDE
+}
+
+type Release {
+  achievementSets: [AchievementSet!]
+  coverUrl: String
+  description: String
+  edition: Edition
+  gatingAchievementSets: [AchievementSet!]
+  id: ID
+  platform: Platform
+  products: [Product!]
+  releaseDates: [ReleaseDate!]
+}
+
+type ReleaseDate {
+  date: DateTime
+  region: Region
+}
+
+type Run {
+  achievements: [RunAchievement!]
+  completedAt: DateTime
+  copy: Copy
+  device: Platform
+  finishedAt: DateTime
+  id: ID
+  method: PlayMethod
+  notes: String
+  progress: RunProgress
+  release: Release
+  startedAt: DateTime
+  status: RunStatus
+  subscription: RunSubscription
+}
+
+type RunAchievement {
+  achievement: Achievement
+  earnedAt: DateTime
+  id: ID
+}
+
+type RunMutationResult {
+  error: MutationError
+  run: Run
+  success: Boolean
+  trophy: Trophy
+}
+
+type RunProgress {
+  ticked: Int
+  total: Int
+}
+
+enum RunStatus {
+  BACKLOG
+  COMPLETED
+  DROPPED
+  PAUSED
+  PLAYING
+}
+
+enum RunSubscription {
+  APPLE_ARCADE
+  NINTENDO_SWITCH_ONLINE
+  OTHER
+  PLAYSTATION_PLUS
+  XBOX_GAME_PASS
+}
+
+enum SearchResultType {
+  DLC
+  GAME
+  PRODUCT
+  RELEASE
+}
+
+input SellListFilterInput {
+  status: SellListItemStatus
+}
+
+type SellListItem {
+  addedAt: DateTime
+  copy: Copy
+  id: ID
+  listingUrl: String
+  notes: String
+  price: Float
+  salePrice: Float
+  soldAt: DateTime
+  status: SellListItemStatus
+}
+
+enum SellListItemStatus {
+  ACTIVE
+  REMOVED
+  SOLD
+}
+
+type SellListMutationResult {
+  error: MutationError
+  item: SellListItem
+  success: Boolean
+}
+
+enum SellListOrderBy {
+  ADDED_AT_ASC
+  ADDED_AT_DESC
+  PRICE_ASC
+  PRICE_DESC
+}
+
+type SellListStats {
+  activeCount: Int
+  soldCount: Int
+  totalAskingValue: Float
+  totalSoldValue: Float
+}
+
+enum ShowcaseList {
+  ALL_TIME
+  COLLECTION
+  PLATINUMS
+}
+
+input SocialLinkInput {
+  handle: String!
+  network: SocialNetwork!
+}
+
+enum SocialNetwork {
+  BLUESKY
+  DISCORD
+  INSTAGRAM
+  NINTENDO
+  PSN
+  STEAM
+  TIKTOK
+  TWITCH
+  X
+  XBOX
+  YOUTUBE
+}
+
+type Trophy {
+  earnedAt: DateTime
+  history: [Run!]
+  id: ID
+  release: Release
+  run: Run
+}
+
+input UpdateAchievementInput {
+  description: String
+  iconUrl: String
+  tier: AchievementTier
+  title: String
+}
+
+input UpdateAchievementSetInput {
+  releaseIds: [ID!]
+  title: String
+  visibility: AchievementSetVisibility
+}
+
+input UpdateBuylistItemInput {
+  notes: String
+  priority: BuylistPriority
+  targetPrice: Float
+}
+
+input UpdateCopyInput {
+  condition: ItemCondition
+  hasBox: Boolean
+  hasDisc: Boolean
+  hasExtras: Boolean
+  hasManual: Boolean
+  isSealed: Boolean
+  notes: String
+  purchasePrice: Float
+  purchasedAt: DateTime
+}
+
+input UpdateDlcInput {
+  coverUrl: String
+  description: String
+  name: String
+  releaseIds: [ID!]
+  type: DLCType
+}
+
+input UpdateEditionInput {
+  description: String
+  includedDlcIds: [ID!]
+  isDefault: Boolean
+  name: String
+}
+
+input UpdateGameInput {
+  coverUrl: String
+  description: String
+  developer: String
+  firstReleaseDate: DateTime
+  genre: String
+  publisher: String
+  title: String
+  type: GameType
+}
+
+input UpdateMyProfileInput {
+  avatarPath: String
+  bio: String
+  name: String
+  socialLinks: [SocialLinkInput!]
+}
+
+input UpdatePlaySessionInput {
+  minutes: Int
+  notes: String
+  playedOn: DateTime
+}
+
+input UpdateProductInput {
+  barcode: String
+  contents: [String!]
+  format: ProductFormat
+  includedDlcIds: [ID!]
+  mediaCount: Int
+  name: String
+  platformId: ID
+  region: Region
+  releaseDate: DateTime
+  releaseIds: [ID!]
+  serial: String
+  storefront: String
+  variant: String
+}
+
+input UpdateReleaseInput {
+  coverUrl: String
+  description: String
+  igdbId: Int
+}
+
+input UpdateRunInput {
+  copyId: ID
+  deviceId: ID
+  finishedAt: DateTime
+  method: PlayMethod
+  notes: String
+  startedAt: DateTime
+  status: RunStatus
+  subscription: RunSubscription
+}
+
+input UpdateSellListItemInput {
+  listingUrl: String
+  notes: String
+  price: Float
+}
+
+type User {
+  avatarUrl: String
+  bio: String
+  createdAt: DateTime
+  email: String
+  id: ID
+  name: String
+  role: UserRole
+  showcase(list: ShowcaseList!): [Game!]
+  socialLinks: [UserSocialLink!]
+  updatedAt: DateTime
+}
+
+enum UserRole {
+  ADMIN
+  TRUSTED
+  USER
+}
+
+type UserRoleMutationResult {
+  error: MutationError
+  success: Boolean
+  user: User
+}
+
+type UserSocialLink {
+  handle: String
+  id: ID
+  network: SocialNetwork
+  url: String
+}
