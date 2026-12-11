@@ -54,18 +54,24 @@ builder.prismaObject("Game", {
     achievementSets: t.relation("achievementSets", {
       query: (_args, ctx) => ({ where: visibleSetWhere(ctx.user), orderBy: trophySetsFirstOrderBy }),
     }),
-    // Who holds a trophy for any of the game's releases, newest first
+    // Who holds a trophy for any of the game's releases, each by their newest
+    // one, newest first
     trophyHolders: t.prismaField({
       type: ["Trophy"],
       nullable: { list: false, items: false },
       args: { first: t.arg.int({ defaultValue: 20 }) },
-      resolve: (query, game, args, ctx) =>
-        ctx.prisma.trophy.findMany({
-          ...query,
-          where: { release: { edition: { gameId: game.id } } },
-          orderBy: trophiesNewestFirst,
-          take: holdersTake(args.first),
-        }),
+      resolve: async (query, game, args, ctx) => {
+        const newest = await ctx.prisma.$queryRaw<{ id: string }[]>`
+          SELECT id FROM (
+            SELECT DISTINCT ON (t."userId") t.id, t."earnedAt"
+            FROM "Trophy" t JOIN "Release" r ON r.id = t."releaseId" JOIN "Edition" e ON e.id = r."editionId"
+            WHERE e."gameId" = ${game.id}
+            ORDER BY t."userId", t."earnedAt" DESC, t.id
+          ) newest
+          ORDER BY "earnedAt" DESC, id
+          LIMIT ${holdersTake(args.first)}`;
+        return ctx.prisma.trophy.findMany({ ...query, where: { id: { in: newest.map((row) => row.id) } }, orderBy: trophiesNewestFirst });
+      },
     }),
     // The same for every viewer: lists that count toward a trophy, so never a
     // private one, less the Platinum. Selected with the game, so a page of

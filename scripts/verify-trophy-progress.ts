@@ -999,8 +999,8 @@ try {
       await settleRun(prisma, earning.id);
       await pause();
     }
-    type Holder = { earnedAt: string; user: { id: string; name: string | null; avatarUrl: string | null } };
-    const HOLDER = "earnedAt user { id name avatarUrl }";
+    type Holder = { earnedAt: string; release: { id: string }; user: { id: string; name: string | null; avatarUrl: string | null } };
+    const HOLDER = "earnedAt release { id } user { id name avatarUrl }";
     const releaseTrophies = async (args = "") =>
       (await gql<{ release: { trophies: Holder[] } }>(null, `query($id: ID!) { release(id: $id) { trophies${args} { ${HOLDER} } } }`, { id: h.release.id }))
         .release.trophies;
@@ -1025,6 +1025,19 @@ try {
       [userType.trophy?.fields.find((field) => field.name === "user")?.type.ofType?.name, userType.user?.fields.map((field) => field.name).sort()],
       ["PublicUser", ["avatarUrl", "id", "name"]]
     );
+
+    // Player 1 also earns the trophy on the other release, last of all
+    const again = await newRun({ user: h.user, release: other });
+    await tick(again.id, only.achievements);
+    await settleRun(prisma, again.id);
+    const holders = await gameHolders();
+    check(
+      "a user with trophies on two of the game's releases is one holder, with the newer trophy, newest first",
+      holders.map((row) => [row.user.id, row.release.id]),
+      [[first, other.id], [third, h.release.id], [second, other.id]]
+    );
+    check("first still caps the holders", ids(await gameHolders("(first: 2)")), [first, third]);
+    check("Release.trophies still lists each of the release's holders", ids(await releaseTrophies()), [third, first]);
   }
 
   console.log("Achievement rarity");
