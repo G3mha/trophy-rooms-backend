@@ -284,11 +284,13 @@ input CreateRunInput {
 }
 
 type DLC {
+  achievementSets: [AchievementSet!]!
   coverUrl: String
   description: String
   game: Game
   id: ID
   name: String
+  releases: [Release!]!
   slug: String
   type: DLCType
 }
@@ -650,7 +652,7 @@ type Query {
   popularGames(limit: Int = 6): [Game!]!
   product(id: ID!): Product
   productByBarcode(barcode: String!): Product
-  products(releaseId: ID!): [Product!]
+  products(after: ID, first: Int = 50, platformSlug: String, releaseId: ID, search: String): [Product!]!
   recentRunActivity(limit: Int = 20): [ActivityEntry!]
   recentTrophyActivity(limit: Int = 10): [ActivityEntry!]
   release(id: ID!): Release

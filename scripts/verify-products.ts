@@ -1,10 +1,11 @@
 /**
  * Check products: createProduct, updateProduct permissions (and that it keeps
  * releases a run plays from a copy of the product), product(id),
- * productByBarcode, products(releaseId), Release.products, setProductImage
- * (path rule, replaced and stray files deleted, null removes a side),
- * mergeProducts, deleteProduct. Storage calls are swapped for recorders, so
- * nothing talks to Supabase.
+ * productByBarcode, products (by release, search, platform, paged),
+ * Release.products, setProductImage (path rule, replaced and stray files
+ * deleted, null removes a side), mergeProducts, deleteProduct, the buylist, and
+ * DLC.releases and DLC.achievementSets under list visibility. Storage calls are
+ * swapped for recorders, so nothing talks to Supabase.
  *
  *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
  *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
@@ -187,6 +188,34 @@ check(
     .sort(),
   [product.id, lettered.id!].sort()
 );
+
+console.log("products without a release");
+{
+  const another = await prisma.product.create({
+    data: { name: "Another Zelda", platformId: wii.id, format: "DISC", region: Region.EUROPE, releases: { connect: { id: rWii.id } } },
+  });
+  const names = async (args: string) =>
+    (await run<{ products: { name: string }[] }>(null, `{ products${args} { name } }`)).products.map((row) => row.name);
+  const all = ["Another Zelda", "Import", "Zelda Collector's Edition"];
+  check("no arguments lists every product by name", await names(""), all);
+  check("a blank search filters nothing", await names(`(search: "  ")`), all);
+  check("search matches the name in any case", await names(`(search: "ANOTHER")`), ["Another Zelda"]);
+  check("search matches part of a serial in any case", await names(`(search: "gzle")`), ["Zelda Collector's Edition"]);
+  check("search matches part of a barcode typed with dashes", await names(`(search: "4549-6391")`), ["Zelda Collector's Edition"]);
+  check("search matches a lettered barcode in any case", await names(`(search: "ab-12")`), ["Import"]);
+  check(
+    "platformSlug filters by the product's own platform, and combines with search",
+    [await names(`(platformSlug: "wii")`), await names(`(platformSlug: "gamecube", search: "import")`)],
+    [["Another Zelda"], ["Import"]]
+  );
+  check("the releaseId-only call still lists that release's products, by name", await names(`(releaseId: "${rGC.id}")`), ["Import", "Zelda Collector's Edition"]);
+  check(
+    "first and after page in name order, and first is at least 1",
+    [await names(`(first: 1)`), await names(`(first: 1, after: "${another.id}")`), await names(`(first: 0)`)],
+    [["Another Zelda"], ["Import"], ["Another Zelda"]]
+  );
+  await prisma.product.delete({ where: { id: another.id } });
+}
 
 console.log("setProductImage");
 const old = `${product.id}/old-front.jpg`;
@@ -394,6 +423,38 @@ console.log("Buylist");
   check("the other user's item stayed", await prisma.buylistItem.count({ where: { userId: stranger.id } }), 1);
   await prisma.copy.deleteMany({ where: { userId: creator.id } });
   await prisma.buylistItem.deleteMany({ where: { userId: stranger.id } });
+}
+
+console.log("DLC releases and lists");
+{
+  const sw = await prisma.platform.create({ data: { name: "Switch", slug: "switch" } });
+  const goty = await prisma.edition.create({
+    data: { gameId: game.id, name: "Game of the Year", slug: "goty", includedDlcs: { connect: { id: dlc.id } } },
+  });
+  const rGoty = await prisma.release.create({ data: { editionId: goty.id, platformId: wii.id } });
+  const rSwitch = await prisma.release.create({ data: { editionId: edition.id, platformId: sw.id } });
+  // Sold for the GameCube release, which its public list links to as well
+  await prisma.dLC.update({ where: { id: dlc.id }, data: { releases: { connect: { id: rGC.id } } } });
+  const publicList = await prisma.achievementSet.create({
+    data: { gameId: game.id, dlcId: dlc.id, title: "Bonus trophies", releases: { connect: [{ id: rGC.id }, { id: rWii.id }] } },
+  });
+  // A private draft is the only thing linking the Switch release
+  const draft = await prisma.achievementSet.create({
+    data: { gameId: game.id, dlcId: dlc.id, title: "Bonus draft", type: "CUSTOM", createdByUserId: creator.id, releases: { connect: { id: rSwitch.id } } },
+  });
+  await prisma.achievementSet.create({ data: { gameId: game.id, title: "Main", releases: { connect: { id: rGC.id } } } });
+
+  type Seen = { releases: { id: string }[]; achievementSets: { id: string }[] };
+  const seen = async (user: typeof creator | null) => {
+    const { dlc: row } = await run<{ dlc: Seen }>(user, `query($id: ID!) { dlc(id: $id) { releases { id } achievementSets { id } } }`, { id: dlc.id });
+    return [row.releases.map((release) => release.id), row.achievementSets.map((set) => set.id)];
+  };
+  const publicView = [[rGC.id, rGoty.id, rWii.id], [publicList.id]];
+  check("DLC.releases joins the direct link, the including Edition and a public list, once each, by platform then edition", await seen(null), publicView);
+  check("a stranger sees neither the draft nor the release only it links", await seen(stranger), publicView);
+  const fullView = [[rGC.id, rSwitch.id, rGoty.id, rWii.id], [draft.id, publicList.id]];
+  check("the draft's creator sees it and the release it links", await seen(creator), fullView);
+  check("a TRUSTED user sees them too", await seen(trusted), fullView);
 }
 
 await finish();
