@@ -247,6 +247,12 @@ input CreatePlatformInput {
   slug: String
 }
 
+input CreatePlatformReleaseInput {
+  date: DateTime!
+  platformId: ID!
+  region: String!
+}
+
 input CreateProductInput {
   barcode: String
   contents: [String!]
@@ -460,6 +466,7 @@ type Mutation {
   createEdition(input: CreateEditionInput!): CatalogMutationResult
   createGame(input: CreateGameInput!): CatalogMutationResult
   createPlatform(input: CreatePlatformInput!): CatalogMutationResult
+  createPlatformRelease(input: CreatePlatformReleaseInput!): CatalogMutationResult
   createProduct(input: CreateProductInput!): CatalogMutationResult
   createRelease(input: CreateReleaseInput!): CatalogMutationResult
   createRun(input: CreateRunInput!): RunMutationResult
@@ -469,6 +476,8 @@ type Mutation {
   deleteEdition(id: ID!): CatalogMutationResult
   deleteGame(id: ID!): CatalogMutationResult
   deleteMyAccount: DeleteMyAccountResult
+  deletePlatform(id: ID!): CatalogMutationResult
+  deletePlatformRelease(id: ID!): CatalogMutationResult
   deletePlaySession(id: ID!): PlaySessionMutationResult
   deleteProduct(id: ID!): CatalogMutationResult
   deleteRelease(id: ID!): CatalogMutationResult
@@ -495,6 +504,8 @@ type Mutation {
   updateEdition(id: ID!, input: UpdateEditionInput!): CatalogMutationResult
   updateGame(id: ID!, input: UpdateGameInput!): CatalogMutationResult
   updateMyProfile(input: UpdateMyProfileInput!): ProfileMutationResult
+  updatePlatform(id: ID!, input: UpdatePlatformInput!): CatalogMutationResult
+  updatePlatformRelease(id: ID!, input: UpdatePlatformReleaseInput!): CatalogMutationResult
   updatePlaySession(id: ID!, input: UpdatePlaySessionInput!): PlaySessionMutationResult
   updateProduct(id: ID!, input: UpdateProductInput!): CatalogMutationResult
   updateRelease(id: ID!, input: UpdateReleaseInput!): CatalogMutationResult
@@ -545,6 +556,7 @@ enum PlatformKind {
 
 type PlatformRelease {
   date: DateTime
+  id: ID
   region: String
 }
 
@@ -939,6 +951,19 @@ input UpdateMyProfileInput {
   bio: String
   name: String
   socialLinks: [SocialLinkInput!]
+}
+
+input UpdatePlatformInput {
+  consolePictureUrl: String
+  description: String
+  hasReleases: Boolean
+  kind: PlatformKind
+  name: String
+}
+
+input UpdatePlatformReleaseInput {
+  date: DateTime
+  region: String
 }
 
 input UpdatePlaySessionInput {

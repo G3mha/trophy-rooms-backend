@@ -16,6 +16,7 @@ builder.prismaObject("PlatformCompatibility", {
 // When a platform launched in a region ("NA", "EU", "JP", "AU", "WW", "OTHER")
 builder.prismaObject("PlatformRelease", {
   fields: (t) => ({
+    id: t.exposeID("id"),
     region: t.exposeString("region"),
     date: t.expose("releaseDate", { type: "DateTime" }),
   }),

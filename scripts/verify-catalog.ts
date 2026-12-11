@@ -917,4 +917,79 @@ check(
   ]
 );
 
+console.log("admin: platforms and their launch dates");
+const UPDATE_PLATFORM = `mutation($id: ID!, $input: UpdatePlatformInput!) { updatePlatform(id: $id, input: $input) { success id error { code message field } } }`;
+const CREATE_LAUNCH = `mutation($input: CreatePlatformReleaseInput!) { createPlatformRelease(input: $input) { success id error { code message field } } }`;
+const UPDATE_LAUNCH = `mutation($id: ID!, $input: UpdatePlatformReleaseInput!) { updatePlatformRelease(id: $id, input: $input) { success id error { code message field } } }`;
+const pocket = await prisma.platform.create({ data: { name: "Old Handheld", slug: "old-handheld", kind: "HANDHELD" } });
+const launchInput = { platformId: pocket.id, region: "JP", date: "1989-04-21T00:00:00.000Z" };
+check(
+  "a TRUSTED user can't edit or delete platforms or their launch dates",
+  [
+    code(await gql(curator, UPDATE_PLATFORM, { id: pocket.id, input: { name: "Nope" } })),
+    code(await gql(curator, DELETE("deletePlatform"), { id: pocket.id })),
+    code(await gql(curator, CREATE_LAUNCH, { input: launchInput })),
+    code(await gql(curator, UPDATE_LAUNCH, { id: "nope", input: { region: "NA" } })),
+    code(await gql(curator, DELETE("deletePlatformRelease"), { id: "nope" })),
+  ],
+  ["FORBIDDEN", "FORBIDDEN", "FORBIDDEN", "FORBIDDEN", "FORBIDDEN"]
+);
+
+const renamedPocket = await gql(adm, UPDATE_PLATFORM, { id: pocket.id, input: { name: "Pocket Handheld", description: "Small" } });
+const pocketRow = await prisma.platform.findUniqueOrThrow({ where: { id: pocket.id } });
+check(
+  "updatePlatform renames a platform and keeps its slug",
+  [renamedPocket.success, pocketRow.name, pocketRow.slug, pocketRow.description, pocketRow.kind],
+  [true, "Pocket Handheld", "old-handheld", "Small", "HANDHELD"]
+);
+check("updatePlatform to a taken name", code(await gql(adm, UPDATE_PLATFORM, { id: pocket.id, input: { name: "Admin Console" } })), "ALREADY_EXISTS");
+check(
+  "a platform with releases can't become device-only",
+  code(await gql(adm, UPDATE_PLATFORM, { id: admConsole.id, input: { hasReleases: false } })),
+  "VALIDATION_ERROR"
+);
+
+const launch = await gql(adm, CREATE_LAUNCH, { input: launchInput });
+check("createPlatformRelease", launch.success, true);
+check("a second launch date in one region", code(await gql(adm, CREATE_LAUNCH, { input: launchInput })), "ALREADY_EXISTS");
+const badRegion = await gql(adm, CREATE_LAUNCH, { input: { ...launchInput, region: "MARS" } });
+check("an unknown launch region", [code(badRegion), badRegion.error?.field], ["VALIDATION_ERROR", "region"]);
+await gql(adm, UPDATE_LAUNCH, { id: launch.id, input: { region: "NA", date: "1989-07-31T00:00:00.000Z" } });
+check(
+  "updatePlatformRelease moves the region and date",
+  await run<{ platform: { launchDates: { id: string; region: string; date: string }[] } }>(null, `{ platform(slug: "old-handheld") { launchDates { id region date } } }`).then(
+    (data) => data.platform.launchDates,
+    orError
+  ),
+  [{ id: launch.id, region: "NA", date: "1989-07-31T00:00:00.000Z" }]
+);
+const euLaunch = await gql(adm, CREATE_LAUNCH, { input: { ...launchInput, region: "EU", date: "1990-09-28T00:00:00.000Z" } });
+tried = await delta(() => gql(adm, DELETE("deletePlatformRelease"), { id: euLaunch.id }));
+check("deletePlatformRelease", [tried.result.success, tried.changed], [true, { PlatformRelease: -1 }]);
+
+// deletePlatform: refuses while releases, products or runs are on it
+const shelf = await prisma.platform.create({ data: { name: "Shelf", slug: "shelf" } });
+await prisma.release.create({ data: { editionId: dd.std.id, platformId: shelf.id } });
+await prisma.product.create({ data: { name: "Shelf disc", platformId: shelf.id, format: "DISC", region: Region.JAPAN } });
+check(
+  "deletePlatform refuses while releases and products are on it",
+  refusal(await gql(adm, DELETE("deletePlatform"), { id: shelf.id })),
+  [false, "VALIDATION_ERROR", "This platform still has 1 release, 1 product"]
+);
+await prisma.platformCompatibility.create({ data: { deviceId: pocket.id, playsId: admConsole.id, method: "BACKWARD_COMPATIBLE" } });
+attached = await prisma.run.create({ data: { userId: fan.id, releaseId: dd.rStd.id, deviceId: pocket.id, status: "PLAYING" } });
+tried = await delta(() => gql(adm, DELETE("deletePlatform"), { id: pocket.id }));
+check(
+  "deletePlatform refuses with one run played on it",
+  [refusal(tried.result), tried.changed],
+  [[false, "VALIDATION_ERROR", "This platform still has 1 run played on it"], {}]
+);
+await prisma.run.delete({ where: { id: attached.id } });
+tried = await delta(() => gql(adm, DELETE("deletePlatform"), { id: pocket.id }));
+check(
+  "deletePlatform when clean removes it, its launch dates and its compatibility",
+  [tried.result.success, tried.changed],
+  [true, { Platform: -1, PlatformRelease: -1, PlatformCompatibility: -1 }]
+);
+
 await finish();
