@@ -2,7 +2,7 @@ import {
   AchievementSetType,
   AchievementSetVisibility,
   AchievementTier,
-  type Prisma,
+  Prisma,
 } from "@prisma/client";
 
 type Db = Prisma.TransactionClient;
@@ -59,6 +59,15 @@ export const trophyEligibleSetWhere = {
 export const notPlatinum = {
   tier: { not: AchievementTier.PLATINUM },
 } satisfies Prisma.AchievementWhereInput;
+
+/**
+ * trophyEligibleSetWhere and notPlatinum in SQL, for the games sort by
+ * achievement count, which Prisma can't express. Expects the set as `s` and
+ * the achievement as `a`. Keep it in step with the two above.
+ */
+export const trophyEligibleAchievementSql = Prisma.sql`s."countsTowardTrophy"
+  AND (s.type IN ('OFFICIAL', 'COMPLETIONIST') OR (s.type = 'CUSTOM' AND s.visibility = 'PUBLIC'))
+  AND a.tier <> 'PLATINUM'`;
 
 /**
  * How to list a game's sets: the ones that count towards its trophy first, so

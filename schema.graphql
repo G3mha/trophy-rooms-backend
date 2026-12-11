@@ -340,6 +340,7 @@ type FastestCompletionEntry {
 }
 
 type Game {
+  achievementCount: Int!
   achievementSets: [AchievementSet!]
   coverUrl: String
   description: String
@@ -354,6 +355,7 @@ type Game {
   releases: [Release!]
   slug: String
   title: String
+  trophyCount: Int!
   type: GameType
 }
 
@@ -363,6 +365,15 @@ type GameAutocompleteItem {
   platformNames: [String!]
   slug: String
   title: String
+}
+
+enum GameOrderBy {
+  ACHIEVEMENT_COUNT_DESC
+  CREATED_AT_ASC
+  CREATED_AT_DESC
+  TITLE_ASC
+  TITLE_DESC
+  TROPHY_COUNT_DESC
 }
 
 type GameRelation {
@@ -610,7 +621,7 @@ type Query {
   dlc(id: ID!): DLC
   fastestCompletions(limit: Int = 10): [FastestCompletionEntry!]
   game(id: ID, slug: String): Game
-  games(after: String, before: String, first: Int, last: Int, platformSlug: String, search: String): QueryGamesConnection
+  games(after: String, before: String, first: Int, hasAchievements: Boolean, last: Int, orderBy: GameOrderBy = TITLE_ASC, platformSlug: String, search: String): QueryGamesConnection
   globalSearch(limit: Int = 20, query: String!): GlobalSearchResults
   isInBuylist(productId: ID, releaseId: ID): Boolean
   isInSellList(copyId: ID!): Boolean
@@ -628,6 +639,7 @@ type Query {
   myTrophies(after: String, before: String, first: Int, last: Int): QueryMyTrophiesConnection
   platform(slug: String!): Platform
   platforms: [Platform!]
+  popularGames(limit: Int = 6): [Game!]!
   product(id: ID!): Product
   productByBarcode(barcode: String!): Product
   products(releaseId: ID!): [Product!]

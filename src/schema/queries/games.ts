@@ -1,7 +1,11 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { builder } from "../builder.js";
 import { ValidationError } from "../../lib/errors.js";
 import { countGames, searchGames } from "../../lib/fulltext-search.js";
+import { trophyEligibleAchievementSql } from "../../lib/trophies.js";
+import { GameOrderBy } from "../types/game.js";
+
+type Db = Pick<PrismaClient, "$queryRaw">;
 
 // By slug for pages, by id for search hits and feeds; pass exactly one
 builder.queryField("game", (t) =>
@@ -25,10 +29,82 @@ builder.queryField("dlc", (t) =>
   })
 );
 
-// A game is on a platform when any of its editions has a release there
-const onPlatform = (platformSlug: string): Prisma.GameWhereInput => ({
-  editions: { some: { releases: { some: { platform: { slug: platformSlug } } } } },
-});
+// Every game with the counts Game.achievementCount and Game.trophyCount
+// report. The count sorts need them in SQL, so a cursor's place is found in
+// the same order the page was sorted in.
+const GAME_ROWS = Prisma.sql`
+  SELECT g.id, g.title, g."createdAt",
+    coalesce(ac.n, 0) AS "achievementCount", coalesce(tc.n, 0) AS "trophyCount"
+  FROM "Game" g
+  LEFT JOIN (
+    SELECT s."gameId", count(*) AS n
+    FROM "Achievement" a JOIN "AchievementSet" s ON s.id = a."achievementSetId"
+    WHERE ${trophyEligibleAchievementSql}
+    GROUP BY s."gameId"
+  ) ac ON ac."gameId" = g.id
+  LEFT JOIN (
+    SELECT e."gameId", count(*) AS n
+    FROM "Trophy" t JOIN "Release" r ON r.id = t."releaseId" JOIN "Edition" e ON e.id = r."editionId"
+    GROUP BY e."gameId"
+  ) tc ON tc."gameId" = g.id`;
+
+// Each order's columns over GAME_ROWS, all sorted the same way so one row
+// comparison finds a cursor's place. id comes last so no two games tie.
+type Order = { columns: Prisma.Sql[]; desc?: true };
+const sqlColumns = (...columns: string[]) => columns.map((column) => Prisma.raw(column));
+const ORDERS: Record<typeof GameOrderBy.$inferType, Order> = {
+  TITLE_ASC: { columns: sqlColumns("title", "id") },
+  TITLE_DESC: { columns: sqlColumns("title", "id"), desc: true },
+  CREATED_AT_DESC: { columns: sqlColumns('"createdAt"', "id"), desc: true },
+  CREATED_AT_ASC: { columns: sqlColumns('"createdAt"', "id") },
+  // Most first, ties by title: negated, so every column sorts ascending
+  ACHIEVEMENT_COUNT_DESC: { columns: sqlColumns('-"achievementCount"', "title", "id") },
+  TROPHY_COUNT_DESC: { columns: sqlColumns('-"trophyCount"', "title", "id") },
+};
+
+type GamesArgs = { platformSlug?: string | null; hasAchievements?: boolean | null };
+
+// ranked: a search's matching ids, best first
+function gamesWhere(args: GamesArgs, ranked: string[] | null): Prisma.Sql {
+  const where = [Prisma.sql`TRUE`];
+  if (ranked) where.push(Prisma.sql`games.id = ANY(${ranked}::text[])`);
+  // A game is on a platform when any of its editions has a release there
+  if (args.platformSlug) {
+    where.push(Prisma.sql`EXISTS (
+      SELECT 1 FROM "Edition" e JOIN "Release" r ON r."editionId" = e.id JOIN "Platform" p ON p.id = r."platformId"
+      WHERE e."gameId" = games.id AND p.slug = ${args.platformSlug})`);
+  }
+  if (args.hasAchievements != null) {
+    where.push(args.hasAchievements ? Prisma.sql`games."achievementCount" > 0` : Prisma.sql`games."achievementCount" = 0`);
+  }
+  return Prisma.join(where, " AND ");
+}
+
+/**
+ * One page of game ids, in order. take and cursor are the connection's Prisma
+ * paging: a cursor's own row is skipped, which the strict comparison does, and
+ * a negative take pages back from it.
+ */
+async function pageIds(db: Db, where: Prisma.Sql, order: Order, take: number, cursor?: string) {
+  const back = take < 0;
+  const desc = Boolean(order.desc) !== back;
+  const columns = Prisma.join(order.columns);
+  const rows = await db.$queryRaw<{ id: string }[]>`
+    WITH games AS (${GAME_ROWS})
+    SELECT id FROM games
+    WHERE ${where}
+      ${cursor ? Prisma.sql`AND (${columns}) ${Prisma.raw(desc ? "<" : ">")} (SELECT ${columns} FROM games WHERE id = ${cursor})` : Prisma.empty}
+    ORDER BY ${Prisma.join(order.columns.map((column) => Prisma.sql`${column} ${Prisma.raw(desc ? "DESC" : "ASC")}`))}
+    LIMIT ${Math.abs(take)}`;
+  const ids = rows.map((row) => row.id);
+  return back ? ids.reverse() : ids;
+}
+
+// findMany by id loses the order the ids came in
+function inOrder<T extends { id: string }>(ids: string[], rows: T[]): T[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return ids.flatMap((id) => byId.get(id) ?? []);
+}
 
 builder.queryField("games", (t) =>
   t.prismaConnection({
@@ -37,18 +113,53 @@ builder.queryField("games", (t) =>
     args: {
       search: t.arg.string(),
       platformSlug: t.arg.string(),
+      // Ignored with a search, whose results stay ranked by relevance
+      orderBy: t.arg({ type: GameOrderBy, defaultValue: "TITLE_ASC" }),
+      // Whether the game has an achievement that counts toward a trophy (achievementCount > 0)
+      hasAchievements: t.arg.boolean(),
     },
     totalCount: async (_connection, args, ctx) => {
       // The ranked search is capped at its 1,000 best, but the total counts every match
-      if (args.search && !args.platformSlug) return countGames(ctx.prisma, args.search);
-      const where: Prisma.GameWhereInput = args.platformSlug ? onPlatform(args.platformSlug) : {};
-      if (args.search) where.id = { in: await searchGames(ctx.prisma, args.search) };
-      return ctx.prisma.game.count({ where });
+      if (args.search && !args.platformSlug && args.hasAchievements == null) return countGames(ctx.prisma, args.search);
+      const ranked = args.search ? await searchGames(ctx.prisma, args.search) : null;
+      const rows = await ctx.prisma.$queryRaw<{ count: number }[]>`
+        WITH games AS (${GAME_ROWS}) SELECT count(*)::int AS count FROM games WHERE ${gamesWhere(args, ranked)}`;
+      return rows[0]?.count ?? 0;
     },
     resolve: async (query, _root, args, ctx) => {
-      const where: Prisma.GameWhereInput = args.platformSlug ? onPlatform(args.platformSlug) : {};
-      if (args.search) where.id = { in: await searchGames(ctx.prisma, args.search) };
-      return ctx.prisma.game.findMany({ ...query, where, orderBy: [{ title: "asc" }, { id: "asc" }] });
+      const ranked = args.search ? await searchGames(ctx.prisma, args.search) : null;
+      const order = ranked ? { columns: [Prisma.sql`array_position(${ranked}::text[], id)`] } : ORDERS[args.orderBy ?? "TITLE_ASC"];
+      const ids = await pageIds(ctx.prisma, gamesWhere(args, ranked), order, query.take, query.cursor?.id);
+      const rows = await ctx.prisma.game.findMany({ ...query, take: undefined, skip: undefined, cursor: undefined, where: { id: { in: ids } } });
+      return inOrder(ids, rows);
+    },
+  })
+);
+
+// The home page's games: the most runs added in the last 7 days, then the most
+// trophies, then by title. One ORDER BY over every game, so a quiet week fills
+// up with trophy holders and never lists a game twice.
+builder.queryField("popularGames", (t) =>
+  t.prismaField({
+    type: ["Game"],
+    nullable: { list: false, items: false },
+    args: { limit: t.arg.int({ defaultValue: 6 }) },
+    resolve: async (query, _root, args, ctx) => {
+      const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const rows = await ctx.prisma.$queryRaw<{ id: string }[]>`
+        WITH games AS (${GAME_ROWS})
+        SELECT games.id FROM games
+        LEFT JOIN (
+          SELECT e."gameId", count(*) AS n
+          FROM "Run" r JOIN "Release" rel ON rel.id = r."releaseId" JOIN "Edition" e ON e.id = rel."editionId"
+          -- createdAt holds UTC without a zone; Prisma binds a Date with one
+          WHERE r."createdAt" >= ${since}::timestamptz AT TIME ZONE 'UTC'
+          GROUP BY e."gameId"
+        ) recent ON recent."gameId" = games.id
+        ORDER BY coalesce(recent.n, 0) DESC, games."trophyCount" DESC, games.title, games.id
+        LIMIT ${Math.min(Math.max(args.limit ?? 6, 0), 50)}`;
+      const ids = rows.map((row) => row.id);
+      return inOrder(ids, await ctx.prisma.game.findMany({ ...query, where: { id: { in: ids } } }));
     },
   })
 );

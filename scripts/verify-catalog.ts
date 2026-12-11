@@ -2,7 +2,9 @@
  * Check the catalog read API: game(slug or id) nesting editions and releases, dlc(id),
  * games(search, platformSlug) through trigram, LIKE and the normalized
  * searchTitle, release(id).gatingAchievementSets against gatingSetsWhere,
- * platforms and platform(slug).
+ * platforms and platform(slug), and browsing: games' six orders (cursor paging
+ * included) and hasAchievements, Game.achievementCount and trophyCount, and
+ * popularGames.
  *
  *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
  *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
@@ -543,5 +545,216 @@ const again = await importPlatformLaunchDates(prisma, true);
 check("a second apply creates nothing", [again.created, again.planned, await prisma.platformRelease.count()], [0, 0, 14]);
 check("platforms without releases get no launch dates", await prisma.platformRelease.count({ where: { platform: { hasReleases: false } } }), 0);
 setIgdbTransport(null);
+
+console.log("browsing: orders, the trophies filter, counts and popular games");
+await resetDatabase();
+// A failed request reads as its error, so a missing field fails its check instead of the script
+const orError = (error: Error) => error.message;
+type BrowseNode = { slug: string; achievementCount: number; trophyCount: number };
+type BrowsePage = { totalCount: number; pageInfo: { hasNextPage: boolean; endCursor: string }; edges: { cursor: string; node: BrowseNode }[] };
+const BROWSE = `query($orderBy: GameOrderBy, $hasAchievements: Boolean, $platformSlug: String, $search: String,
+  $first: Int, $after: String, $last: Int, $before: String) {
+  games(orderBy: $orderBy, hasAchievements: $hasAchievements, platformSlug: $platformSlug, search: $search,
+    first: $first, after: $after, last: $last, before: $before) {
+    totalCount pageInfo { hasNextPage endCursor } edges { cursor node { slug achievementCount trophyCount } } } }`;
+const browsePage = (variables: Record<string, unknown>) =>
+  run<{ games: BrowsePage }>(null, BROWSE, { first: 10, ...variables }).then((data) => data.games);
+const browseSlugs = (variables: Record<string, unknown>) =>
+  browsePage(variables).then((page) => page.edges.map((edge) => edge.node.slug), orError);
+const popular = (limit?: number) =>
+  run<{ popularGames: { slug: string }[] }>(null, `query($limit: Int) { popularGames(limit: $limit) { slug } }`, { limit }).then(
+    (data) => data.popularGames.map((game) => game.slug),
+    orError
+  );
+
+check("popularGames on an empty catalog is empty", await popular(3), []);
+
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
+const browseConsole = await prisma.platform.create({ data: { name: "Browse Console", slug: "browse" } });
+const browseHandheld = await prisma.platform.create({ data: { name: "Browse Handheld", slug: "browse-handheld" } });
+const browseGame = async (gameTitle: string, createdDaysAgo: number) => {
+  const row = await prisma.game.create({
+    data: {
+      title: gameTitle,
+      slug: gameTitle.toLowerCase().replace(/ /g, "-"),
+      searchTitle: normalizeForSearch(gameTitle),
+      createdAt: daysAgo(createdDaysAgo),
+    },
+  });
+  const edition = await prisma.edition.create({ data: { gameId: row.id, name: "Standard", slug: "standard", isDefault: true } });
+  const release = await prisma.release.create({ data: { editionId: edition.id, platformId: browseConsole.id } });
+  return { ...row, edition, release };
+};
+// Created oldest first: Delta Echo, Bravo, Alpha, Echo, Charlie, so creation order matches no other order
+const alpha = await browseGame("Alpha", 3);
+const bravo = await browseGame("Bravo", 4);
+const charlie = await browseGame("Charlie", 1);
+const deltaEcho = await browseGame("Delta Echo", 5);
+const echo = await browseGame("Echo", 2);
+for (const g of [alpha, echo]) {
+  await prisma.release.create({ data: { editionId: g.edition.id, platformId: browseHandheld.id } });
+}
+
+const listOwner = await prisma.user.create({ data: { supabaseId: "browse-owner" } });
+const player = await prisma.user.create({ data: { supabaseId: "browse-player" } });
+let listNumber = 0;
+const browseList = async (g: { id: string; release: { id: string } }, achievements: number, data: Record<string, unknown> = {}, platinum = false) => {
+  const set = await prisma.achievementSet.create({
+    data: { title: `List ${++listNumber}`, gameId: g.id, releases: { connect: { id: g.release.id } }, ...data },
+  });
+  await prisma.achievement.createMany({
+    data: [
+      ...Array.from({ length: achievements }, (_, i) => ({ title: `Achievement ${i}`, achievementSetId: set.id })),
+      ...(platinum ? [{ title: "Platinum", tier: "PLATINUM" as const, achievementSetId: set.id }] : []),
+    ],
+  });
+};
+const privateList = { type: AchievementSetType.CUSTOM, visibility: AchievementSetVisibility.PRIVATE, createdByUserId: listOwner.id };
+// Counted: official, completionist and published custom lists, less the Platinum.
+// Not counted: a private custom list, a list that doesn't count toward the trophy, a lone Platinum.
+await browseList(alpha, 2, {}, true);
+await browseList(bravo, 1);
+await browseList(bravo, 5, privateList);
+await browseList(charlie, 4, { countsTowardTrophy: false });
+await browseList(charlie, 3, { type: AchievementSetType.CUSTOM, visibility: AchievementSetVisibility.PUBLIC, createdByUserId: listOwner.id });
+await browseList(deltaEcho, 2, privateList);
+await browseList(deltaEcho, 0, {}, true);
+await browseList(echo, 2, { type: AchievementSetType.COMPLETIONIST });
+
+check("popularGames with no runs at all fills by trophies, then title", await popular(3), ["alpha", "bravo", "charlie"]);
+
+// Trophies come from month-old runs, so they aren't recent adds
+const browseRun = (user: { id: string }, release: { id: string }, createdDaysAgo: number) =>
+  prisma.run.create({ data: { userId: user.id, releaseId: release.id, status: "COMPLETED", createdAt: daysAgo(createdDaysAgo) } });
+const browseTrophy = async (user: { id: string }, release: { id: string }) => {
+  const earning = await browseRun(user, release, 30);
+  await prisma.trophy.create({ data: { userId: user.id, releaseId: release.id, runId: earning.id } });
+};
+await browseTrophy(player, bravo.release);
+await browseTrophy(listOwner, bravo.release);
+await browseTrophy(player, charlie.release);
+await browseTrophy(player, echo.release);
+// Two hours over a week old: not a recent add, in any session time zone
+await browseRun(player, alpha.release, 7 + 2 / 24);
+
+check(
+  "Game.achievementCount and trophyCount",
+  await browsePage({}).then((page) => page.edges.map((edge) => edge.node), orError),
+  [
+    { slug: "alpha", achievementCount: 2, trophyCount: 0 },
+    { slug: "bravo", achievementCount: 1, trophyCount: 2 },
+    { slug: "charlie", achievementCount: 3, trophyCount: 1 },
+    { slug: "delta-echo", achievementCount: 0, trophyCount: 0 },
+    { slug: "echo", achievementCount: 2, trophyCount: 1 },
+  ]
+);
+check(
+  "a private list's owner still gets the public count, next to the list itself",
+  await run<{ game: { achievementSets: { title: string }[]; achievementCount: number; editions: { slug: string }[]; trophyCount: number } }>(
+    listOwner,
+    `{ game(slug: "delta-echo") { achievementSets { title } achievementCount editions { slug } trophyCount } }`
+  ).then((data) => data.game, orError),
+  { achievementSets: [{ title: "List 6" }, { title: "List 7" }], achievementCount: 0, editions: [{ slug: "standard" }], trophyCount: 0 }
+);
+
+const orders: [string, string[]][] = [
+  ["TITLE_ASC", ["alpha", "bravo", "charlie", "delta-echo", "echo"]],
+  ["TITLE_DESC", ["echo", "delta-echo", "charlie", "bravo", "alpha"]],
+  ["CREATED_AT_DESC", ["charlie", "echo", "alpha", "bravo", "delta-echo"]],
+  ["CREATED_AT_ASC", ["delta-echo", "bravo", "alpha", "echo", "charlie"]],
+  // Ties break by title: Alpha before Echo on 2, Charlie before Echo on 1
+  ["ACHIEVEMENT_COUNT_DESC", ["charlie", "alpha", "echo", "bravo", "delta-echo"]],
+  ["TROPHY_COUNT_DESC", ["bravo", "charlie", "echo", "alpha", "delta-echo"]],
+];
+for (const [orderBy, expected] of orders) {
+  check(`orderBy ${orderBy}`, await browseSlugs({ orderBy }), expected);
+}
+check("TITLE_ASC is the default", await browseSlugs({}), orders[0][1]);
+
+check("hasAchievements: true", await browseSlugs({ hasAchievements: true }), ["alpha", "bravo", "charlie", "echo"]);
+check("hasAchievements: false", await browseSlugs({ hasAchievements: false }), ["delta-echo"]);
+check(
+  "hasAchievements under a count order, with its total",
+  await browsePage({ hasAchievements: true, orderBy: "ACHIEVEMENT_COUNT_DESC" }).then(
+    (page) => [page.totalCount, page.edges.map((edge) => edge.node.slug)],
+    orError
+  ),
+  [4, ["charlie", "alpha", "echo", "bravo"]]
+);
+check(
+  "platformSlug under a count order",
+  await browseSlugs({ platformSlug: "browse-handheld", orderBy: "TROPHY_COUNT_DESC" }),
+  ["echo", "alpha"]
+);
+
+const pages: string[][] = [];
+const hasNext: boolean[] = [];
+let afterCursor: string | null = null;
+do {
+  const page: BrowsePage | string = await browsePage({ orderBy: "ACHIEVEMENT_COUNT_DESC", first: 2, after: afterCursor }).catch(orError);
+  if (typeof page === "string") {
+    pages.push([page]);
+    break;
+  }
+  pages.push(page.edges.map((edge) => edge.node.slug));
+  hasNext.push(page.pageInfo.hasNextPage);
+  afterCursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+} while (afterCursor && pages.length < 5);
+check(
+  "ACHIEVEMENT_COUNT_DESC pages with after keep the order, with no repeats",
+  [pages, hasNext],
+  [[["charlie", "alpha"], ["echo", "bravo"], ["delta-echo"]], [true, true, false]]
+);
+const lastCursor = await browsePage({ orderBy: "ACHIEVEMENT_COUNT_DESC" }).then((page) => page.edges[4].cursor, orError);
+check(
+  "and pages backward with before",
+  await browseSlugs({ orderBy: "ACHIEVEMENT_COUNT_DESC", first: undefined, last: 2, before: lastCursor }),
+  ["echo", "bravo"]
+);
+
+// "Echo" is the closer match, though "Delta Echo" comes first by title
+check("search keeps its ranking and ignores orderBy", await browseSlugs({ search: "echo", orderBy: "TITLE_ASC" }), ["echo", "delta-echo"]);
+check(
+  "search with hasAchievements",
+  await browsePage({ search: "echo", hasAchievements: true }).then((page) => [page.totalCount, page.edges.map((edge) => edge.node.slug)], orError),
+  [1, ["echo"]]
+);
+
+check("popularGames with no recent runs fills by trophies, then title", await popular(3), ["bravo", "charlie", "echo"]);
+await browseRun(player, echo.release, 1);
+await browseRun(listOwner, echo.release, 2);
+check("popularGames ranks recent runs first, then fills by trophies", await popular(3), ["echo", "bravo", "charlie"]);
+check("popularGames lists a thin catalog once each, up to the default 6", await popular(), ["echo", "bravo", "charlie", "alpha", "delta-echo"]);
+
+/** Prisma operations, raw ones included, that one request makes, sorted. */
+async function operations(source: string) {
+  const { graphql } = await import("graphql");
+  const { schema } = await import("../src/schema/index.js");
+  const seen: string[] = [];
+  const client = prisma.$extends({
+    query: {
+      async $allOperations({ model, operation, args, query }) {
+        seen.push(model ? `${model}.${operation}` : operation);
+        return query(args);
+      },
+    },
+  });
+  const result = await graphql({ schema, source, contextValue: { prisma: client, user: null, authUserId: null } });
+  return result.errors?.length ? result.errors.map((error) => error.message).join("\n") : seen.sort();
+}
+const COUNTS = "edges { node { achievementCount trophyCount } }";
+check(
+  "a page of games with counts costs no query per game",
+  [
+    await operations(`{ games(first: 50) { ${COUNTS} } }`),
+    await operations(`{ games(first: 50, orderBy: TROPHY_COUNT_DESC) { ${COUNTS} } }`),
+    await operations(`{ popularGames(limit: 50) { achievementCount trophyCount } }`),
+  ],
+  [
+    ["$queryRaw", "Game.findMany"],
+    ["$queryRaw", "Game.findMany"],
+    ["$queryRaw", "Game.findMany"],
+  ]
+);
 
 await finish();

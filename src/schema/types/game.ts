@@ -1,7 +1,7 @@
 import { GameRelationKind, GameType } from "@prisma/client";
 import { builder } from "../builder.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
-import { trophySetsFirstOrderBy } from "../../lib/trophies.js";
+import { notPlatinum, trophyEligibleSetWhere, trophySetsFirstOrderBy } from "../../lib/trophies.js";
 
 export const GameTypeEnum = builder.enumType(GameType, { name: "GameType" });
 export const GameRelationKindEnum = builder.enumType(GameRelationKind, { name: "GameRelationKind" });
@@ -53,5 +53,35 @@ builder.prismaObject("Game", {
     achievementSets: t.relation("achievementSets", {
       query: (_args, ctx) => ({ where: visibleSetWhere(ctx.user), orderBy: trophySetsFirstOrderBy }),
     }),
+    // The same for every viewer: lists that count toward a trophy, so never a
+    // private one, less the Platinum. Selected with the game, so a page of
+    // games costs no query per game.
+    achievementCount: t.int({
+      nullable: false,
+      select: {
+        achievementSets: {
+          where: trophyEligibleSetWhere,
+          select: { _count: { select: { achievements: { where: notPlatinum } } } },
+        },
+      },
+      resolve: (game) => game.achievementSets.reduce((sum, set) => sum + set._count.achievements, 0),
+    }),
+    trophyCount: t.int({
+      nullable: false,
+      select: { editions: { select: { releases: { select: { _count: { select: { trophies: true } } } } } } },
+      resolve: (game) =>
+        game.editions.reduce((sum, edition) => sum + edition.releases.reduce((n, release) => n + release._count.trophies, 0), 0),
+    }),
   }),
+});
+
+export const GameOrderBy = builder.enumType("GameOrderBy", {
+  values: [
+    "TITLE_ASC",
+    "TITLE_DESC",
+    "CREATED_AT_DESC",
+    "CREATED_AT_ASC",
+    "ACHIEVEMENT_COUNT_DESC",
+    "TROPHY_COUNT_DESC",
+  ] as const,
 });
