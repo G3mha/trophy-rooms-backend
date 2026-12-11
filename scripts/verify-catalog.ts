@@ -992,4 +992,56 @@ check(
   [true, { Platform: -1, PlatformRelease: -1, PlatformCompatibility: -1 }]
 );
 
+console.log("admin: list lookups");
+const lookup = await prisma.game.create({ data: { title: "Lookup", slug: "lookup" } });
+const lookupList = (listTitle: string, data: Record<string, unknown> = {}) =>
+  prisma.achievementSet.create({ data: { title: listTitle, gameId: lookup.id, ...data } });
+await lookupList("Official trophies", { achievements: { create: { title: "First steps" } } });
+await lookupList("Completionist", { type: AchievementSetType.COMPLETIONIST });
+await lookupList("Fan draft", { type: AchievementSetType.CUSTOM, visibility: AchievementSetVisibility.PRIVATE, createdByUserId: fan.id });
+const stranger = await prisma.user.create({ data: { supabaseId: "adm-stranger" } });
+const SETS = `query($gameId: ID, $search: String, $first: Int, $after: ID) {
+  achievementSets(gameId: $gameId, search: $search, first: $first, after: $after) { id title } }`;
+const lookupSets = (user: typeof fan | null, variables: Record<string, unknown>) =>
+  run<{ achievementSets: { id: string; title: string }[] }>(user, SETS, variables).then((data) => data.achievementSets, orError);
+const setTitles = (user: typeof fan | null, variables: Record<string, unknown>) =>
+  lookupSets(user, variables).then((sets) => (typeof sets === "string" ? sets : sets.map((set) => set.title)));
+check(
+  "achievementSets(gameId) hides another user's draft list",
+  [await setTitles(null, { gameId: lookup.id }), await setTitles(stranger, { gameId: lookup.id })],
+  [
+    ["Completionist", "Official trophies"],
+    ["Completionist", "Official trophies"],
+  ]
+);
+check(
+  "its creator and an admin see the draft",
+  [await setTitles(fan, { gameId: lookup.id }), await setTitles(adm, { gameId: lookup.id })],
+  [
+    ["Completionist", "Fan draft", "Official trophies"],
+    ["Completionist", "Fan draft", "Official trophies"],
+  ]
+);
+check(
+  "search finds lists across games in any case, under the same rule",
+  [await setTitles(stranger, { search: "DRAFT" }), await setTitles(fan, { search: "draft" })],
+  [[], ["Fan draft"]]
+);
+const firstSets = await lookupSets(adm, { gameId: lookup.id, first: 2 });
+check(
+  "achievementSets pages with first and after",
+  typeof firstSets === "string"
+    ? firstSets
+    : [firstSets.map((set) => set.title), await setTitles(adm, { gameId: lookup.id, first: 2, after: firstSets[1].id })],
+  [["Completionist", "Fan draft"], ["Official trophies"]]
+);
+check(
+  "AchievementSet.game and Achievement.achievementSet",
+  await run<{ achievementSets: unknown[] }>(
+    null,
+    `{ achievementSets(search: "official trophies") { game { slug } achievements { title achievementSet { title } } } }`
+  ).then((data) => data.achievementSets, orError),
+  [{ game: { slug: "lookup" }, achievements: [{ title: "First steps", achievementSet: { title: "Official trophies" } }] }]
+);
+
 await finish();

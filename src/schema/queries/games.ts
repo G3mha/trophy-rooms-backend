@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { builder } from "../builder.js";
+import { visibleSetWhere } from "../../lib/achievement-visibility.js";
 import { ValidationError } from "../../lib/errors.js";
 import { countGames, searchGames } from "../../lib/fulltext-search.js";
 import { trophyEligibleAchievementSql } from "../../lib/trophies.js";
@@ -26,6 +27,34 @@ builder.queryField("dlc", (t) =>
     nullable: true,
     args: { id: t.arg.id({ required: true }) },
     resolve: (query, _root, args, ctx) => ctx.prisma.dLC.findUnique({ ...query, where: { id: String(args.id) } }),
+  })
+);
+
+// Lists the viewer can see, of one game or matching part of a title, by title
+builder.queryField("achievementSets", (t) =>
+  t.prismaField({
+    type: ["AchievementSet"],
+    nullable: { list: false, items: false },
+    args: {
+      gameId: t.arg.id(),
+      search: t.arg.string(),
+      first: t.arg.int({ defaultValue: 50 }),
+      after: t.arg.id(),
+    },
+    resolve: (query, _root, args, ctx) => {
+      const search = args.search?.trim();
+      return ctx.prisma.achievementSet.findMany({
+        ...query,
+        where: {
+          gameId: args.gameId == null ? undefined : String(args.gameId),
+          title: search ? { contains: search, mode: "insensitive" } : undefined,
+          AND: [visibleSetWhere(ctx.user)],
+        },
+        orderBy: [{ title: "asc" }, { id: "asc" }],
+        take: Math.min(Math.max(args.first ?? 50, 1), 100),
+        ...(args.after == null ? {} : { cursor: { id: String(args.after) }, skip: 1 }),
+      });
+    },
   })
 );
 

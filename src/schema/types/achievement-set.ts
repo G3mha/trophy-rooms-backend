@@ -14,6 +14,7 @@ builder.prismaObject("AchievementSet", {
     visibility: t.expose("visibility", { type: AchievementSetVisibilityEnum }),
     // Read-only: clients work out trophy progress from the sets, so they need the server's answer
     countsTowardTrophy: t.exposeBoolean("countsTowardTrophy"),
+    game: t.relation("game", { nullable: false }),
     dlc: t.relation("dlc", { nullable: true }),
     releases: t.relation("releases"),
     achievements: t.relation("achievements", { query: { orderBy: { title: "asc" } } }),

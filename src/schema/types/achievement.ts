@@ -67,6 +67,8 @@ builder.prismaObject("Achievement", {
     description: t.exposeString("description", { nullable: true }),
     iconUrl: t.exposeString("iconUrl", { nullable: true }),
     tier: t.expose("tier", { type: AchievementTierEnum }),
+    // Every path to an achievement already passed its list's visibility
+    achievementSet: t.relation("achievementSet", { nullable: false }),
     // The share of the list's players who ticked it, 0 to 100
     earnedPercent: t.float({ nullable: true, resolve: (achievement, _args, ctx) => loadEarnedPercent(ctx, achievement) }),
   }),

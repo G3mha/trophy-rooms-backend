@@ -1,4 +1,5 @@
 type Achievement {
+  achievementSet: AchievementSet!
   description: String
   earnedPercent: Float
   iconUrl: String
@@ -20,6 +21,7 @@ type AchievementSet {
   achievements: [Achievement!]
   countsTowardTrophy: Boolean
   dlc: DLC
+  game: Game!
   id: ID
   releases: [Release!]
   title: String
@@ -638,6 +640,7 @@ type PublicUser {
 }
 
 type Query {
+  achievementSets(after: ID, first: Int = 50, gameId: ID, search: String): [AchievementSet!]!
   activityFeed(limit: Int = 30): [ActivityEntry!]
   autocomplete(limit: Int = 10, query: String!): [AutocompleteItem!]
   autocompleteAchievements(limit: Int = 10, query: String!): [AchievementAutocompleteItem!]
