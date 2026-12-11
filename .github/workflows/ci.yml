@@ -105,3 +105,10 @@ jobs:
 
       - name: Run verify-trophy-progress
         run: npx tsx scripts/verify-trophy-progress.ts
+
+      # Each script empties the database first, so they share it
+      - name: Run verify-catalog
+        run: npx tsx scripts/verify-catalog.ts
+
+      - name: Run verify-products
+        run: npx tsx scripts/verify-products.ts
