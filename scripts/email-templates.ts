@@ -34,67 +34,91 @@ const SUPPORT = "support@trophyrooms.org";
 // The site header logo (trophy-rooms-web/public/logo.png). Gmail's image proxy caches
 // by URL, so a new banner needs a new URL (or a ?v= suffix) to show up.
 const BANNER = `${SITE}/logo.png`;
-const MONO = "'SF Mono',Menlo,Consolas,monospace";
+// The web app's tokens (trophy-rooms-web/src/app/globals.css). Hairlines are the
+// web's rgba(255,255,255,.08/.14) flattened onto the background, since Outlook drops rgba.
+const BG = "#0b0b0c";
+const LINE = "#1f1f1f";
+const TEXT = "#edebe7";
+const TEXT_2 = "#a19f9a";
+const TEXT_3 = "#858380";
+// Mail clients don't load the web's fonts, so these fall back to the system sans.
+// font-stretch widens the fallback too where the system font has a width axis (SF Pro).
+const DISPLAY = "'Archivo Expanded',Archivo,-apple-system,BlinkMacSystemFont,'Helvetica Neue',Helvetica,Arial,sans-serif";
+const SANS = "'Hanken Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif";
+const display = (size: number) =>
+  `font-family:${DISPLAY};font-stretch:125%;font-size:${size}px;font-weight:600;color:${TEXT};`;
 
-const layout = (rows: string[]) => `<table width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f4f5;padding:32px 16px;">
-  <tr><td align="center">
-    <table width="480" cellpadding="0" cellspacing="0" style="max-width:480px;width:100%;background-color:#ffffff;border-radius:16px;padding:40px 32px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-      <tr><td align="center" style="padding-bottom:24px;">
-        <img src="${BANNER}" alt="Trophy Rooms" width="280" style="display:block;max-width:280px;width:100%;height:auto;" />
+const layout = (rows: string[]) => `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<meta name="format-detection" content="telephone=no,date=no,address=no,email=no">
+<style>
+  :root { color-scheme: light dark; supported-color-schemes: light dark; }
+  a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !important; }
+</style>
+</head>
+<body style="margin:0;padding:0;background-color:${BG};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="${BG}" style="background-color:${BG};">
+  <tr><td align="center" style="padding:40px 20px;">
+    <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="max-width:480px;width:100%;font-family:${SANS};">
+      <tr><td style="padding-bottom:24px;border-bottom:1px solid ${LINE};">
+        <img src="${BANNER}" alt="Trophy Rooms" width="160" style="display:block;width:160px;height:auto;border:0;${display(18)}" />
       </td></tr>
+      <tr><td style="padding-top:36px;"></td></tr>
 ${rows.join("\n")}
-      <tr><td style="border-top:1px solid #e4e4e7;padding-top:20px;" align="center">
-        <span style="font-size:12px;color:#a1a1aa;">
-          Trophy Rooms &middot; Track your games, trophies, and collection<br/>
-          <a href="${SITE}" style="color:#dc143c;text-decoration:none;">trophyrooms.org</a> &middot;
-          <a href="mailto:${SUPPORT}" style="color:#dc143c;text-decoration:none;">${SUPPORT}</a>
-        </span>
+      <tr><td style="padding-top:20px;border-top:1px solid ${LINE};font-size:12px;line-height:18px;color:${TEXT_3};">
+        Trophy Rooms &middot;
+        <a href="${SITE}" style="color:${TEXT_2};text-decoration:none;">trophyrooms.org</a> &middot;
+        <a href="mailto:${SUPPORT}" style="color:${TEXT_2};text-decoration:none;">${SUPPORT}</a>
       </td></tr>
     </table>
   </td></tr>
 </table>
+</body>
+</html>
 `;
 
 const row = (paddingBottom: number, inner: string) =>
-  `      <tr><td align="center" style="padding-bottom:${paddingBottom}px;">\n${inner}\n      </td></tr>`;
+  `      <tr><td style="padding-bottom:${paddingBottom}px;">\n${inner}\n      </td></tr>`;
 
 const title = (text: string) =>
-  row(8, `        <span style="font-size:22px;font-weight:700;color:#18181b;">${text}</span>`);
+  row(12, `        <h1 style="margin:0;${display(28)}line-height:34px;letter-spacing:-0.4px;">${text}</h1>`);
 
 const intro = (text: string) =>
-  row(28, `        <span style="font-size:15px;line-height:22px;color:#52525b;">${text}</span>`);
+  row(28, `        <p style="margin:0;font-size:15px;line-height:24px;color:${TEXT_2};">${text}</p>`);
 
-const note = (text: string) => row(28, `        <span style="font-size:13px;color:#a1a1aa;">${text}</span>`);
+const note = (text: string) =>
+  row(40, `        <p style="margin:0;font-size:13px;line-height:20px;color:${TEXT_3};">${text}</p>`);
 
 const codeBox = row(
   28,
-  `        <table cellpadding="0" cellspacing="0"><tr>
-          <td style="background-color:#f4f4f5;border-radius:12px;padding:16px 28px;">
-            <span style="font-family:${MONO};font-size:32px;font-weight:700;letter-spacing:10px;color:#dc143c;">{{ .Token }}</span>
-          </td>
-        </tr></table>`
+  `        <span style="${display(40)}line-height:44px;letter-spacing:6px;">{{ .Token }}</span>`
 );
 
 const button = (label: string) =>
   row(
     20,
-    `        <a href="{{ .ConfirmationURL }}" style="display:inline-block;background-color:#dc143c;color:#ffffff;font-size:16px;font-weight:600;text-decoration:none;padding:14px 36px;border-radius:999px;">${label}</a>`
+    `        <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+          <td bgcolor="${TEXT}" style="background-color:${TEXT};border-radius:6px;">
+            <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:12px 22px;font-family:${SANS};font-size:15px;line-height:20px;font-weight:600;color:${BG};text-decoration:none;border-radius:6px;">${label}</a>
+          </td>
+        </tr></table>`
   );
 
 const altCode = row(
   28,
-  `        <span style="font-size:13px;color:#a1a1aa;">Or enter this code if you were asked for one:&nbsp;
-          <span style="font-family:${MONO};font-weight:700;color:#52525b;letter-spacing:2px;">{{ .Token }}</span>
-        </span>`
+  `        <p style="margin:0;font-size:13px;line-height:20px;color:${TEXT_3};">Or enter this code if you were asked for one:&nbsp;
+          <span style="font-weight:600;color:${TEXT};letter-spacing:2px;">{{ .Token }}</span>
+        </p>`
 );
 
 const notMeWarning = row(
-  28,
-  `        <table cellpadding="0" cellspacing="0" width="100%"><tr>
-          <td style="background-color:#fef2f2;border-radius:12px;padding:14px 18px;" align="center">
-            <span style="font-size:13px;line-height:19px;color:#b91c1c;">Didn't do this? Reset your password immediately and contact <a href="mailto:${SUPPORT}" style="color:#b91c1c;font-weight:600;">${SUPPORT}</a>. Someone may have access to your account.</span>
-          </td>
-        </tr></table>`
+  40,
+  `        <p style="margin:0;padding-top:20px;border-top:1px solid ${LINE};font-size:14px;line-height:22px;color:${TEXT_2};"><strong style="color:${TEXT};">Didn't do this?</strong> Reset your password immediately and contact <a href="mailto:${SUPPORT}" style="color:${TEXT};">${SUPPORT}</a>. Someone may have access to your account.</p>`
 );
 
 const notMe = "No further action is needed if this was you.";
@@ -143,7 +167,7 @@ const EMAILS: Record<string, { subject: string; rows: string[] }> = {
     subject: "Confirm your new Trophy Rooms email",
     rows: [
       title("Confirm your new email"),
-      intro('You asked to change your Trophy Rooms email to <strong style="color:#18181b;">{{ .NewEmail }}</strong>. Confirm the change below.'),
+      intro(`You asked to change your Trophy Rooms email to <strong style="color:${TEXT};">{{ .NewEmail }}</strong>. Confirm the change below.`),
       button("Confirm new email"),
       altCode,
       note("If you didn't request this change, please reset your password immediately. Someone may have access to your account."),
