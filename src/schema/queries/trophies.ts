@@ -1,6 +1,5 @@
 import { builder } from "../builder.js";
-
-const newestFirst = [{ earnedAt: "desc" as const }, { id: "asc" as const }];
+import { trophiesNewestFirst as newestFirst } from "../types/trophy.js";
 
 // Trophies are public on profiles
 builder.queryField("userTrophies", (t) =>

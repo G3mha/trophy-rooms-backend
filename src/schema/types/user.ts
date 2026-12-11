@@ -61,6 +61,18 @@ builder.enumType(UserRole, {
   name: "UserRole",
 });
 
+const avatarUrl = (user: { avatarPath: string | null }) => (user.avatarPath ? signAvatarUrl(user.avatarPath) : null);
+
+// Who holds a trophy, for public lists: no email or role to gate
+export const PublicUserObject = builder.prismaObject("User", {
+  variant: "PublicUser",
+  fields: (t) => ({
+    id: t.exposeID("id"),
+    name: t.exposeString("name", { nullable: true }),
+    avatarUrl: t.string({ nullable: true, resolve: avatarUrl }),
+  }),
+});
+
 builder.prismaObject("User", {
   fields: (t) => ({
     id: t.exposeID("id"),
@@ -82,10 +94,7 @@ builder.prismaObject("User", {
     name: t.exposeString("name", { nullable: true }),
     bio: t.exposeString("bio", { nullable: true }),
     // Signed, short-lived URL into the private avatars bucket
-    avatarUrl: t.string({
-      nullable: true,
-      resolve: (user) => (user.avatarPath ? signAvatarUrl(user.avatarPath) : null),
-    }),
+    avatarUrl: t.string({ nullable: true, resolve: avatarUrl }),
     socialLinks: t.relation("socialLinks", {
       query: { orderBy: { network: "asc" } },
     }),

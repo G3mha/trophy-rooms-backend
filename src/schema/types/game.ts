@@ -2,6 +2,7 @@ import { GameRelationKind, GameType } from "@prisma/client";
 import { builder } from "../builder.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
 import { notPlatinum, trophyEligibleSetWhere, trophySetsFirstOrderBy } from "../../lib/trophies.js";
+import { holdersTake, trophiesNewestFirst } from "./trophy.js";
 
 export const GameTypeEnum = builder.enumType(GameType, { name: "GameType" });
 export const GameRelationKindEnum = builder.enumType(GameRelationKind, { name: "GameRelationKind" });
@@ -52,6 +53,19 @@ builder.prismaObject("Game", {
     }),
     achievementSets: t.relation("achievementSets", {
       query: (_args, ctx) => ({ where: visibleSetWhere(ctx.user), orderBy: trophySetsFirstOrderBy }),
+    }),
+    // Who holds a trophy for any of the game's releases, newest first
+    trophyHolders: t.prismaField({
+      type: ["Trophy"],
+      nullable: { list: false, items: false },
+      args: { first: t.arg.int({ defaultValue: 20 }) },
+      resolve: (query, game, args, ctx) =>
+        ctx.prisma.trophy.findMany({
+          ...query,
+          where: { release: { edition: { gameId: game.id } } },
+          orderBy: trophiesNewestFirst,
+          take: holdersTake(args.first),
+        }),
     }),
     // The same for every viewer: lists that count toward a trophy, so never a
     // private one, less the Platinum. Selected with the game, so a page of

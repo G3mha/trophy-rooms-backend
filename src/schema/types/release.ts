@@ -2,6 +2,7 @@ import { Region } from "@prisma/client";
 import { builder } from "../builder.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
 import { gatingSetsWhere, trophySetsFirstOrderBy } from "../../lib/trophies.js";
+import { holdersTake, trophiesNewestFirst } from "./trophy.js";
 
 export const RegionEnum = builder.enumType(Region, { name: "Region" });
 
@@ -38,6 +39,12 @@ builder.prismaObject("Release", {
     // Every list the viewer can see, including ones that don't gate the trophy
     achievementSets: t.relation("achievementSets", {
       query: (_args, ctx) => ({ where: visibleSetWhere(ctx.user), orderBy: trophySetsFirstOrderBy }),
+    }),
+    // Who holds the release's trophy, newest first
+    trophies: t.relation("trophies", {
+      nullable: false,
+      args: { first: t.arg.int({ defaultValue: 20 }) },
+      query: (args) => ({ orderBy: trophiesNewestFirst, take: holdersTake(args.first) }),
     }),
     // The lists the release's trophy asks for
     gatingAchievementSets: t.prismaField({

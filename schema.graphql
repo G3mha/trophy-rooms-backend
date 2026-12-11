@@ -1,5 +1,6 @@
 type Achievement {
   description: String
+  earnedPercent: Float
   iconUrl: String
   id: ID
   tier: AchievementTier
@@ -356,6 +357,7 @@ type Game {
   slug: String
   title: String
   trophyCount: Int!
+  trophyHolders(first: Int = 20): [Trophy!]!
   type: GameType
 }
 
@@ -611,6 +613,12 @@ type ProfileMutationResult {
   user: User
 }
 
+type PublicUser {
+  avatarUrl: String
+  id: ID
+  name: String
+}
+
 type Query {
   activityFeed(limit: Int = 30): [ActivityEntry!]
   autocomplete(limit: Int = 10, query: String!): [AutocompleteItem!]
@@ -722,6 +730,7 @@ type Release {
   platform: Platform
   products: [Product!]
   releaseDates: [ReleaseDate!]
+  trophies(first: Int = 20): [Trophy!]!
 }
 
 type ReleaseDate {
@@ -859,6 +868,7 @@ type Trophy {
   id: ID
   release: Release
   run: Run
+  user: PublicUser!
 }
 
 input UpdateAchievementInput {

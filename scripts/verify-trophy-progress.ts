@@ -146,18 +146,16 @@ const myTrophies = async (user: User | null) =>
     .myTrophies.edges.map((edge) => edge.node);
 const stranger = () => prisma.user.create({ data: { supabaseId: `verify-stranger-${n()}` } });
 
-/** A GraphQL request whose context client records every Prisma operation it makes, sorted. */
+/** A GraphQL request whose context client records every Prisma operation it makes, raw ones included, sorted. */
 async function counted<T>(user: User | null, source: string, variables?: Record<string, unknown>) {
   const { graphql } = await import("graphql");
   const { schema } = await import("../src/schema/index.js");
   const queries: string[] = [];
   const client = prisma.$extends({
     query: {
-      $allModels: {
-        $allOperations({ model, operation, args, query }) {
-          queries.push(`${model}.${operation}`);
-          return query(args);
-        },
+      $allOperations({ model, operation, args, query }) {
+        queries.push(model ? `${model}.${operation}` : operation);
+        return query(args);
       },
     },
   });
@@ -982,6 +980,125 @@ try {
     await settleReleaseTrophies(prisma, a.release.id);
     const lowered = await stats(null, a.user.id);
     check("a trophy on a release that stopped gating counts in trophyCount, not completionRate", [lowered.trophyCount, lowered.stats.completionRate], [1, 0]);
+  }
+
+  console.log("Trophy holders");
+
+  {
+    // Three players earn the trophy in turn, the second on another release of the game
+    const h = await fixture();
+    const other = await prisma.release.create({ data: { editionId: h.edition.id, platformId: (await platform()).id } });
+    const only = await list(h, { count: 1 });
+    await prisma.achievementSet.update({ where: { id: only.set.id }, data: { releases: { connect: { id: other.id } } } });
+    const players = [h.user, await stranger(), await stranger()];
+    const releases = [h.release, other, h.release];
+    for (const [index, player] of players.entries()) {
+      await prisma.user.update({ where: { id: player.id }, data: { name: `Player ${index + 1}`, email: `player${index + 1}@example.com` } });
+      const earning = await newRun({ user: player, release: releases[index] });
+      await tick(earning.id, only.achievements);
+      await settleRun(prisma, earning.id);
+      await pause();
+    }
+    type Holder = { earnedAt: string; user: { id: string; name: string | null; avatarUrl: string | null } };
+    const HOLDER = "earnedAt user { id name avatarUrl }";
+    const releaseTrophies = async (args = "") =>
+      (await gql<{ release: { trophies: Holder[] } }>(null, `query($id: ID!) { release(id: $id) { trophies${args} { ${HOLDER} } } }`, { id: h.release.id }))
+        .release.trophies;
+    const gameHolders = async (args = "") =>
+      (await gql<{ game: { trophyHolders: Holder[] } }>(null, `query($id: ID) { game(id: $id) { trophyHolders${args} { ${HOLDER} } } }`, { id: h.game.id }))
+        .game.trophyHolders;
+    const ids = (rows: Holder[]) => rows.map((row) => row.user.id);
+    const [first, second, third] = players.map((player) => player.id);
+    const onRelease = await releaseTrophies();
+    check("Release.trophies lists the release's holders newest first", ids(onRelease), [third, first]);
+    check("each with the user's public fields", onRelease[0]?.user, { id: third, name: "Player 3", avatarUrl: null });
+    check("Game.trophyHolders lists every release's holders newest first", ids(await gameHolders()), [third, second, first]);
+    check("first limits both", [ids(await releaseTrophies("(first: 1)")), ids(await gameHolders("(first: 2)"))], [[third], [third, second]]);
+    const earnedAt = (await gameHolders()).map((row) => row.earnedAt);
+    check("newest first means earnedAt descending", earnedAt, [...earnedAt].sort().reverse());
+    const userType = await gql<{ trophy: { fields: Array<{ name: string; type: { ofType: { name: string } | null } }> } | null; user: { fields: Array<{ name: string }> } | null }>(
+      null,
+      `{ trophy: __type(name: "Trophy") { fields { name type { ofType { name } } } } user: __type(name: "PublicUser") { fields { name } } }`
+    );
+    check(
+      "Trophy.user is a PublicUser with only id, name and avatarUrl, so no email or role",
+      [userType.trophy?.fields.find((field) => field.name === "user")?.type.ofType?.name, userType.user?.fields.map((field) => field.name).sort()],
+      ["PublicUser", ["avatarUrl", "id", "name"]]
+    );
+  }
+
+  console.log("Achievement rarity");
+
+  {
+    // A, B and C run the list's release; only A ticks x, in two runs. D ticked
+    // x in a run of another release the list isn't linked to, so D isn't one
+    // of the list's players. A also ticks an item of their own draft list.
+    const f = await fixture();
+    const elsewhere = await prisma.release.create({ data: { editionId: f.edition.id, platformId: (await platform()).id } });
+    const [b, c, d] = [await stranger(), await stranger(), await stranger()];
+    const main = await list(f, { count: 2 });
+    const longer = await list(f, { count: 5 });
+    const [x, y] = main.achievements;
+    const draft = await prisma.achievementSet.create({
+      data: {
+        title: `Draft ${n()}`,
+        gameId: f.game.id,
+        type: AchievementSetType.CUSTOM,
+        createdByUserId: f.user.id,
+        releases: { connect: { id: f.release.id } },
+        achievements: { create: { title: "Private goal" } },
+      },
+      include: { achievements: true },
+    });
+    const [goal] = draft.achievements;
+    const replay = await newRun(f);
+    await tick((await newRun(f)).id, [x, goal]);
+    await tick(replay.id, [x]);
+    await newRun({ user: b, release: f.release });
+    await newRun({ user: c, release: f.release }, RunStatus.BACKLOG);
+    await tick((await newRun({ user: d, release: elsewhere })).id, [x]);
+    const lonely = await fixture();
+    const unplayed = await list(lonely, { count: 1 });
+
+    type Rarity = { id: string; earnedPercent: number | null };
+    const RARITY = `query($id: ID) { game(id: $id) { achievementSets { id achievements { id earnedPercent } } } }`;
+    const rarity = async (viewer: User | null, gameId = f.game.id) =>
+      Object.fromEntries(
+        (await gql<{ game: { achievementSets: Array<{ achievements: Rarity[] }> } }>(viewer, RARITY, { id: gameId })).game.achievementSets
+          .flatMap((set) => set.achievements)
+          .map((row) => [row.id, row.earnedPercent])
+      );
+    const seenByB = await rarity(b);
+    check("1 of the list's 3 players ticked x, so earnedPercent is 33.3", Math.abs((seenByB[x.id] ?? 0) - 100 / 3) < 0.1, true);
+    check("nobody ticked y, so it's 0", seenByB[y.id], 0);
+    check("a list nobody has a run for has a null earnedPercent", (await rarity(b, lonely.game.id))[unplayed.achievements[0].id], null);
+    check("signed out reads the same", await rarity(null), seenByB);
+
+    check("another viewer can't reach the draft list's achievement", goal.id in seenByB, false);
+    const releaseSets = await gql<{ release: { achievementSets: Array<{ achievements: Rarity[] }> } }>(
+      b,
+      `query($id: ID!) { release(id: $id) { achievementSets { achievements { id earnedPercent } } } }`,
+      { id: f.release.id }
+    );
+    check(
+      "nor through the release",
+      releaseSets.release.achievementSets.some((set) => set.achievements.some((row) => row.id === goal.id)),
+      false
+    );
+    check("the owner sees its earnedPercent", Math.abs(((await rarity(f.user))[goal.id] ?? 0) - 100 / 3) < 0.1, true);
+    const { loadEarnedPercent } = await import("../src/schema/types/achievement.js");
+    check(
+      "and earnedPercent itself resolves the draft for its owner only",
+      [await loadEarnedPercent({ prisma, user: f.user }, goal), await loadEarnedPercent({ prisma, user: b }, goal)].map((value) => value !== null),
+      [true, false]
+    );
+
+    check(
+      "a page of 7 achievements in 2 lists costs a player count and a grouped tick count per list, none per achievement",
+      (await counted(b, RARITY, { id: f.game.id })).queries,
+      ["$queryRaw", "$queryRaw", "Game.findUnique", "User.count", "User.count"]
+    );
+    check("fixture: both lists are on the page", Object.keys(seenByB).length, main.achievements.length + longer.achievements.length);
   }
 
   console.log("Sell list");
