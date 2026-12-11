@@ -1050,7 +1050,7 @@ try {
     const elsewhere = await prisma.release.create({ data: { editionId: f.edition.id, platformId: (await platform()).id } });
     const [b, c, d] = [await stranger(), await stranger(), await stranger()];
     const main = await list(f, { count: 2 });
-    const longer = await list(f, { count: 5 });
+    const longer = await list(f, { count: 5, platinum: true });
     const [x, y] = main.achievements;
     const draft = await prisma.achievementSet.create({
       data: {
@@ -1071,7 +1071,7 @@ try {
     await newRun({ user: c, release: f.release }, RunStatus.BACKLOG);
     await tick((await newRun({ user: d, release: elsewhere })).id, [x]);
     const lonely = await fixture();
-    const unplayed = await list(lonely, { count: 1 });
+    const unplayed = await list(lonely, { count: 1, platinum: true });
 
     type Rarity = { id: string; earnedPercent: number | null };
     const RARITY = `query($id: ID) { game(id: $id) { achievementSets { id achievements { id earnedPercent } } } }`;
@@ -1084,7 +1084,12 @@ try {
     const seenByB = await rarity(b);
     check("1 of the list's 3 players ticked x, so earnedPercent is 33.3", Math.abs((seenByB[x.id] ?? 0) - 100 / 3) < 0.1, true);
     check("nobody ticked y, so it's 0", seenByB[y.id], 0);
-    check("a list nobody has a run for has a null earnedPercent", (await rarity(b, lonely.game.id))[unplayed.achievements[0].id], null);
+    const unplayedSeen = await rarity(b, lonely.game.id);
+    check(
+      "a list nobody has a run for has a null earnedPercent, its Platinum too",
+      unplayed.achievements.map((row) => unplayedSeen[row.id]),
+      [null, null]
+    );
     check("signed out reads the same", await rarity(null), seenByB);
 
     check("another viewer can't reach the draft list's achievement", goal.id in seenByB, false);
@@ -1107,11 +1112,23 @@ try {
     );
 
     check(
-      "a page of 7 achievements in 2 lists costs a player count and a grouped tick count per list, none per achievement",
+      "a page of 8 achievements in 2 lists, a Platinum among them, costs a player count and a grouped tick count per list, none per achievement",
       (await counted(b, RARITY, { id: f.game.id })).queries,
       ["$queryRaw", "$queryRaw", "Game.findUnique", "User.count", "User.count"]
     );
     check("fixture: both lists are on the page", Object.keys(seenByB).length, main.achievements.length + longer.achievements.length);
+
+    // The Platinum is never ticked: earning it means holding the trophy
+    const p = await fixture();
+    const withPlatinum = await list(p, { count: 1, platinum: true });
+    const [item, platinum] = withPlatinum.achievements;
+    const holding = await newRun(p);
+    await tick(holding.id, [item]);
+    await settleRun(prisma, holding.id);
+    await newRun({ user: await stranger(), release: p.release });
+    const seen = await rarity(null, p.game.id);
+    check("fixture: 1 of the 2 players holds the trophy", (await trophies(p)).length, 1);
+    check("a Platinum where 1 of 2 players holds the trophy shows 50", seen[platinum.id], 50);
   }
 
   console.log("Sell list");

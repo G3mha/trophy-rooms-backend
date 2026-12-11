@@ -9,7 +9,9 @@ type Rarity = { players: number; earners: Map<string, number> };
 
 // A list's players are the users with a run of a release the list links to.
 // Per achievement, how many of them ticked it in any run: distinct users, so a
-// replay doesn't count twice. A list the viewer can't see has no players.
+// replay doesn't count twice. The Platinum is never ticked, so earning it means
+// holding a trophy on one of those releases, and a trophy's run makes its
+// holder a player. A list the viewer can't see has no players.
 async function listRarity(db: Db, user: User | null, setId: string): Promise<Rarity> {
   const players = await db.user.count({
     where: { runs: { some: { release: { achievementSets: { some: { id: setId, AND: [visibleSetWhere(user)] } } } } } },
@@ -20,11 +22,16 @@ async function listRarity(db: Db, user: User | null, setId: string): Promise<Rar
     FROM "RunAchievement" ra
     JOIN "Achievement" a ON a.id = ra."achievementId"
     JOIN "Run" r ON r.id = ra."runId"
-    WHERE a."achievementSetId" = ${setId}
+    WHERE a."achievementSetId" = ${setId} AND a.tier <> 'PLATINUM'
       AND r."userId" IN (
         SELECT p."userId" FROM "Run" p JOIN "_AchievementSetReleases" l ON l."B" = p."releaseId" WHERE l."A" = ${setId}
       )
-    GROUP BY ra."achievementId"`;
+    GROUP BY ra."achievementId"
+    UNION ALL
+    SELECT a.id, (
+      SELECT count(DISTINCT t."userId")::int FROM "Trophy" t JOIN "_AchievementSetReleases" l ON l."B" = t."releaseId" WHERE l."A" = ${setId}
+    )
+    FROM "Achievement" a WHERE a."achievementSetId" = ${setId} AND a.tier = 'PLATINUM'`;
   return { players, earners: new Map(rows.map((row) => [row.id, row.n])) };
 }
 
