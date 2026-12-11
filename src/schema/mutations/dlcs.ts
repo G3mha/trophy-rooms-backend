@@ -5,7 +5,7 @@ import { ErrorCode } from "../../lib/errors.js";
 import { invalidateAchievementCaches } from "../../lib/cache.js";
 import { settleReleaseTrophies } from "../../lib/trophies.js";
 import { DLCTypeEnum } from "../types/dlc.js";
-import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, refuseOnUserData, slugFrom } from "./catalog.js";
+import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, refuseOnEmptyProducts, refuseOnUserData, slugFrom } from "./catalog.js";
 
 const CreateDlcInput = builder.inputType("CreateDlcInput", {
   fields: (t) => ({
@@ -126,7 +126,9 @@ builder.mutationField("deleteDlc", (t) =>
       });
       if (!dlc) return notFound("DLC");
       const setIds = dlc.achievementSets.map((set) => set.id);
-      const refused = await refuseOnUserData(ctx.prisma, ctx.user, "DLC", { dlcIds: [id], setIds });
+      const refused =
+        (await refuseOnUserData(ctx.prisma, ctx.user, "DLC", { dlcIds: [id], setIds })) ??
+        (await refuseOnEmptyProducts(ctx.prisma, "DLC", { dlcIds: [id] }));
       if (refused) return refused;
 
       await ctx.prisma.$transaction(async (tx) => {

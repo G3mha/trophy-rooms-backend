@@ -846,11 +846,25 @@ await prisma.buylistItem.delete({ where: { id: fanWish.id } });
 await prisma.achievementSet.delete({ where: { id: fanList.id } });
 tried = await delta(() => gql(adm, DELETE("deleteRelease"), { id: dr.rStd.id }));
 check(
+  "deleteRelease refuses while a product would hold no release",
+  [refusal(tried.result), tried.changed],
+  [[false, "VALIDATION_ERROR", "1 product holds only this release; delete it first"], {}]
+);
+await prisma.product.update({ where: { id: dr.product.id }, data: { releases: { connect: { id: dr.rGoty.id } } } });
+tried = await delta(() => gql(adm, DELETE("deleteRelease"), { id: dr.rStd.id }));
+check(
   "deleteRelease when clean removes it and its dates, and unlinks its product and list",
   [tried.result.success, tried.changed],
   [true, { Release: -1, ReleaseDate: -1, _ProductReleases: -1, _AchievementSetReleases: -1 }]
 );
-check("the product and list stay", [await prisma.product.count({ where: { id: dr.product.id } }), await prisma.achievementSet.count({ where: { id: dr.list.id } })], [1, 1]);
+check(
+  "a product holding two releases survives deleting one of them, and the list stays",
+  [
+    (await prisma.product.findUniqueOrThrow({ where: { id: dr.product.id }, include: { releases: true } })).releases.map((r) => r.id),
+    await prisma.achievementSet.count({ where: { id: dr.list.id } }),
+  ],
+  [[dr.rGoty.id], 1]
+);
 
 // deleteEdition: never the default; otherwise takes its releases
 const de = await doomed("del-edition");
@@ -877,6 +891,15 @@ await prisma.run.delete({ where: { id: attached.id } });
 const productCopy = await prisma.copy.create({ data: { userId: fan.id, productId: dd.product.id } });
 check("deleteDlc refuses on a copy of a product including it", refusal(await gql(adm, DELETE("deleteDlc"), { id: dd.dlc.id })), [false, "VALIDATION_ERROR", "User data still depends on this DLC: 1 copy"]);
 await prisma.copy.delete({ where: { id: productCopy.id } });
+const dlcOnly = await prisma.product.create({
+  data: { name: "Expansion code", platformId: admConsole.id, format: "DOWNLOAD_CODE", region: Region.JAPAN, includedDlcs: { connect: { id: dd.dlc.id } } },
+});
+check(
+  "deleteDlc refuses while a product would hold nothing",
+  refusal(await gql(adm, DELETE("deleteDlc"), { id: dd.dlc.id })),
+  [false, "VALIDATION_ERROR", "1 product holds only this DLC; delete it first"]
+);
+await prisma.product.delete({ where: { id: dlcOnly.id } });
 // A GOTY run with the base list done lacks only the DLC list
 const lacking = await playRun(dd.rGoty.id);
 await prisma.runAchievement.create({ data: { runId: lacking.id, achievementId: dd.list.achievements[0].id } });
@@ -904,6 +927,14 @@ check(
 );
 await prisma.achievementSet.delete({ where: { id: draft.id } });
 await prisma.profileShowcaseEntry.delete({ where: { id: pinned.id } });
+tried = await delta(() => gql(adm, DELETE("deleteGame"), { id: dg.g.id }));
+check(
+  "deleteGame refuses while a product would hold no release",
+  [refusal(tried.result), tried.changed],
+  [[false, "VALIDATION_ERROR", "1 product holds only this game; delete it first"], {}]
+);
+// A compilation with another game's release keeps that one
+await prisma.product.update({ where: { id: dg.product.id }, data: { releases: { connect: { id: dd.rStd.id } } } });
 tried = await delta(() => gql(adm, DELETE("deleteGame"), { id: dg.g.id }));
 check(
   "deleteGame when clean removes exactly its editions, releases, dates, DLC, lists and relations",

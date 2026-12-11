@@ -3,7 +3,7 @@ import { builder } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { invalidateGameCaches } from "../../lib/cache.js";
 import { settleReleaseTrophies } from "../../lib/trophies.js";
-import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, refuseOnUserData, slugFrom } from "./catalog.js";
+import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, refuseOnEmptyProducts, refuseOnUserData, slugFrom } from "./catalog.js";
 
 const CreateEditionInput = builder.inputType("CreateEditionInput", {
   fields: (t) => ({
@@ -133,7 +133,9 @@ builder.mutationField("deleteEdition", (t) =>
       const edition = await ctx.prisma.edition.findUnique({ where: { id }, include: { releases: { select: { id: true } } } });
       if (!edition) return notFound("Edition");
       if (edition.isDefault) return fail(ErrorCode.VALIDATION_ERROR, "Make another edition the default first", "id");
-      const refused = await refuseOnUserData(ctx.prisma, ctx.user, "edition", { releaseIds: edition.releases.map((release) => release.id) });
+      const rows = { releaseIds: edition.releases.map((release) => release.id) };
+      const refused =
+        (await refuseOnUserData(ctx.prisma, ctx.user, "edition", rows)) ?? (await refuseOnEmptyProducts(ctx.prisma, "edition", rows));
       if (refused) return refused;
 
       await ctx.prisma.edition.delete({ where: { id } });

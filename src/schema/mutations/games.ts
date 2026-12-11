@@ -4,7 +4,7 @@ import { ErrorCode } from "../../lib/errors.js";
 import { invalidateAchievementCaches, invalidateGameCaches } from "../../lib/cache.js";
 import { normalizeForSearch } from "../../lib/normalize-search.js";
 import { GameRelationKindEnum, GameTypeEnum } from "../types/game.js";
-import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, refuseOnUserData, slugFrom } from "./catalog.js";
+import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, refuseOnEmptyProducts, refuseOnUserData, slugFrom } from "./catalog.js";
 
 const CreateGameInput = builder.inputType("CreateGameInput", {
   fields: (t) => ({
@@ -157,12 +157,14 @@ builder.mutationField("deleteGame", (t) =>
         },
       });
       if (!game) return notFound("Game");
-      const refused = await refuseOnUserData(ctx.prisma, ctx.user, "game", {
+      const rows = {
         releaseIds: game.editions.flatMap((edition) => edition.releases.map((release) => release.id)),
         dlcIds: game.dlcs.map((dlc) => dlc.id),
         setIds: game.achievementSets.map((set) => set.id),
         gameId: game.id,
-      });
+      };
+      const refused =
+        (await refuseOnUserData(ctx.prisma, ctx.user, "game", rows)) ?? (await refuseOnEmptyProducts(ctx.prisma, "game", rows));
       if (refused) return refused;
 
       // Lists first: a list's DLC is Restrict, and whether the game's cascade

@@ -3,7 +3,7 @@ import { builder } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { invalidateGameCaches } from "../../lib/cache.js";
 import { RegionEnum } from "../types/release.js";
-import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, refuseOnUserData } from "./catalog.js";
+import { CatalogMutationResult, fail, isUniqueViolation, needRole, notFound, ok, refuseOnEmptyProducts, refuseOnUserData } from "./catalog.js";
 
 const CreateReleaseInput = builder.inputType("CreateReleaseInput", {
   fields: (t) => ({
@@ -121,7 +121,9 @@ builder.mutationField("deleteRelease", (t) =>
       const denied = needRole(ctx.user, UserRole.ADMIN, "delete releases");
       if (denied || !ctx.user) return denied!;
       if (!(await ctx.prisma.release.findUnique({ where: { id }, select: { id: true } }))) return notFound("Release");
-      const refused = await refuseOnUserData(ctx.prisma, ctx.user, "release", { releaseIds: [id] });
+      const refused =
+        (await refuseOnUserData(ctx.prisma, ctx.user, "release", { releaseIds: [id] })) ??
+        (await refuseOnEmptyProducts(ctx.prisma, "release", { releaseIds: [id] }));
       if (refused) return refused;
 
       await ctx.prisma.release.delete({ where: { id } });

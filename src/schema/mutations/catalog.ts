@@ -88,6 +88,26 @@ export async function refuseOnUserData(
   return text ? fail(ErrorCode.VALIDATION_ERROR, `User data still depends on this ${what}: ${text}`) : null;
 }
 
+/**
+ * The failure a catalog delete returns when a product would be left holding
+ * nothing, else null. createProduct and updateProduct refuse a product with no
+ * release; a DLC delete also refuses a product left with no DLC. A product
+ * that keeps another release just loses the link.
+ */
+export async function refuseOnEmptyProducts(
+  db: Prisma.TransactionClient,
+  what: string,
+  rows: { releaseIds?: string[]; dlcIds?: string[] }
+): Promise<CatalogResult | null> {
+  const releases = { id: { in: rows.releaseIds ?? [] } };
+  const dlcs = { id: { in: rows.dlcIds ?? [] } };
+  const emptied = await db.product.count({
+    where: { releases: { every: releases }, OR: [{ releases: { some: releases } }, { includedDlcs: { some: dlcs, every: dlcs } }] },
+  });
+  const text = countsText([[emptied, "product holds", "products hold"]]);
+  return text ? fail(ErrorCode.VALIDATION_ERROR, `${text} only this ${what}; delete ${emptied === 1 ? "it" : "them"} first`) : null;
+}
+
 export const slugify = (text: string) =>
   text
     .normalize("NFD")
