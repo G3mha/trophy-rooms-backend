@@ -622,7 +622,7 @@ type Query {
   myCollection: [Copy!]
   myPlaySessions(from: DateTime, limit: Int = 200, runId: ID, to: DateTime): [PlaySession!]
   myPlayStats: PlayStats
-  myRuns(status: RunStatus): [Run!]
+  myRuns(gameId: ID, releaseId: ID, status: RunStatus): [Run!]
   mySellHistory(limit: Int): [SellListItem!]
   mySellList(filter: SellListFilterInput, orderBy: SellListOrderBy): [SellListItem!]
   myTrophies(after: String, before: String, first: Int, last: Int): QueryMyTrophiesConnection
@@ -639,6 +639,7 @@ type Query {
   sellListStats: SellListStats
   user(id: ID!): User
   userBuylist(filter: BuylistFilterInput, orderBy: BuylistOrderBy, userId: ID!): [BuylistItem!]
+  userRuns(after: ID, first: Int = 50, status: RunStatus, userId: ID!): [Run!]!
   userTrophies(after: String, before: String, first: Int, last: Int, userId: ID!): QueryUserTrophiesConnection
   users(after: String, before: String, first: Int, last: Int, search: String): QueryUsersConnection
 }
@@ -958,6 +959,7 @@ input UpdateSellListItemInput {
 }
 
 type User {
+  achievementCount: Int!
   avatarUrl: String
   bio: String
   createdAt: DateTime
@@ -967,6 +969,8 @@ type User {
   role: UserRole
   showcase(list: ShowcaseList!): [Game!]
   socialLinks: [UserSocialLink!]
+  stats: UserStats!
+  trophyCount: Int!
   updatedAt: DateTime
 }
 
@@ -987,4 +991,11 @@ type UserSocialLink {
   id: ID
   network: SocialNetwork
   url: String
+}
+
+type UserStats {
+  bronzeCount: Int!
+  completionRate: Float!
+  goldCount: Int!
+  silverCount: Int!
 }

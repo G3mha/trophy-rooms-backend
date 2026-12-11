@@ -18,9 +18,11 @@ import {
   AchievementSetType,
   AchievementSetVisibility,
   AchievementTier,
+  PlayMethod,
   ProductFormat,
   Region,
   RunStatus,
+  Subscription,
   type User,
 } from "@prisma/client";
 import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
@@ -143,6 +145,26 @@ const myTrophies = async (user: User | null) =>
   (await gql<{ myTrophies: { edges: Array<{ node: TrophyNode }> } }>(user, `{ myTrophies { edges { node { ${TROPHY} } } } }`))
     .myTrophies.edges.map((edge) => edge.node);
 const stranger = () => prisma.user.create({ data: { supabaseId: `verify-stranger-${n()}` } });
+
+/** A GraphQL request whose context client records every Prisma operation it makes, sorted. */
+async function counted<T>(user: User | null, source: string, variables?: Record<string, unknown>) {
+  const { graphql } = await import("graphql");
+  const { schema } = await import("../src/schema/index.js");
+  const queries: string[] = [];
+  const client = prisma.$extends({
+    query: {
+      $allModels: {
+        $allOperations({ model, operation, args, query }) {
+          queries.push(`${model}.${operation}`);
+          return query(args);
+        },
+      },
+    },
+  });
+  const result = await graphql({ schema, source, variableValues: variables, contextValue: { prisma: client, user, authUserId: null } });
+  if (result.errors?.length) throw new Error(result.errors.map((error) => error.message).join("\n"));
+  return { data: JSON.parse(JSON.stringify(result.data)) as T, queries: queries.sort() };
+}
 const productHolding = (release: { id: string; platformId: string }) =>
   prisma.product.create({
     data: {
@@ -752,26 +774,12 @@ try {
       { ticked: 0, total: 2 },
     ]);
 
-    // The context's client records every query the request makes
-    const { graphql } = await import("graphql");
-    const { schema } = await import("../src/schema/index.js");
-    const queries: string[] = [];
-    const counted = prisma.$extends({
-      query: {
-        $allModels: {
-          $allOperations({ model, operation, args, query }) {
-            queries.push(`${model}.${operation}`);
-            return query(args);
-          },
-        },
-      },
-    });
-    const listed = await graphql({
-      schema,
-      source: "{ myRuns { id progress { ticked total } } }",
-      contextValue: { prisma: counted, user: f.user, authUserId: null },
-    });
-    const rows = (listed.data as { myRuns: Array<{ id: string; progress: { ticked: number; total: number } }> }).myRuns;
+    const listed = await counted<{ myRuns: Array<{ id: string; progress: { ticked: number; total: number } }> }>(
+      f.user,
+      "{ myRuns { id progress { ticked total } } }"
+    );
+    const rows = listed.data.myRuns;
+    const queries = listed.queries;
     check(
       "myRuns { progress } matches runProgress for every run",
       Object.fromEntries(rows.map((row) => [row.id, { ...row.progress }])),
@@ -834,6 +842,146 @@ try {
     check("the owner sees the copy and the notes set on createRun", [ownView?.run.copy?.id, ownView?.run.notes], [copy.id, "Paid too much"]);
     check("the owner sees every tick", ownView?.run.achievements.length, 3);
     check("another signed-in user sees them too", (await profile(other)).length, 1);
+  }
+
+  console.log("Player stats and runs");
+
+  {
+    // A completes one release (a Platinum ticked by a script stays out), half-ticks
+    // a second, replays the first, plans a run, and ticks their own private list
+    // on a third release whose only other list doesn't count. B also plays.
+    const a = await fixture();
+    const second = await fixture();
+    const ungated = await fixture();
+    const b = await stranger();
+    const nobody = await stranger();
+    const first = await list(a, { count: 2, platinum: true });
+    const [gold, silver] = first.achievements;
+    const [silver2, bronze, bronze2] = (await list(second, { count: 3 })).achievements;
+    for (const [id, tier] of [[gold.id, AchievementTier.GOLD], [silver.id, AchievementTier.SILVER], [silver2.id, AchievementTier.SILVER]] as const) {
+      await prisma.achievement.update({ where: { id }, data: { tier } });
+    }
+    await list(ungated, { count: 1, counts: false });
+    const draft = await prisma.achievementSet.create({
+      data: {
+        title: `Draft ${n()}`,
+        gameId: ungated.game.id,
+        type: AchievementSetType.CUSTOM,
+        createdByUserId: a.user.id,
+        releases: { connect: { id: ungated.release.id } },
+        achievements: { create: { title: "Private goal", tier: AchievementTier.GOLD } },
+      },
+      include: { achievements: true },
+    });
+    const copy = await prisma.copy.create({ data: { userId: a.user.id, productId: (await productHolding(a.release)).id } });
+    const done = await prisma.run.create({
+      data: {
+        userId: a.user.id,
+        releaseId: a.release.id,
+        status: RunStatus.COMPLETED,
+        deviceId: a.release.platformId,
+        method: PlayMethod.NATIVE,
+        copyId: copy.id,
+        subscription: Subscription.NINTENDO_SWITCH_ONLINE,
+        notes: "Secret",
+      },
+    });
+    await tick(done.id, first.achievements);
+    await settleRun(prisma, done.id);
+    const replay = await newRun(a);
+    await tick(replay.id, [gold]);
+    const partial = await newRun({ user: a.user, release: second.release });
+    await tick(partial.id, [silver2, bronze]);
+    const planned = await newRun({ user: a.user, release: second.release }, RunStatus.BACKLOG);
+    const drafting = await newRun({ user: a.user, release: ungated.release });
+    await tick(drafting.id, draft.achievements);
+    const theirs = await newRun({ user: b, release: a.release });
+    await tick(theirs.id, [gold, silver]);
+    await settleRun(prisma, theirs.id);
+    await tick((await newRun({ user: b, release: second.release })).id, [bronze2]);
+    check("fixture: A and B each hold one trophy", [(await trophies(a)).length, (await trophies({ user: b, release: a.release })).length], [1, 1]);
+
+    const STATS = `query($id: ID!) { user(id: $id) { trophyCount achievementCount stats { goldCount silverCount bronzeCount completionRate } } }`;
+    type Stats = { trophyCount: number; achievementCount: number; stats: { goldCount: number; silverCount: number; bronzeCount: number; completionRate: number } };
+    const stats = async (viewer: User | null, id: string) => (await gql<{ user: Stats }>(viewer, STATS, { id })).user;
+    const seenByB = await stats(b, a.user.id);
+    check(
+      "A's trophyCount, achievementCount and tier counts",
+      [seenByB.trophyCount, seenByB.achievementCount, seenByB.stats.goldCount, seenByB.stats.silverCount, seenByB.stats.bronzeCount],
+      [1, 4, 1, 2, 1]
+    );
+    check("A's completionRate is 1 trophy over 2 releases with gating lists", seenByB.stats.completionRate, 0.5);
+    check("the stats are the same for A, B and a signed-out viewer", [await stats(a.user, a.user.id), await stats(null, a.user.id)], [seenByB, seenByB]);
+    check("a user with no runs has zero stats and a completionRate of 0", await stats(null, nobody.id), {
+      trophyCount: 0,
+      achievementCount: 0,
+      stats: { goldCount: 0, silverCount: 0, bronzeCount: 0, completionRate: 0 },
+    });
+    check(
+      "the stats cost a fixed set of grouped queries, none per run",
+      (await counted<{ user: Stats }>(b, STATS, { id: a.user.id })).queries,
+      ["Achievement.groupBy", "Achievement.groupBy", "Release.findMany", "Run.groupBy", "Trophy.count", "Trophy.count", "User.findUnique"]
+    );
+
+    type PublicRun = {
+      id: string;
+      status: string;
+      release: { id: string };
+      completedAt: string | null;
+      progress: { ticked: number; total: number };
+      notes: string | null;
+      copy: { id: string } | null;
+      subscription: string | null;
+      device: { id: string } | null;
+      method: string | null;
+    };
+    const USER_RUNS = (args = "") =>
+      `query($id: ID!) { userRuns(userId: $id${args}) { id status release { id } completedAt progress { ticked total } notes copy { id } subscription device { id } method } }`;
+    const userRuns = async (viewer: User | null, args = "") => (await gql<{ userRuns: PublicRun[] }>(viewer, USER_RUNS(args), { id: a.user.id })).userRuns;
+    const listedForB = await userRuns(b);
+    const doneForB = listedForB.find((row) => row.id === done.id);
+    check(
+      "B sees A's run status, release, completion and progress",
+      [doneForB?.status, doneForB?.release.id, doneForB?.completedAt !== null, doneForB?.progress],
+      ["COMPLETED", a.release.id, true, { ticked: 2, total: 2 }]
+    );
+    const hidden = (row?: PublicRun) => [row?.notes, row?.copy, row?.subscription, row?.device, row?.method];
+    check("B sees null notes, copy, subscription, device and method", hidden(doneForB), [null, null, null, null, null]);
+    check("so does a signed-out viewer", hidden((await userRuns(null)).find((row) => row.id === done.id)), [null, null, null, null, null]);
+    check(
+      "the owner sees them",
+      hidden((await userRuns(a.user)).find((row) => row.id === done.id)),
+      ["Secret", { id: copy.id }, "NINTENDO_SWITCH_ONLINE", { id: a.release.platformId }, "NATIVE"]
+    );
+    check(
+      "userRuns lists A's runs and nobody else's",
+      listedForB.map((row) => row.id).sort(),
+      [done.id, replay.id, partial.id, planned.id, drafting.id].sort()
+    );
+    check("userRuns(status:) filters", (await userRuns(b, ", status: BACKLOG")).map((row) => row.id), [planned.id]);
+    const page = async (args: string) => (await userRuns(b, args)).map((row) => row.id);
+    const page1 = await page(", first: 2");
+    const page2 = await page(`, first: 2, after: "${page1[1]}"`);
+    const page3 = await page(`, first: 2, after: "${page2[1]}"`);
+    check("first and after page through the same list", [page1.length, [...page1, ...page2, ...page3]], [2, listedForB.map((row) => row.id)]);
+    check(
+      "userRuns with progress and device costs one run query, one grouped tick count and one total per release",
+      (await counted(b, `query($id: ID!) { userRuns(userId: $id) { id device { id } progress { ticked total } } }`, { id: a.user.id })).queries,
+      ["Achievement.count", "Achievement.count", "Achievement.count", "Run.findMany", "RunAchievement.groupBy"]
+    );
+
+    const myRuns = async (viewer: User, args: string) =>
+      (await gql<{ myRuns: Array<{ id: string }> }>(viewer, `{ myRuns${args} { id } }`)).myRuns.map((row) => row.id).sort();
+    check("myRuns(gameId:) returns only that game's runs", await myRuns(a.user, `(gameId: "${a.game.id}")`), [done.id, replay.id].sort());
+    check("myRuns(releaseId:) returns only that release's runs", await myRuns(a.user, `(releaseId: "${second.release.id}")`), [partial.id, planned.id].sort());
+    check("the filters combine with status", await myRuns(a.user, `(releaseId: "${second.release.id}", status: BACKLOG)`), [planned.id]);
+    check("myRuns(gameId:) stays the viewer's own", await myRuns(b, `(gameId: "${a.game.id}")`), [theirs.id]);
+
+    // A's first release stops gating: the trophy stays, but leaves completionRate
+    await prisma.achievementSet.update({ where: { id: first.set.id }, data: { countsTowardTrophy: false } });
+    await settleReleaseTrophies(prisma, a.release.id);
+    const lowered = await stats(null, a.user.id);
+    check("a trophy on a release that stopped gating counts in trophyCount, not completionRate", [lowered.trophyCount, lowered.stats.completionRate], [1, 0]);
   }
 
   console.log("Sell list");

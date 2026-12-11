@@ -1,9 +1,61 @@
 import { builder } from "../builder.js";
-import { UserRole } from "@prisma/client";
+import { AchievementTier, UserRole, type Prisma } from "@prisma/client";
 import { hasRequiredRole } from "../../context.js";
 import { signAvatarUrl } from "../../lib/supabase.js";
 import { showcaseEligibleWhere } from "../../lib/profile.js";
+import { publicSetWhere } from "../../lib/achievement-visibility.js";
+import { gatingSetsWhere, notPlatinum } from "../../lib/trophies.js";
 import { ShowcaseListEnum } from "./profile.js";
+
+type Db = Prisma.TransactionClient;
+
+// Distinct achievements ticked in any of the user's runs, one grouped count per
+// tier. Stats are public, so lists anyone can see only (like the leaderboard),
+// and never the derived Platinum.
+const tickedByTier = (db: Db, userId: string) =>
+  db.achievement.groupBy({
+    by: ["tier"],
+    where: { ...notPlatinum, achievementSet: publicSetWhere, runs: { some: { run: { userId } } } },
+    _count: { _all: true },
+  });
+
+type Stats = { goldCount: number; silverCount: number; bronzeCount: number; completionRate: number };
+
+// completionRate: trophies over the distinct releases the user has runs of that
+// have a gating list. A trophy on a release whose lists stopped gating stays
+// out of both sides, so the rate never passes 1.
+async function userStats(db: Db, userId: string): Promise<Stats> {
+  const [tiers, played] = await Promise.all([
+    tickedByTier(db, userId),
+    db.run.groupBy({ by: ["releaseId"], where: { userId } }),
+  ]);
+  // shortcut: one OR branch per release played, the batchProgress pattern; move to SQL if a big library gets slow
+  const gated = played.length
+    ? await db.release.findMany({
+        where: { OR: played.map(({ releaseId }) => ({ id: releaseId, achievementSets: { some: gatingSetsWhere(releaseId) } })) },
+        select: { id: true },
+      })
+    : [];
+  const trophies = gated.length ? await db.trophy.count({ where: { userId, releaseId: { in: gated.map(({ id }) => id) } } }) : 0;
+  const count = (tier: AchievementTier) => tiers.find((row) => row.tier === tier)?._count._all ?? 0;
+  return {
+    goldCount: count(AchievementTier.GOLD),
+    silverCount: count(AchievementTier.SILVER),
+    bronzeCount: count(AchievementTier.BRONZE),
+    completionRate: gated.length ? trophies / gated.length : 0,
+  };
+}
+
+const UserStats = builder.objectRef<Stats>("UserStats");
+
+UserStats.implement({
+  fields: (t) => ({
+    goldCount: t.exposeInt("goldCount", { nullable: false }),
+    silverCount: t.exposeInt("silverCount", { nullable: false }),
+    bronzeCount: t.exposeInt("bronzeCount", { nullable: false }),
+    completionRate: t.exposeFloat("completionRate", { nullable: false }),
+  }),
+});
 
 builder.enumType(UserRole, {
   name: "UserRole",
@@ -69,6 +121,17 @@ builder.prismaObject("User", {
           ? user.role
           : UserRole.USER,
     }),
+    // Public, like the trophies and runs on a profile
+    trophyCount: t.int({
+      nullable: false,
+      resolve: (user, _args, ctx) => ctx.prisma.trophy.count({ where: { userId: user.id } }),
+    }),
+    achievementCount: t.int({
+      nullable: false,
+      resolve: async (user, _args, ctx) =>
+        (await tickedByTier(ctx.prisma, user.id)).reduce((sum, row) => sum + row._count._all, 0),
+    }),
+    stats: t.field({ type: UserStats, nullable: false, resolve: (user, _args, ctx) => userStats(ctx.prisma, user.id) }),
     createdAt: t.expose("createdAt", { type: "DateTime" }),
     updatedAt: t.expose("updatedAt", { type: "DateTime" }),
   }),

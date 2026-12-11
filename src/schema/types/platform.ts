@@ -21,7 +21,7 @@ builder.prismaObject("PlatformRelease", {
   }),
 });
 
-builder.prismaObject("Platform", {
+export const PlatformObject = builder.prismaObject("Platform", {
   fields: (t) => ({
     id: t.exposeID("id"),
     slug: t.exposeString("slug"),

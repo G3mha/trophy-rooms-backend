@@ -2,7 +2,7 @@ import { RunStatus, Subscription } from "@prisma/client";
 import { builder } from "../builder.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
 import { loadRunProgress } from "../../lib/trophies.js";
-import { PlayMethodEnum } from "./platform.js";
+import { PlatformObject, PlayMethodEnum } from "./platform.js";
 
 export const RunStatusEnum = builder.enumType(RunStatus, { name: "RunStatus" });
 // "Subscription" is GraphQL's root operation type name
@@ -25,21 +25,36 @@ builder.prismaObject("RunAchievement", {
   }),
 });
 
-// Runs are public through trophies on profiles, so the copy (price, notes) and
-// the run's own notes are the owner's only
+// Runs are public (userRuns, trophies on profiles), so the copy (price, notes),
+// the run's notes, and how it was played (subscription, device, method) are the
+// owner's only
 export const RunObject = builder.prismaObject("Run", {
   fields: (t) => ({
     id: t.exposeID("id"),
     release: t.relation("release"),
-    device: t.relation("device", { nullable: true }),
-    method: t.expose("method", { type: PlayMethodEnum, nullable: true }),
+    // Selected with the run, so a list of runs costs no query per device
+    device: t.field({
+      type: PlatformObject,
+      nullable: true,
+      select: (_args, _ctx, nestedSelection) => ({ device: nestedSelection(true) }),
+      resolve: (run, _args, ctx) => (run.userId === ctx.user?.id ? run.device : null),
+    }),
+    method: t.field({
+      type: PlayMethodEnum,
+      nullable: true,
+      resolve: (run, _args, ctx) => (run.userId === ctx.user?.id ? run.method : null),
+    }),
     copy: t.prismaField({
       type: "Copy",
       nullable: true,
       resolve: (query, run, _args, ctx) =>
         run.copyId && run.userId === ctx.user?.id ? ctx.prisma.copy.findUnique({ ...query, where: { id: run.copyId } }) : null,
     }),
-    subscription: t.expose("subscription", { type: SubscriptionEnum, nullable: true }),
+    subscription: t.field({
+      type: SubscriptionEnum,
+      nullable: true,
+      resolve: (run, _args, ctx) => (run.userId === ctx.user?.id ? run.subscription : null),
+    }),
     status: t.expose("status", { type: RunStatusEnum }),
     startedAt: t.expose("startedAt", { type: "DateTime", nullable: true }),
     finishedAt: t.expose("finishedAt", { type: "DateTime", nullable: true }),
