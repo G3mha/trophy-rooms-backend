@@ -1116,6 +1116,22 @@ check(
   ["FORBIDDEN", "FORBIDDEN"]
 );
 check("its creator can still rename it", (await gql(fan, UPDATE_SET, { id: typedDraft.id, input: { title: "Checklist", type: "CUSTOM" } })).success, true);
+const refusedType = await gql(adm, UPDATE_SET, { id: typedDraft.id, input: { type: "OFFICIAL" } });
+const stillDraft = await prisma.achievementSet.findUniqueOrThrow({ where: { id: typedDraft.id } });
+check(
+  "ADMIN can't publish a private draft by changing its type",
+  [refusal(refusedType), refusedType.error?.field, stillDraft.type, stillDraft.visibility],
+  [[false, "VALIDATION_ERROR", "A private list's type can't change. Its owner has to publish it first"], "type", "CUSTOM", "PRIVATE"]
+);
+check(
+  "its owner publishes it, which settles: the run that ticked all of it now holds the trophy",
+  [
+    (await gql(fan, UPDATE_SET, { id: typedDraft.id, input: { visibility: "PUBLIC" } })).success,
+    (await prisma.run.findUniqueOrThrow({ where: { id: typedRun.id } })).completedAt !== null,
+    await prisma.trophy.count({ where: { runId: typedRun.id } }),
+  ],
+  [true, true, 1]
+);
 check(
   "an OFFICIAL list can't be PRIVATE",
   code(await gql(adm, UPDATE_SET, { id: typedDraft.id, input: { type: "OFFICIAL", visibility: "PRIVATE" } })),
@@ -1129,12 +1145,7 @@ check(
 );
 const madeOfficial = await gql(adm, UPDATE_SET, { id: typedDraft.id, input: { type: "OFFICIAL" } });
 const officialRow = await prisma.achievementSet.findUniqueOrThrow({ where: { id: typedDraft.id } });
-check("ADMIN makes a draft OFFICIAL, which is always PUBLIC", [madeOfficial.success, officialRow.type, officialRow.visibility], [true, "OFFICIAL", "PUBLIC"]);
-check(
-  "and settles: the run that ticked all of it now holds the trophy",
-  [(await prisma.run.findUniqueOrThrow({ where: { id: typedRun.id } })).completedAt !== null, await prisma.trophy.count({ where: { runId: typedRun.id } })],
-  [true, 1]
-);
+check("then ADMIN makes it OFFICIAL, which is always PUBLIC", [madeOfficial.success, officialRow.type, officialRow.visibility], [true, "OFFICIAL", "PUBLIC"]);
 check(
   "ADMIN can make it a private CUSTOM list again in one go",
   [(await gql(adm, UPDATE_SET, { id: typedDraft.id, input: { type: "CUSTOM", visibility: "PRIVATE" } })).success, (await prisma.achievementSet.findUniqueOrThrow({ where: { id: typedDraft.id } })).visibility],

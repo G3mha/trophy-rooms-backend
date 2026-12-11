@@ -141,6 +141,10 @@ builder.mutationField("updateAchievementSet", (t) =>
       if (typeChanged && !hasRequiredRole(ctx.user, UserRole.ADMIN)) {
         return fail(ErrorCode.FORBIDDEN, "You do not have permission to change a list's type", "type");
       }
+      // Every type but CUSTOM is public, so a new type would publish someone's draft
+      if (typeChanged && set.visibility === AchievementSetVisibility.PRIVATE) {
+        return fail(ErrorCode.VALIDATION_ERROR, "A private list's type can't change. Its owner has to publish it first", "type");
+      }
       const title = input.title?.trim();
       if (input.title != null && !title) return fail(ErrorCode.VALIDATION_ERROR, "Title cannot be empty", "title");
       if ((title && title !== set.title) || typeChanged) {
