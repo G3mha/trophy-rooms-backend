@@ -622,11 +622,16 @@ await browseList(deltaEcho, 2, privateList);
 await browseList(deltaEcho, 0, {}, true);
 await browseList(echo, 2, { type: AchievementSetType.COMPLETIONIST });
 
-check("popularGames with no runs at all fills by trophies, then title", await popular(3), ["alpha", "bravo", "charlie"]);
+// Ties break by title: Alpha before Echo on 2
+check("popularGames with no runs or trophies orders by achievementCount", await popular(3), ["charlie", "alpha", "echo"]);
 
 // Trophies come from month-old runs, so they aren't recent adds
 const browseRun = (user: { id: string }, release: { id: string }, createdDaysAgo: number) =>
   prisma.run.create({ data: { userId: user.id, releaseId: release.id, status: "COMPLETED", createdAt: daysAgo(createdDaysAgo) } });
+// Delta Echo has no trophies and no counted achievements, only two players
+await browseRun(listOwner, deltaEcho.release, 30);
+await browseRun(player, deltaEcho.release, 30);
+check("popularGames puts a game with month-old runs before a game with none", await popular(2), ["delta-echo", "charlie"]);
 const browseTrophy = async (user: { id: string }, release: { id: string }) => {
   const earning = await browseRun(user, release, 30);
   await prisma.trophy.create({ data: { userId: user.id, releaseId: release.id, runId: earning.id } });
@@ -721,11 +726,15 @@ check(
   [1, ["echo"]]
 );
 
-check("popularGames with no recent runs fills by trophies, then title", await popular(3), ["bravo", "charlie", "echo"]);
+// Bravo and Delta Echo have two players each, the rest one
+check("popularGames with no recent runs ranks by players, then trophies", await popular(), ["bravo", "delta-echo", "charlie", "echo", "alpha"]);
 await browseRun(player, echo.release, 1);
 await browseRun(listOwner, echo.release, 2);
-check("popularGames ranks recent runs first, then fills by trophies", await popular(3), ["echo", "bravo", "charlie"]);
-check("popularGames lists a thin catalog once each, up to the default 6", await popular(), ["echo", "bravo", "charlie", "alpha", "delta-echo"]);
+check("popularGames ranks recent players first", await popular(3), ["echo", "bravo", "delta-echo"]);
+// One player's three runs this week are one recent player, fewer than Echo's two
+for (const days of [1, 2, 3]) await browseRun(player, alpha.release, days);
+check("popularGames counts players, not runs", await popular(2), ["echo", "alpha"]);
+check("popularGames lists a thin catalog once each, up to the default 6", await popular(), ["echo", "alpha", "bravo", "delta-echo", "charlie"]);
 
 /** Prisma operations, raw ones included, that one request makes, sorted. */
 async function operations(source: string) {

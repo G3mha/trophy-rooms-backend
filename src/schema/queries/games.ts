@@ -165,9 +165,10 @@ builder.queryField("games", (t) =>
   })
 );
 
-// The home page's games: the most runs added in the last 7 days, then the most
-// trophies, then by title. One ORDER BY over every game, so a quiet week fills
-// up with trophy holders and never lists a game twice.
+// The home page's games: the most players with a run added in the last 7 days,
+// then the most players ever, then trophies, then achievements, then title.
+// One ORDER BY over every game, so a quiet week fills up and never lists a
+// game twice.
 builder.queryField("popularGames", (t) =>
   t.prismaField({
     type: ["Game"],
@@ -179,13 +180,15 @@ builder.queryField("popularGames", (t) =>
         WITH games AS (${GAME_ROWS})
         SELECT games.id FROM games
         LEFT JOIN (
-          SELECT e."gameId", count(*) AS n
+          SELECT e."gameId",
+            -- createdAt holds UTC without a zone; Prisma binds a Date with one
+            count(DISTINCT r."userId") FILTER (WHERE r."createdAt" >= ${since}::timestamptz AT TIME ZONE 'UTC') AS recent,
+            count(DISTINCT r."userId") AS players
           FROM "Run" r JOIN "Release" rel ON rel.id = r."releaseId" JOIN "Edition" e ON e.id = rel."editionId"
-          -- createdAt holds UTC without a zone; Prisma binds a Date with one
-          WHERE r."createdAt" >= ${since}::timestamptz AT TIME ZONE 'UTC'
           GROUP BY e."gameId"
-        ) recent ON recent."gameId" = games.id
-        ORDER BY coalesce(recent.n, 0) DESC, games."trophyCount" DESC, games.title, games.id
+        ) p ON p."gameId" = games.id
+        ORDER BY coalesce(p.recent, 0) DESC, coalesce(p.players, 0) DESC, games."trophyCount" DESC, games."achievementCount" DESC,
+          games.title, games.id
         LIMIT ${Math.min(Math.max(args.limit ?? 6, 0), 50)}`;
       const ids = rows.map((row) => row.id);
       return inOrder(ids, await ctx.prisma.game.findMany({ ...query, where: { id: { in: ids } } }));
