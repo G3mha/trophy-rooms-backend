@@ -46,6 +46,18 @@ builder.prismaObject("Release", {
       args: { first: t.arg.int({ defaultValue: 20, description: "At most 50" }) },
       query: (args) => ({ orderBy: trophiesNewestFirst, take: holdersTake(args.first) }),
     }),
+    myTrophy: t.prismaField({
+      type: "Trophy",
+      nullable: true,
+      description: "The signed-in viewer's trophy for this release, or null when signed out or they don't hold one.",
+      resolve: (query, release, _args, ctx) =>
+        ctx.user
+          ? ctx.prisma.trophy.findUnique({
+              ...query,
+              where: { userId_releaseId: { userId: ctx.user.id, releaseId: release.id } },
+            })
+          : null,
+    }),
     // The lists the release's trophy asks for
     gatingAchievementSets: t.prismaField({
       type: ["AchievementSet"],

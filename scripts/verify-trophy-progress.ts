@@ -710,6 +710,27 @@ try {
     check("deleteRun on the only complete run: trophy gone", [soloDeleted.success, soloDeleted.trophy, await myTrophies(f.user)], [true, null, []]);
   }
 
+  console.log("Release.myTrophy");
+
+  {
+    const f = await fixture();
+    const other = await stranger();
+    const { achievements } = await list(f, { count: 1 });
+    const earning = await newRun(f);
+    await tick(earning.id, achievements);
+    await settleRun(prisma, earning.id);
+    const q = `query($id: ID!) { release(id: $id) { myTrophy { id run { id } } } }`;
+    const view = async (user: User | null) =>
+      (await gql<{ release: { myTrophy: { id: string; run: { id: string } } | null } }>(user, q, { id: f.release.id })).release.myTrophy;
+    const mine = await trophies(f);
+    check("myTrophy: the holder sees their trophy on the run it points at", await view(f.user), { id: mine[0].id, run: { id: mine[0].runId } });
+    check("myTrophy: another signed-in user gets null", await view(other), null);
+    check("myTrophy: a signed-out viewer gets null", await view(null), null);
+    await untick(earning.id, achievements[0].id);
+    await settleRun(prisma, earning.id, { unticked: true });
+    check("myTrophy: null once the holder loses the trophy", await view(f.user), null);
+  }
+
   console.log("Unticking outside the gating lists");
 
   {

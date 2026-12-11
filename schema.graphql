@@ -791,6 +791,11 @@ type Release {
   edition: Edition
   gatingAchievementSets: [AchievementSet!]
   id: ID
+
+  """
+  The signed-in viewer's trophy for this release, or null when signed out or they don't hold one.
+  """
+  myTrophy: Trophy
   platform: Platform
   products: [Product!]
   releaseDates: [ReleaseDate!]
