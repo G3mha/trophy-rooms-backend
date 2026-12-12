@@ -17,5 +17,7 @@ export const CopyObject = builder.prismaObject("Copy", {
     purchasePrice: t.exposeFloat("purchasePrice", { nullable: true }),
     purchasedAt: t.expose("purchasedAt", { type: "DateTime", nullable: true }),
     notes: t.exposeString("notes", { nullable: true }),
+    createdAt: t.expose("createdAt", { type: "DateTime" }),
+    updatedAt: t.expose("updatedAt", { type: "DateTime" }),
   }),
 });

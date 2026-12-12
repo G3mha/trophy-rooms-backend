@@ -66,6 +66,14 @@ export const RunObject = builder.prismaObject("Run", {
     finishedAt: t.expose("finishedAt", { type: "DateTime", nullable: true }),
     // Set when every gating list is ticked; independent of status
     completedAt: t.expose("completedAt", { type: "DateTime", nullable: true }),
+    // Editing a run's notes bumps it, so it stays private like the activity feed's dates
+    updatedAt: t.field({
+      type: "DateTime",
+      nullable: true,
+      description: OWNER_ONLY,
+      resolve: (run, _args, ctx) => (run.userId === ctx.user?.id ? run.updatedAt : null),
+    }),
+    createdAt: t.expose("createdAt", { type: "DateTime" }),
     notes: t.string({ nullable: true, description: OWNER_ONLY, resolve: (run, _args, ctx) => (run.userId === ctx.user?.id ? run.notes : null) }),
     // Batched per request: a list of runs costs a fixed number of queries
     progress: t.field({ type: RunProgress, resolve: (run, _args, ctx) => loadRunProgress(ctx, run) }),

@@ -972,6 +972,12 @@ try {
       hidden((await userRuns(a.user)).find((row) => row.id === done.id)),
       ["Secret", { id: copy.id }, "NINTENDO_SWITCH_ONLINE", { id: a.release.platformId }, "NATIVE"]
     );
+    const stamps = async (viewer: User | null) =>
+      (await gql<{ userRuns: { id: string; createdAt: string; updatedAt: string | null }[] }>(viewer, `query($id: ID!) { userRuns(userId: $id) { id createdAt updatedAt } }`, { id: a.user.id })).userRuns.find((row) => row.id === done.id);
+    const ownerStamps = await stamps(a.user);
+    check("Run.createdAt is public and updatedAt is the owner's only", [(await stamps(b))?.createdAt === ownerStamps?.createdAt, (await stamps(b))?.updatedAt, (await stamps(null))?.updatedAt, typeof ownerStamps?.updatedAt], [true, null, null, "string"]);
+    const copyRow = (await gql<{ userRuns: { id: string; copy: { createdAt: string; updatedAt: string } | null }[] }>(a.user, `query($id: ID!) { userRuns(userId: $id) { id copy { createdAt updatedAt } } }`, { id: a.user.id })).userRuns.find((row) => row.id === done.id)?.copy;
+    check("Copy has createdAt and updatedAt", [typeof copyRow?.createdAt, typeof copyRow?.updatedAt], ["string", "string"]);
     check(
       "userRuns lists A's runs and nobody else's",
       listedForB.map((row) => row.id).sort(),

@@ -178,6 +178,7 @@ type CatalogMutationResult {
 
 type Copy {
   condition: ItemCondition
+  createdAt: DateTime
   hasBox: Boolean
   hasDisc: Boolean
   hasExtras: Boolean
@@ -188,6 +189,7 @@ type Copy {
   product: Product
   purchasePrice: Float
   purchasedAt: DateTime
+  updatedAt: DateTime
 }
 
 type CopyMutationResult {
@@ -821,6 +823,7 @@ type Run {
 
   """The run's owner only: null for other viewers"""
   copy: Copy
+  createdAt: DateTime
 
   """The run's owner only: null for other viewers"""
   device: Platform
@@ -839,6 +842,9 @@ type Run {
 
   """The run's owner only: null for other viewers"""
   subscription: RunSubscription
+
+  """The run's owner only: null for other viewers"""
+  updatedAt: DateTime
 }
 
 type RunAchievement {
