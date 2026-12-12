@@ -32,8 +32,8 @@ type Db = Prisma.TransactionClient;
  * an explicit flag rather than a rule the data can trip on its own.
  *
  * Both the ticked and the total side of progress read this same filter
- * (through gatingSetsWhere, in runProgress and the batched Run.progress), so
- * they cannot drift apart.
+ * (gatingSetsWhere in runProgress, gatingAchievementSql in the batched
+ * Run.progress), so they cannot drift apart.
  */
 export const trophyEligibleSetWhere = {
   countsTowardTrophy: true,
@@ -62,7 +62,7 @@ export const notPlatinum = {
 
 /**
  * trophyEligibleSetWhere and notPlatinum in SQL, for the games sort by
- * achievement count, which Prisma can't express. Expects the set as `s` and
+ * achievement count, which Prisma can't express, and batched progress. Expects the set as `s` and
  * the achievement as `a`. Keep it in step with the two above.
  */
 export const trophyEligibleAchievementSql = Prisma.sql`s."countsTowardTrophy"
@@ -117,29 +117,45 @@ export async function runProgress(db: Db, runId: string): Promise<Progress> {
 type ProgressRequest = { run: { id: string; releaseId: string }; resolve: (progress: Progress) => void; reject: (error: unknown) => void };
 
 /**
- * runProgress for many runs at once, with the same filters: one grouped count
- * of ticks for all of them, and one gating total per distinct release.
+ * gatingSetsWhere and notPlatinum in SQL, for many releases at once. Expects
+ * the release as `rel`, the set as `s`, already joined to `rel` through
+ * _AchievementSetReleases, and the achievement as `a`. A DLC's list gates only
+ * when rel's Edition includes the DLC. Keep it in step with gatingSetsWhere.
+ */
+const gatingAchievementSql = Prisma.sql`${trophyEligibleAchievementSql}
+  AND (s."dlcId" IS NULL OR EXISTS (SELECT 1 FROM "_EditionDLCs" ed WHERE ed."A" = s."dlcId" AND ed."B" = rel."editionId"))`;
+
+/**
+ * runProgress for many runs at once, with the same filters: one count of
+ * ticks per run and one gating total per release, two queries however many
+ * releases. One Prisma count per release queued a big library's 87 counts
+ * behind the connection pool and took the trophy room 5 to 13 seconds.
  */
 async function batchProgress(db: Db, runs: { id: string; releaseId: string }[]): Promise<Map<string, Progress>> {
-  const releaseIds = [...new Set(runs.map((run) => run.releaseId))];
+  const runIds = Prisma.join(runs.map((run) => run.id));
+  const releaseIds = Prisma.join([...new Set(runs.map((run) => run.releaseId))]);
   const [ticks, totals] = await Promise.all([
-    db.runAchievement.groupBy({
-      by: ["runId"],
-      where: {
-        runId: { in: runs.map((run) => run.id) },
-        OR: releaseIds.map((releaseId) => ({
-          run: { releaseId },
-          achievement: { achievementSet: gatingSetsWhere(releaseId), ...notPlatinum },
-        })),
-      },
-      _count: { _all: true },
-    }),
-    Promise.all(
-      releaseIds.map((releaseId) => db.achievement.count({ where: { achievementSet: gatingSetsWhere(releaseId), ...notPlatinum } }))
-    ),
+    db.$queryRaw<{ id: string; n: number }[]>`
+      SELECT run.id, count(*)::int AS n
+      FROM "Run" run
+      JOIN "Release" rel ON rel.id = run."releaseId"
+      JOIN "RunAchievement" ra ON ra."runId" = run.id
+      JOIN "Achievement" a ON a.id = ra."achievementId"
+      JOIN "AchievementSet" s ON s.id = a."achievementSetId"
+      JOIN "_AchievementSetReleases" sr ON sr."A" = s.id AND sr."B" = rel.id
+      WHERE run.id IN (${runIds}) AND ${gatingAchievementSql}
+      GROUP BY run.id`,
+    db.$queryRaw<{ id: string; n: number }[]>`
+      SELECT rel.id, count(*)::int AS n
+      FROM "Release" rel
+      JOIN "_AchievementSetReleases" sr ON sr."B" = rel.id
+      JOIN "AchievementSet" s ON s.id = sr."A"
+      JOIN "Achievement" a ON a."achievementSetId" = s.id
+      WHERE rel.id IN (${releaseIds}) AND ${gatingAchievementSql}
+      GROUP BY rel.id`,
   ]);
-  const ticked = new Map(ticks.map((row) => [row.runId, row._count._all]));
-  const total = new Map(releaseIds.map((releaseId, index) => [releaseId, totals[index]]));
+  const ticked = new Map(ticks.map((row) => [row.id, row.n]));
+  const total = new Map(totals.map((row) => [row.id, row.n]));
   return new Map(runs.map((run) => [run.id, { ticked: ticked.get(run.id) ?? 0, total: total.get(run.releaseId) ?? 0 }]));
 }
 

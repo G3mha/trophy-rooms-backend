@@ -811,11 +811,7 @@ try {
       Object.fromEntries(rows.map((row) => [row.id, { ...row.progress }])),
       expected
     );
-    check(
-      "and costs one grouped tick count plus one total per release",
-      queries.sort(),
-      ["Achievement.count", "Achievement.count", "Run.findMany", "RunAchievement.groupBy"]
-    );
+    check("and costs one tick count and one total count, however many releases", queries.sort(), ["$queryRaw", "$queryRaw", "Run.findMany"]);
   }
 
   console.log("Trophies on profiles");
@@ -1001,9 +997,9 @@ try {
     await prisma.run.update({ where: { id: done.id }, data: { notes: "Secret" } });
     check("userRuns lists the newest-added run first, however recently one was edited", (await userRuns(b)).map((row) => row.id).at(-1), done.id);
     check(
-      "userRuns with progress and device costs one run query, one grouped tick count and one total per release",
+      "userRuns with progress and device costs one run query, one tick count and one total count",
       (await counted(b, `query($id: ID!) { userRuns(userId: $id) { id device { id } progress { ticked total } } }`, { id: a.user.id })).queries,
-      ["Achievement.count", "Achievement.count", "Achievement.count", "Block.findMany", "Run.findMany", "RunAchievement.groupBy", "User.findMany"]
+      ["$queryRaw", "$queryRaw", "Block.findMany", "Run.findMany", "User.findMany"]
     );
 
     const myRuns = async (viewer: User, args: string) =>
