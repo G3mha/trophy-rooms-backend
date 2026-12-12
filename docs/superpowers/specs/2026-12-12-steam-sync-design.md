@@ -401,7 +401,27 @@ skills, copy, and commit boundaries.
 
 ## Open
 
-- What a private profile returns, how hidden achievements come back, and the
-  unit of `unlocktime`. All of these get confirmed during the build.
-- Steam's rate limits. A first sync of the owner's 127 matches is about 130
-  calls.
+What the first real sync showed (2026-12-12, the owner's library into local
+`trophy_dev`, `scripts/try-steam-sync.ts`):
+
+- **Matching.** 155 owned, 127 matched, 28 unmatched. 47 of the matches had
+  playtime, and all 47 imported with no error.
+- **`unlocktime` is Unix seconds.** Tick dates ran from 2017-02-17 to
+  2026-12-10.
+- **Hidden achievements.** `GetSchemaForGame` returned 416 hidden achievements
+  across 43 games, and none had a description. Their `description` is null in
+  the created lists.
+- **Rate limits.** About 135 Steam calls in 21 seconds (47 player achievement
+  calls, 43 schemas, 43 percentage calls, 1 owned games call), with no 429 or
+  other failure.
+- **Mapping.** Watch Dogs mapped onto its curated lists: 48 of 49 Steam
+  achievements matched, and the one that didn't (`WatchDogs_Ach_44`) is logged
+  and never ticked. Every other game with achievements got a Steam list, 42 in
+  all. 21 played games ticked nothing, and each had 0 unlocks on Steam or no
+  stats.
+- **Second run.** 0 ticks, 0 trophies, no new rows. It refetched one schema
+  (Watch Dogs, for its unmatched achievement).
+- **Still unconfirmed:** what `GetOwnedGames` and `GetPlayerAchievements`
+  return for a private profile. The owner's profile is public. The code reads a
+  missing games list as `NO_GAMES` and a failed achievements call as that
+  game's error.
