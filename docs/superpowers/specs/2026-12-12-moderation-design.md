@@ -117,16 +117,22 @@ Buylist notes are already shown only to their owner, so they aren't public.
 - "Block" sits next to "Report" on another person's profile. It asks once to
   confirm, then hides them.
 - A block works both ways, between the two people only. Neither sees the
-  other's runs, trophies, buylist, showcase, public custom lists, or rows in the
-  activity feeds, leaderboards and fastest completions, and neither finds the
-  other in user search.
+  other's runs, trophies, buylist, showcase, or rows in the activity feeds,
+  leaderboards and fastest completions, and neither finds the other in user
+  search.
 - The person who was blocked sees the blocker's profile as "not found", the same
   as a deleted account.
 - The blocker still sees the blocked person's name and avatar on their profile
   with an Unblock button, and nothing else. Account settings (web `/account`,
   iOS Account Settings) list everyone they've blocked, each with Unblock.
-- Products stay visible to both, since they're shared catalog entries. A
-  product's "added by" credit is hidden when its creator is blocked either way.
+- Products and public custom lists stay visible to both, with their "added by"
+  credit hidden when the creator is blocked either way. Products are shared
+  catalog entries. A public custom list can gate the trophy for everyone who
+  plays its release, so hiding it would make 100% impossible for the viewer, or
+  make a trophy depend on who's looking. An offending list is the admin's to
+  make private or delete from the queue.
+- Everyone's own blocks apply, `TRUSTED` people included. The admin exemption
+  only covers admin screens.
 - Leaderboard ranks stay as computed. Hiding a row leaves a gap in the numbers
   rather than renumbering.
 - Admin screens ignore blocks.
@@ -138,10 +144,14 @@ Buylist notes are already shown only to their owner, so they aren't public.
 - It takes effect on the person's next request, since the API reads their row
   on every request.
 - A suspended person is hidden from everyone except admins, in all the places a
-  block hides someone. Products they created stay, without the credit.
+  block hides someone. Products and public custom lists they created stay,
+  without the credit, for the same trophy reason as blocks.
 - They can still sign in and read everything. Every write is refused with
   `FORBIDDEN` and the message "Your account is suspended.", except deleting
-  their account.
+  their account. That includes private tracking (ticks, runs, collection) and
+  unblocking: the account is frozen, which keeps the check to one exception.
+  The first-sign-in fills in `src/context.ts` aren't GraphQL mutations, so the
+  check doesn't touch them.
 - Web shows a banner on every page and iOS shows one at the top of the app:
   "Your account is suspended." with the reason if there is one, "Contact
   legal@trophyrooms.app", and a link to delete the account.
@@ -159,6 +169,8 @@ Buylist notes are already shown only to their owner, so they aren't public.
   descriptions; product name, variant, storefront and contents.
 - `TRUSTED` and `ADMIN` writes skip it, since real product and game titles
   sometimes contain a flagged word.
+- It only checks fields that are in the input and change value, so editing a
+  product's photo never trips over a name saved before the filter existed.
 - A refused write returns `VALIDATION_ERROR` on the offending field with
   "Please remove the offensive language."
 
@@ -178,9 +190,20 @@ Buylist notes are already shown only to their owner, so they aren't public.
 | Product | Dismiss, edit (the existing product editor), remove photos, delete (only when nobody owns a copy, the existing rule), suspend the creator |
 | Custom list | Dismiss, make private, delete, suspend the creator |
 
+- "Suspend" only shows when the item has a person behind it. A product or list
+  whose creator deleted their account has none.
+- Clearing a name sets it to empty (it's optional, and both apps already show
+  their fallback name). Removing social handles deletes them. Removing an avatar
+  or photo deletes the stored file. Nothing stops the person typing the same
+  thing again. If they do, it gets reported again, and suspension is the next
+  step.
 - Any action other than editing closes every open report on that item and
-  records who closed them, when, and what was done. Dismiss closes them as
-  dismissed. Edit leaves them open, so the admin dismisses after fixing.
+  records who closed them, when, and what was done (for example "Cleared bio" or
+  "Suspended"). Dismiss closes them as dismissed. Edit leaves them open, so the
+  admin dismisses after fixing. Unsuspending later reopens nothing.
+- Open reports stay in the queue whatever happens to the item, including its
+  owner making a list private. Only an admin action or deleting the item closes
+  them.
 - Deleting an item deletes its reports with it.
 
 ### Terms, privacy and sign-in
@@ -234,10 +257,12 @@ The operations the clients need. Exact names and shapes are the plan's to pin.
   that returns people or their content uses it: `user`, `users`,
   `globalSearch`, `userRuns`, `userTrophies`, `userBuylist`, `activityFeed`,
   `recentRunActivity`, `recentTrophyActivity`, the three leaderboards,
-  `fastestCompletions`, `achievementSets` and the lists on a game, achievement
-  autocomplete, and a product's creator.
+  `fastestCompletions`, and the creator of a product or a list. It's separate
+  from `visibleSetWhere`, which keeps its private-list rules, and it never
+  touches trophy settling (`trophyEligibleSetWhere`).
 - One central check refuses writes from suspended people, rather than a check
-  in each of the 26 mutations that read the signed-in user.
+  in each of the 26 mutations that read the signed-in user. Its only exception
+  is `deleteMyAccount`.
 
 ## Order
 
