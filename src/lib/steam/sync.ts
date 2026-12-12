@@ -11,7 +11,7 @@ import { igdbIdsForSteamApps } from "../igdb.js";
 import { logger } from "../logger.js";
 import { steamIdFor } from "../supabase.js";
 import { deviceSlugFor, statusFor } from "./rules.js";
-import { redisSyncStore, type PreviewEntry, type SyncStore } from "./store.js";
+import { memorySyncStore, redisSyncStore, type PreviewEntry, type SyncStore } from "./store.js";
 import { steamApi, type OwnedGame, type SteamApi } from "./web-api.js";
 
 export interface SyncDeps {
@@ -28,10 +28,16 @@ export function setSteamSyncDeps(next: SyncDeps | null): void {
   override = next;
 }
 
-/** The override, else the real modules with the Redis store; null without Redis. */
+let localStore: SyncStore | null = null;
+
+/**
+ * The override, else the real modules with the Redis store. Without Redis,
+ * a local server keeps one in-memory store; production returns null.
+ */
 export function steamSyncDeps(): SyncDeps | null {
   if (override) return override;
-  const store = redisSyncStore();
+  let store = redisSyncStore();
+  if (!store && process.env.NODE_ENV !== "production") store = localStore ??= memorySyncStore();
   return store ? { steam: steamApi, igdbIdsForSteamApps, steamIdFor, store } : null;
 }
 

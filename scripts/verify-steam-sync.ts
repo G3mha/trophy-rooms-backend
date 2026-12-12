@@ -21,7 +21,7 @@ const { igdbIdsForSteamApps, setIgdbClock, setIgdbTransport } = await import("..
 const { fakeClock } = await import("./lib/igdb-fake.js");
 const rules = await import("../src/lib/steam/rules.js");
 const { memorySyncStore } = await import("../src/lib/steam/store.js");
-const { setSteamSyncDeps } = await import("../src/lib/steam/sync.js");
+const { setSteamSyncDeps, steamSyncDeps } = await import("../src/lib/steam/sync.js");
 type SteamApi = import("../src/lib/steam/web-api.js").SteamApi;
 type OwnedGame = import("../src/lib/steam/web-api.js").OwnedGame;
 type PlayerAchievement = import("../src/lib/steam/web-api.js").PlayerAchievement;
@@ -254,6 +254,21 @@ try {
     check("the first of ours with a key wins", [...first.byApiName], [["A", "1"]]);
     const once = rules.matchByTitle([ach("A", "Alpha"), ach("A2", "Alpha"), ach("J", "勝利")], [{ id: "1", title: "Alpha" }, { id: "2", title: "栄光" }]);
     check("each of ours matches once, and empty keys never match", [[...once.byApiName], once.unmatched], [[["A", "1"]], ["A2", "J"]]);
+  }
+
+  console.log("Sync deps");
+  {
+    const env = { NODE_ENV: process.env.NODE_ENV, REDIS_URL: process.env.REDIS_URL };
+    delete process.env.REDIS_URL;
+    process.env.NODE_ENV = "development";
+    const local = steamSyncDeps();
+    check("outside production, sync works without Redis", local !== null, true);
+    check("and keeps one store across requests", steamSyncDeps()?.store, local?.store);
+    process.env.NODE_ENV = "production";
+    check("production needs Redis", steamSyncDeps(), null);
+    Object.assign(process.env, env);
+    if (env.NODE_ENV === undefined) delete process.env.NODE_ENV;
+    if (env.REDIS_URL === undefined) delete process.env.REDIS_URL;
   }
 
   console.log("Preview");
