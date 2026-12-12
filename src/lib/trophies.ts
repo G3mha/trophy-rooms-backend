@@ -223,8 +223,16 @@ async function settleTrophy(db: Db, userId: string, releaseId: string): Promise<
  * other caller, including settleReleaseTrophies, leaves it off. A release
  * with no gating lists never completes. The run's status is not looked at:
  * COMPLETED means the game was finished, not that every list is.
+ *
+ * `completedAt` dates a run that becomes complete now; it defaults to the
+ * current time. Steam sync is the only caller that passes it, with the last
+ * gating unlock, so imported trophies keep the date they were earned.
  */
-export async function settleRun(db: Db, runId: string, options: { unticked?: boolean } = {}): Promise<void> {
+export async function settleRun(
+  db: Db,
+  runId: string,
+  options: { unticked?: boolean; completedAt?: Date } = {}
+): Promise<void> {
   const run = await db.run.findUnique({
     where: { id: runId },
     select: { userId: true, releaseId: true, completedAt: true },
@@ -233,7 +241,7 @@ export async function settleRun(db: Db, runId: string, options: { unticked?: boo
   const { ticked, total } = await runProgress(db, runId);
   const complete = total > 0 && ticked === total;
   if (complete && !run.completedAt) {
-    await db.run.update({ where: { id: runId }, data: { completedAt: new Date() } });
+    await db.run.update({ where: { id: runId }, data: { completedAt: options.completedAt ?? new Date() } });
   } else if (!complete && run.completedAt && options.unticked) {
     await db.run.update({ where: { id: runId }, data: { completedAt: null } });
   }

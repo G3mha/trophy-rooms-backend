@@ -196,6 +196,27 @@ try {
   }
 
   {
+    // Steam sync dates a run at its last unlock instead of now
+    const f = await fixture();
+    const { achievements } = await list(f);
+    const run = await newRun(f);
+    await tick(run.id, achievements);
+    await settleRun(prisma, run.id, { completedAt: new Date("2020-05-01T00:00:00Z") });
+    check("settleRun uses the given completion date", (await completedAt(run.id))?.toISOString(), "2020-05-01T00:00:00.000Z");
+    check("the trophy is dated the same", (await prisma.trophy.findFirstOrThrow({ where: { runId: run.id } })).earnedAt.toISOString(), "2020-05-01T00:00:00.000Z");
+    await settleRun(prisma, run.id, { completedAt: new Date("2021-01-01T00:00:00Z") });
+    check("a complete run keeps its first date", (await completedAt(run.id))?.toISOString(), "2020-05-01T00:00:00.000Z");
+
+    const g = await fixture();
+    const other = await list(g);
+    const plain = await newRun(g);
+    await tick(plain.id, other.achievements);
+    await settleRun(prisma, plain.id);
+    const at = (await completedAt(plain.id))?.getTime() ?? 0;
+    check("without the option the date is now", Date.now() - at < 60_000, true);
+  }
+
+  {
     // GOTY includes the DLC: its list gates
     const f = await fixture();
     const dlc = await prisma.dLC.create({ data: { gameId: f.game.id, name: "Expansion", slug: "expansion" } });
