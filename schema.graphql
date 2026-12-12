@@ -425,6 +425,8 @@ type GlobalSearchItem {
   coverUrl: String
   gameSlug: String
   id: ID
+  platformSlugs: [String!]
+  releaseYear: Int
   subtitle: String
   title: String
   type: SearchResultType

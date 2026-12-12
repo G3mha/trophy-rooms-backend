@@ -14,6 +14,9 @@ type SearchItem = {
   subtitle: string | null;
   // The game a GAME, RELEASE or DLC hit belongs to, for routing by slug
   gameSlug: string | null;
+  // Filled for GAME and RELEASE hits: the game's first release year and the platforms it's on (the release's own for RELEASE)
+  releaseYear?: number | null;
+  platformSlugs?: string[];
 };
 
 const GlobalSearchItem = builder.objectRef<SearchItem>("GlobalSearchItem");
@@ -25,6 +28,8 @@ GlobalSearchItem.implement({
     coverUrl: t.exposeString("coverUrl", { nullable: true }),
     subtitle: t.exposeString("subtitle", { nullable: true }),
     gameSlug: t.exposeString("gameSlug", { nullable: true }),
+    releaseYear: t.int({ nullable: true, resolve: (item) => item.releaseYear ?? null }),
+    platformSlugs: t.stringList({ resolve: (item) => item.platformSlugs ?? [] }),
   }),
 });
 
@@ -95,8 +100,8 @@ builder.queryField("globalSearch", (t) =>
           select: {
             id: true,
             coverUrl: true,
-            platform: { select: { name: true } },
-            edition: { select: { name: true, game: { select: { slug: true, title: true, coverUrl: true } } } },
+            platform: { select: { name: true, slug: true } },
+            edition: { select: { name: true, game: { select: { slug: true, title: true, coverUrl: true, firstReleaseDate: true } } } },
           },
         }),
         ctx.prisma.dLC.findMany({
@@ -119,6 +124,13 @@ builder.queryField("globalSearch", (t) =>
         }),
       ]);
 
+      const gamePlatforms = await ctx.prisma.release.findMany({
+        where: { edition: { gameId: { in: gameIds } } },
+        distinct: ["editionId", "platformId"],
+        select: { platform: { select: { slug: true } }, edition: { select: { gameId: true } } },
+      });
+      const platformsOf = (gameId: string) => [...new Set(gamePlatforms.filter((r) => r.edition.gameId === gameId).map((r) => r.platform.slug))].sort();
+
       const gameItems = inOrder(games, gameIds).map((game) => ({
         id: game.id,
         type: "GAME" as const,
@@ -126,6 +138,8 @@ builder.queryField("globalSearch", (t) =>
         coverUrl: game.coverUrl,
         subtitle: join(game.firstReleaseDate?.getFullYear().toString()),
         gameSlug: game.slug,
+        releaseYear: game.firstReleaseDate?.getFullYear() ?? null,
+        platformSlugs: platformsOf(game.id),
       }));
       const releaseItems = releases.map((release) => ({
         id: release.id,
@@ -134,6 +148,8 @@ builder.queryField("globalSearch", (t) =>
         coverUrl: release.coverUrl ?? release.edition.game.coverUrl,
         subtitle: release.platform.name,
         gameSlug: release.edition.game.slug,
+        releaseYear: release.edition.game.firstReleaseDate?.getFullYear() ?? null,
+        platformSlugs: [release.platform.slug],
       }));
       const dlcItems = dlcs.map((dlc) => ({
         id: dlc.id,

@@ -15,7 +15,7 @@ import { check, finish, prisma, resetDatabase, run } from "./lib/verify.js";
 
 await resetDatabase();
 
-const game = await prisma.game.create({ data: { title: "Zelda Wind", slug: "zelda-wind", searchTitle: "zeldawind" } });
+const game = await prisma.game.create({ data: { title: "Zelda Wind", slug: "zelda-wind", searchTitle: "zeldawind", firstReleaseDate: new Date("2003-03-24T00:00:00Z") } });
 const other = await prisma.game.create({ data: { title: "Mario Sunshine", slug: "mario-sunshine", searchTitle: "mariosunshine" } });
 const edition = await prisma.edition.create({ data: { gameId: game.id, name: "Standard", slug: "standard", isDefault: true } });
 const special = await prisma.edition.create({ data: { gameId: game.id, name: "Wanderer Edition", slug: "wanderer" } });
@@ -66,6 +66,12 @@ const slugs = async (q: string) =>
   (await run<{ globalSearch: { items: { type: string; gameSlug: string | null }[] } }>(null, `query($q: String!) { globalSearch(query: $q) { items { type gameSlug } } }`, { q }))
     .globalSearch.items.map((i) => `${i.type}:${i.gameSlug}`);
 check("game, release and DLC hits carry their game's slug", [...(await slugs("mario sunshine")), ...(await slugs("wanderer")), ...(await slugs("tower of gales"))].filter((i) => !i.startsWith("PRODUCT")).sort(), ["DLC:zelda-wind", "GAME:mario-sunshine", "RELEASE:zelda-wind"]);
+const facets = async (q: string) =>
+  (await run<{ globalSearch: { items: { type: string; releaseYear: number | null; platformSlugs: string[] }[] } }>(null, `query($q: String!) { globalSearch(query: $q) { items { type releaseYear platformSlugs } } }`, { q }))
+    .globalSearch.items.map((i) => [i.type, i.releaseYear, i.platformSlugs]);
+check("a game hit carries its year and platforms", (await facets("zelda wind")).filter((i) => i[0] === "GAME"), [["GAME", 2003, ["gamecube"]]]);
+check("a release hit carries the game's year and its platform", await facets("wanderer"), [["RELEASE", 2003, ["gamecube"]]]);
+check("a DLC hit has no year and no platforms", await facets("tower of gales"), [["DLC", null, []]]);
 check("a product hit names no game", await slugs("GZLE"), ["PRODUCT:null"]);
 
 // More fuzzy game matches than the limit must not push out the other types
