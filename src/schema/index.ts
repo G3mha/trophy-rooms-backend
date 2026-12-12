@@ -1,4 +1,5 @@
 import { builder } from "./builder.js";
+import { guardSuspendedWrites } from "../lib/moderation.js";
 
 // Import all types to register them
 import "./types/index.js";
@@ -10,4 +11,5 @@ import "./queries/index.js";
 import "./mutations/index.js";
 
 // Build and export the schema
-export const schema = builder.toSchema();
+// Refuses writes from suspended people
+export const schema = guardSuspendedWrites(builder.toSchema());

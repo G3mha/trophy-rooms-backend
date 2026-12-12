@@ -1,7 +1,8 @@
 import { UserRole, type Prisma } from "@prisma/client";
+import { defaultFieldResolver, type GraphQLSchema } from "graphql";
 import type { Context } from "../context.js";
 import { builder, MutationErrorRef } from "../schema/builder.js";
-import type { ErrorCode, MutationError } from "./errors.js";
+import { ForbiddenError, type ErrorCode, type MutationError } from "./errors.js";
 
 type Viewer = {
   // People the viewer can't see: both directions of their blocks, plus
@@ -96,4 +97,23 @@ export function reportTargetWhere(target: ReportTarget, targetId: string): Prism
   if (target === "USER") return { userId: targetId };
   if (target === "PRODUCT") return { productId: targetId };
   return { achievementSetId: targetId };
+}
+
+
+
+/**
+ * Wraps every mutation except deleteMyAccount so a suspended person's writes
+ * are refused. Done on the built schema so no mutation can forget the check.
+ * The context user is loaded per request, so a suspension bites at once.
+ */
+export function guardSuspendedWrites(schema: GraphQLSchema): GraphQLSchema {
+  for (const [name, field] of Object.entries(schema.getMutationType()?.getFields() ?? {})) {
+    if (name === "deleteMyAccount") continue;
+    const resolve = field.resolve ?? defaultFieldResolver;
+    field.resolve = (source, args, ctx: Context, info) => {
+      if (ctx.user?.suspendedAt) throw new ForbiddenError("Your account is suspended.");
+      return resolve(source, args, ctx, info);
+    };
+  }
+  return schema;
 }
