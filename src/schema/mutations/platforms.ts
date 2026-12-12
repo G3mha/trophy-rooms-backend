@@ -13,6 +13,7 @@ const CreatePlatformInput = builder.inputType("CreatePlatformInput", {
     hasReleases: t.boolean(),
     description: t.string(),
     consolePictureUrl: t.string(),
+    promotionalPictures: t.stringList(),
   }),
 });
 
@@ -25,6 +26,7 @@ const UpdatePlatformInput = builder.inputType("UpdatePlatformInput", {
     hasReleases: t.boolean(),
     description: t.string(),
     consolePictureUrl: t.string(),
+    promotionalPictures: t.stringList(),
   }),
 });
 
@@ -78,6 +80,7 @@ builder.mutationField("createPlatform", (t) =>
             hasReleases: input.hasReleases ?? undefined,
             description: input.description?.trim() || null,
             consolePictureUrl: input.consolePictureUrl?.trim() || null,
+            promotionalPictures: input.promotionalPictures?.map((url) => url.trim()).filter(Boolean),
           },
         });
         return ok(platform.id);
@@ -145,6 +148,7 @@ builder.mutationField("updatePlatform", (t) =>
             hasReleases: input.hasReleases ?? undefined,
             description: clean(input.description),
             consolePictureUrl: clean(input.consolePictureUrl),
+            promotionalPictures: input.promotionalPictures?.map((url) => url.trim()).filter(Boolean),
           },
         });
         // Autocomplete caches each game's platform names

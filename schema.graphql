@@ -252,6 +252,7 @@ input CreatePlatformInput {
   hasReleases: Boolean
   kind: PlatformKind
   name: String!
+  promotionalPictures: [String!]
   slug: String
 }
 
@@ -1040,6 +1041,7 @@ input UpdatePlatformInput {
   hasReleases: Boolean
   kind: PlatformKind
   name: String
+  promotionalPictures: [String!]
 }
 
 input UpdatePlatformReleaseInput {

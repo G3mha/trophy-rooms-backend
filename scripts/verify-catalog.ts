@@ -264,6 +264,11 @@ const newPlatform = `mutation($input: CreatePlatformInput!) { createPlatform(inp
 check("a TRUSTED user can't createPlatform", code(await gql(trusted, newPlatform, { input: { name: "Wii" } })), "FORBIDDEN");
 const wii = await gql(admin, newPlatform, { input: { name: "Wii", kind: "CONSOLE" } });
 check("ADMIN createPlatform", [wii.success, (await prisma.platform.findUniqueOrThrow({ where: { id: wii.id! } })).slug], [true, "wii"]);
+const PICS = ["https://assets.example.test/wii-1.jpg", "https://assets.example.test/wii-2.jpg"];
+const picUpdate = await gql(admin, `mutation($id: ID!, $input: UpdatePlatformInput!) { updatePlatform(id: $id, input: $input) { success } }`, { id: wii.id, input: { promotionalPictures: PICS } });
+check("updatePlatform sets promotionalPictures", [picUpdate.success, (await prisma.platform.findUniqueOrThrow({ where: { id: wii.id! } })).promotionalPictures], [true, PICS]);
+const picCreate = await gql(admin, newPlatform, { input: { name: "Wii U", promotionalPictures: PICS } });
+check("createPlatform sets promotionalPictures", (await prisma.platform.findUniqueOrThrow({ where: { id: picCreate.id! } })).promotionalPictures, PICS);
 const SET_COMPAT = `mutation($d: ID!, $p: ID!) { setCompatibility(deviceId: $d, playsId: $p, method: BACKWARD_COMPATIBLE, note: "Wii U") { success id error { code } } }`;
 check("TRUSTED can't setCompatibility", code(await gql(trusted, SET_COMPAT, { d: wii.id, p: gba.id })), "FORBIDDEN");
 await gql(admin, SET_COMPAT, { d: wii.id, p: gba.id });
