@@ -1,6 +1,6 @@
 # Catalog Model Launch (Plan 5)
 
-**Goal:** Put the catalog model, with moderation, live on production: database, backend, web and iOS 1.1.0.
+**Goal:** Put the catalog model, with moderation, live on production: database, backend, web and iOS 2.0.0 (the version the owner chose; ASC has it in Prepare for Submission with the new cards).
 
 **Path:** the runbook's "Going to production" (`docs/catalog-rebuild.md`): build locally, back up production, swap production's public schema, load the local build's data, then deploy.
 
@@ -24,7 +24,7 @@
 9. **Storage:** apply `supabase/storage/product-images.sql` with `drop policy if exists` first.
 10. **Backend:** merge PR #2 into main. Railway builds and deploys. Check the deploy is `SUCCESS`, `/health` answers, and `platforms` returns 41. Redis search and autocomplete entries expire within 10 minutes (their TTLs), so no flush.
 11. **Web:** fast-forward `main` to `catalog-model` (main is its ancestor). Vercel deploys. Check the deployment is ready and the home, a game page and `/privacy` load.
-12. **iOS 1.1.0 (build 4):** bump the version, fast-forward `main`, `fastlane release`, regenerate the App Store cards (`AppStore/generator/generate.py`), `fastlane store notes:"<owner-approved What's New>"`, `fastlane submit`, tag `v1.1.0`. App Review notes add where Report and Block are.
+12. **iOS 2.0.0 (build 4):** bump the version, fast-forward `main`, `fastlane release`, regenerate the App Store cards (`AppStore/generator/generate.py`), `fastlane store notes:"<owner-approved What's New>"`, `fastlane submit`, tag `v1.1.0`. App Review notes add where Report and Block are.
 13. **Owner check:** sign in on the web. The first sign-in fills the restored row's email and name. The admin area shows the reports queue.
 14. **After:** reword the backend CLAUDE.md's `.env` line for main, tell the redesign session that main moved, hand the owner `review.csv` and the Switch 2 review CSV, delete the Plan 4 and moderation SDD workspaces.
 
