@@ -12,7 +12,7 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import { Region, RunStatus, UserRole, type User } from "@prisma/client";
+import { AchievementSetType, AchievementSetVisibility, Region, RunStatus, UserRole, type User } from "@prisma/client";
 import { check, finish, prisma, resetDatabase, run } from "./lib/verify.js";
 
 const HOUR = 60 * 60 * 1000;
@@ -169,6 +169,52 @@ async function publicLists(viewer: User, gameId: string, releaseId: string) {
   check("ana has blocks both ways", await blocksOfAna(), 2);
   await prisma.user.delete({ where: { id: ana.id } });
   check("deleting ana deletes them", await blocksOfAna(), 0);
+}
+
+{
+  console.log("reports");
+  await resetDatabase();
+  const { ana, ben, game, platform } = await fixtures();
+
+  type Reported = { success: boolean; error: { code: string; field: string | null } | null };
+  const report = async (user: User | null, target: string, targetId: string, reason = "OFFENSIVE", details?: string): Promise<Reported> =>
+    (
+      await run<{ reportContent: Reported }>(
+        user,
+        `mutation($input: ReportContentInput!) { reportContent(input: $input) { success error { code field } } }`,
+        { input: { target, targetId, reason, details } }
+      )
+    ).reportContent;
+
+  check("signed out is refused", (await report(null, "USER", ben.id)).error?.code, "UNAUTHORIZED");
+  check("reporting someone works", (await report(ana, "USER", ben.id, "OFFENSIVE", "  rude bio  ")).success, true);
+  const rows = await prisma.report.findMany();
+  check("one open row, details trimmed", rows.map((row) => [row.details, row.status, row.userId, row.reporterId]), [["rude bio", "OPEN", ben.id, ana.id]]);
+  check("reporting again works", (await report(ana, "USER", ben.id, "SPAM")).success, true);
+  check("still one open row, new reason", (await prisma.report.findMany()).map((row) => [row.reason, row.status]), [["SPAM", "OPEN"]]);
+  check("reporting yourself fails", (await report(ana, "USER", ana.id)).error?.code, "VALIDATION_ERROR");
+  check("501 characters of details fail", (await report(ana, "USER", ben.id, "OTHER", "x".repeat(501))).error, { code: "VALIDATION_ERROR", field: "details" });
+  check("blank details mean none", [(await report(ana, "USER", ben.id, "OTHER", "   ")).success, (await prisma.report.findFirst())?.details], [true, null]);
+  check("a missing user is NOT_FOUND", (await report(ana, "USER", "nope")).error?.code, "NOT_FOUND");
+  check("a missing product is NOT_FOUND", (await report(ana, "PRODUCT", "nope")).error?.code, "NOT_FOUND");
+  check("a missing list is NOT_FOUND", (await report(ana, "LIST", "nope")).error?.code, "NOT_FOUND");
+
+  const list = await prisma.achievementSet.create({
+    data: { gameId: game.id, title: "Mine", type: AchievementSetType.CUSTOM, visibility: AchievementSetVisibility.PRIVATE, createdByUserId: ben.id },
+  });
+  check("someone else's private list is NOT_FOUND", (await report(ana, "LIST", list.id)).error?.code, "NOT_FOUND");
+  await prisma.achievementSet.update({ where: { id: list.id }, data: { visibility: AchievementSetVisibility.PUBLIC } });
+  check("a public list can be reported", (await report(ana, "LIST", list.id)).success, true);
+  check("it lands on the list", await prisma.report.count({ where: { achievementSetId: list.id } }), 1);
+  check("reporting your own list fails", (await report(ben, "LIST", list.id)).error?.code, "VALIDATION_ERROR");
+  const official = await prisma.achievementSet.create({ data: { gameId: game.id, title: "Official" } });
+  check("an official list can't be reported", (await report(ana, "LIST", official.id)).error?.code, "VALIDATION_ERROR");
+
+  const product = await prisma.product.create({ data: { name: "Zelda", platformId: platform.id, format: "DISC", region: Region.NORTH_AMERICA } });
+  check("a product can be reported", (await report(ana, "PRODUCT", product.id)).success, true);
+  check("it lands on the product", await prisma.report.count({ where: { productId: product.id } }), 1);
+  await prisma.product.delete({ where: { id: product.id } });
+  check("deleting the product deletes its report", await prisma.report.count({ where: { productId: product.id } }), 0);
 }
 
 await finish();

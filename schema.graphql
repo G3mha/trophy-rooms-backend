@@ -515,6 +515,7 @@ type Mutation {
   removeCopy(id: ID!): CopyMutationResult
   removeFromBuylist(id: ID!): BuylistMutationResult
   removeFromSellList(id: ID!): SellListMutationResult
+  reportContent(input: ReportContentInput!): ModerationResult!
   setCompatibility(deviceId: ID!, method: PlayMethod!, note: String, playsId: ID!): CatalogMutationResult
   setProductImage(path: String, productId: ID!, side: ProductImageSide!): CatalogMutationResult
   setProfileShowcase(gameIds: [ID!]!, list: ShowcaseList!): ProfileMutationResult
@@ -829,6 +830,26 @@ type Release {
 type ReleaseDate {
   date: DateTime
   region: Region
+}
+
+input ReportContentInput {
+  details: String
+  reason: ReportReason!
+  target: ReportTarget!
+  targetId: ID!
+}
+
+enum ReportReason {
+  OFFENSIVE
+  OTHER
+  SPAM
+  WRONG_INFO
+}
+
+enum ReportTarget {
+  LIST
+  PRODUCT
+  USER
 }
 
 type Run {

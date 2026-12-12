@@ -1,4 +1,4 @@
-import { UserRole } from "@prisma/client";
+import { UserRole, type Prisma } from "@prisma/client";
 import type { Context } from "../context.js";
 import { builder, MutationErrorRef } from "../schema/builder.js";
 import type { ErrorCode, MutationError } from "./errors.js";
@@ -88,3 +88,12 @@ export const refuse = (code: ErrorCode, message: string, field?: string): Result
   success: false,
   error: { code, message, field: field ?? null },
 });
+
+export type ReportTarget = "USER" | "PRODUCT" | "LIST";
+
+/** The Report where for one reported item; Task 5's queue and resolve use it too. */
+export function reportTargetWhere(target: ReportTarget, targetId: string): Prisma.ReportWhereInput {
+  if (target === "USER") return { userId: targetId };
+  if (target === "PRODUCT") return { productId: targetId };
+  return { achievementSetId: targetId };
+}
