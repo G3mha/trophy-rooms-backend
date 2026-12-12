@@ -8,7 +8,7 @@
  */
 
 import assert from "node:assert/strict";
-import { pkceMatches, readClientSecret, readSteamId } from "../src/lib/steam-bridge.js";
+import { parseSteamProfileXml, pkceMatches, readClientSecret, readSteamId } from "../src/lib/steam-bridge.js";
 
 const RETURN_TO = "https://api.trophyrooms.org/auth/steam/return?flow=abc";
 const CLAIMED_ID = "https://steamcommunity.com/openid/id/76561197960287930";
@@ -108,5 +108,22 @@ assert.equal(
   ),
   null
 );
+
+// A friends-only profile still shows its name and avatar
+assert.deepEqual(
+  parseSteamProfileXml(`<?xml version="1.0"?><profile>
+	<steamID64>76561197960287930</steamID64>
+	<steamID><![CDATA[Rabscuttle & co]]></steamID>
+	<privacyState>friendsonly</privacyState>
+	<avatarFull><![CDATA[https://avatars.fastly.steamstatic.com/abc_full.jpg]]></avatarFull>
+</profile>`),
+  {
+    personaname: "Rabscuttle & co",
+    avatarfull: "https://avatars.fastly.steamstatic.com/abc_full.jpg",
+    profileurl: "https://steamcommunity.com/profiles/76561197960287930",
+  }
+);
+assert.equal(parseSteamProfileXml("<html><body>Too many requests</body></html>"), null);
+assert.equal(parseSteamProfileXml("<profile><steamID64>1</steamID64></profile>")?.personaname, undefined);
 
 console.log("all checks passed");

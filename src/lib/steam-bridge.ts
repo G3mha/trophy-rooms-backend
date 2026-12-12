@@ -292,21 +292,47 @@ interface SteamPlayer {
   profileurl?: string;
 }
 
-/// Name and avatar for Supabase's user metadata. Empty without a Steam Web
-/// API key or when Steam can't be reached: sign-in works either way.
-async function steamProfile(steamId: string): Promise<Record<string, string>> {
-  const apiKey = process.env.STEAM_WEB_API_KEY;
-  if (!apiKey) return {};
+/// Reads the name and avatar from a public profile's `?xml=1` page. Steam
+/// always shows those two, even on private and friends-only profiles.
+export function parseSteamProfileXml(xml: string): SteamPlayer | null {
+  const field = (tag: string) => {
+    const match = xml.match(new RegExp(`<${tag}>(?:<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>|([^<]*))</${tag}>`));
+    return (match?.[1] ?? match?.[2])?.trim();
+  };
+  const id = field("steamID64");
+  if (!id) return null;
+  return {
+    personaname: field("steamID") || undefined,
+    avatarfull: field("avatarFull") || undefined,
+    profileurl: `https://steamcommunity.com/profiles/${id}`,
+  };
+}
 
-  try {
+async function loadPlayer(steamId: string): Promise<SteamPlayer | null> {
+  const apiKey = process.env.STEAM_WEB_API_KEY;
+  if (apiKey) {
     const url = new URL("https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/");
     url.searchParams.set("key", apiKey);
     url.searchParams.set("steamids", steamId);
     const response = await fetch(url, { signal: AbortSignal.timeout(5_000) });
     if (!response.ok) throw new Error(`Steam answered ${response.status}`);
-
     const body = (await response.json()) as { response?: { players?: SteamPlayer[] } };
-    const player = body.response?.players?.[0];
+    return body.response?.players?.[0] ?? null;
+  }
+  // No key: the public profile page has the same name and avatar
+  const response = await fetch(`https://steamcommunity.com/profiles/${steamId}/?xml=1`, {
+    signal: AbortSignal.timeout(5_000),
+  });
+  if (!response.ok) throw new Error(`Steam answered ${response.status}`);
+  return parseSteamProfileXml(await response.text());
+}
+
+/// Name and avatar for Supabase's user metadata, from the Steam Web API when
+/// STEAM_WEB_API_KEY is set, else from the public profile page. Empty when
+/// Steam can't be reached: sign-in works either way.
+async function steamProfile(steamId: string): Promise<Record<string, string>> {
+  try {
+    const player = await loadPlayer(steamId);
     if (!player) return {};
 
     const profile: Record<string, string> = {};
