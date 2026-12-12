@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { builder } from "../builder.js";
+import { hiddenUserIds } from "../../lib/moderation.js";
 
 const LeaderboardEntry = builder.objectRef<{
   rank: number;
@@ -24,15 +25,21 @@ type Row = { userId: string; value: number };
 
 const cleanLimit = (limit: number | null | undefined) => Math.min(Math.max(limit ?? 10, 1), 100);
 
+// Leaves out the people the viewer can't see. In the SQL, before the LIMIT, so
+// a top 10 still has 10 rows; ranks number what's left.
+const notHiddenSql = (column: string, hidden: string[]) =>
+  hidden.length ? Prisma.sql`AND ${Prisma.raw(column)} NOT IN (${Prisma.join(hidden)})` : Prisma.empty;
+
 // Ties break on user id so a page never reshuffles between requests
-const TROPHIES = (limit: number) => Prisma.sql`
+const TROPHIES = (limit: number, hidden: string[]) => Prisma.sql`
   SELECT "userId", count(*)::int AS value
-  FROM "Trophy" GROUP BY "userId" ORDER BY value DESC, "userId" LIMIT ${limit}`;
+  FROM "Trophy" WHERE true ${notHiddenSql(`"userId"`, hidden)}
+  GROUP BY "userId" ORDER BY value DESC, "userId" LIMIT ${limit}`;
 
 // Distinct achievements, so replaying a game doesn't count its ticks twice.
 // Private custom lists stay out: the board is public. So does the derived
 // Platinum, as in User.achievementCount.
-const ACHIEVEMENTS = (limit: number, userIds?: string[]) => Prisma.sql`
+const ACHIEVEMENTS = (limit: number, hidden: string[], userIds?: string[]) => Prisma.sql`
   SELECT r."userId", count(DISTINCT ra."achievementId")::int AS value
   FROM "RunAchievement" ra
   JOIN "Run" r ON r.id = ra."runId"
@@ -40,15 +47,16 @@ const ACHIEVEMENTS = (limit: number, userIds?: string[]) => Prisma.sql`
   JOIN "AchievementSet" s ON s.id = a."achievementSetId"
   WHERE (s.type <> 'CUSTOM' OR s.visibility = 'PUBLIC') AND a.tier <> 'PLATINUM'
     ${userIds ? Prisma.sql`AND r."userId" IN (${Prisma.join(userIds)})` : Prisma.empty}
+    ${notHiddenSql(`r."userId"`, hidden)}
   GROUP BY r."userId" ORDER BY value DESC, r."userId" LIMIT ${limit}`;
 
 // Games with at least one run past the backlog
-const GAMES_PLAYED = (limit: number) => Prisma.sql`
+const GAMES_PLAYED = (limit: number, hidden: string[]) => Prisma.sql`
   SELECT r."userId", count(DISTINCT e."gameId")::int AS value
   FROM "Run" r
   JOIN "Release" rel ON rel.id = r."releaseId"
   JOIN "Edition" e ON e.id = rel."editionId"
-  WHERE r.status <> 'BACKLOG'
+  WHERE r.status <> 'BACKLOG' ${notHiddenSql(`r."userId"`, hidden)}
   GROUP BY r."userId" ORDER BY value DESC, r."userId" LIMIT ${limit}`;
 
 async function board(
@@ -84,9 +92,9 @@ builder.queryField("leaderboardByTrophies", (t) =>
     type: [LeaderboardEntry],
     args: { limit: t.arg.int({ defaultValue: 10 }) },
     resolve: async (_root, a, ctx) =>
-      board(ctx.prisma, await ctx.prisma.$queryRaw<Row[]>(TROPHIES(cleanLimit(a.limit))), async (ids) => {
+      board(ctx.prisma, await ctx.prisma.$queryRaw<Row[]>(TROPHIES(cleanLimit(a.limit), await hiddenUserIds(ctx))), async (ids) => {
         if (ids.length === 0) return new Map();
-        const rows = await ctx.prisma.$queryRaw<Row[]>(ACHIEVEMENTS(ids.length, ids));
+        const rows = await ctx.prisma.$queryRaw<Row[]>(ACHIEVEMENTS(ids.length, [], ids));
         return new Map(rows.map((row) => [row.userId, row.value]));
       }),
   })
@@ -97,7 +105,7 @@ builder.queryField("leaderboardByAchievements", (t) =>
     type: [LeaderboardEntry],
     args: { limit: t.arg.int({ defaultValue: 10 }) },
     resolve: async (_root, a, ctx) =>
-      board(ctx.prisma, await ctx.prisma.$queryRaw<Row[]>(ACHIEVEMENTS(cleanLimit(a.limit))), trophyCounts(ctx.prisma)),
+      board(ctx.prisma, await ctx.prisma.$queryRaw<Row[]>(ACHIEVEMENTS(cleanLimit(a.limit), await hiddenUserIds(ctx))), trophyCounts(ctx.prisma)),
   })
 );
 
@@ -106,7 +114,7 @@ builder.queryField("leaderboardByGamesPlayed", (t) =>
     type: [LeaderboardEntry],
     args: { limit: t.arg.int({ defaultValue: 10 }) },
     resolve: async (_root, a, ctx) =>
-      board(ctx.prisma, await ctx.prisma.$queryRaw<Row[]>(GAMES_PLAYED(cleanLimit(a.limit))), trophyCounts(ctx.prisma)),
+      board(ctx.prisma, await ctx.prisma.$queryRaw<Row[]>(GAMES_PLAYED(cleanLimit(a.limit), await hiddenUserIds(ctx))), trophyCounts(ctx.prisma)),
   })
 );
 
@@ -149,10 +157,12 @@ builder.queryField("fastestCompletions", (t) =>
     args: { limit: t.arg.int({ defaultValue: 10 }) },
     resolve: async (_root, args, ctx) => {
       const limit = cleanLimit(args.limit);
+      const hidden = await hiddenUserIds(ctx);
       const rows = await ctx.prisma.$queryRaw<{ id: string; hours: number }[]>`
         SELECT t.id, EXTRACT(EPOCH FROM (t."earnedAt" - min(ra."earnedAt"))) / 3600 AS hours
         FROM "Trophy" t
         JOIN "RunAchievement" ra ON ra."runId" = t."runId"
+        WHERE true ${notHiddenSql(`t."userId"`, hidden)}
         GROUP BY t.id
         HAVING t."earnedAt" - min(ra."earnedAt") >= interval '1 minute'
         ORDER BY hours, t.id

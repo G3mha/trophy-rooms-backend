@@ -1,5 +1,6 @@
 import { BuylistPriority, type Prisma } from "@prisma/client";
 import { builder } from "../builder.js";
+import { hiddenUserIds } from "../../lib/moderation.js";
 import { idOrNull } from "../mutations/catalog.js";
 import { BuylistFilterInput, BuylistOrderBy, BuylistStats } from "../types/buylist.js";
 
@@ -45,8 +46,10 @@ builder.queryField("userBuylist", (t) =>
   t.prismaField({
     type: ["BuylistItem"],
     args: { userId: t.arg.id({ required: true }), filter: t.arg({ type: BuylistFilterInput }), orderBy: t.arg({ type: BuylistOrderBy }) },
-    resolve: (query, _root, args, ctx) =>
-      ctx.prisma.buylistItem.findMany({ ...query, where: where(String(args.userId), args.filter), orderBy: orderBy(args.orderBy) }),
+    resolve: async (query, _root, args, ctx) =>
+      (await hiddenUserIds(ctx)).includes(String(args.userId))
+        ? []
+        : ctx.prisma.buylistItem.findMany({ ...query, where: where(String(args.userId), args.filter), orderBy: orderBy(args.orderBy) }),
   })
 );
 

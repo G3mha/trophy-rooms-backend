@@ -939,7 +939,8 @@ try {
     check(
       "the stats cost a fixed set of grouped queries, none per run",
       (await counted<{ user: Stats }>(b, STATS, { id: a.user.id })).queries,
-      ["Achievement.groupBy", "Achievement.groupBy", "Release.findMany", "Run.groupBy", "Trophy.count", "Trophy.count", "User.findUnique"]
+      // Block.findMany and User.findMany: who the viewer can't see, once per request (lib/moderation.ts)
+      ["Achievement.groupBy", "Achievement.groupBy", "Block.findMany", "Release.findMany", "Run.groupBy", "Trophy.count", "Trophy.count", "User.findMany", "User.findUnique"]
     );
 
     type PublicRun = {
@@ -995,7 +996,7 @@ try {
     check(
       "userRuns with progress and device costs one run query, one grouped tick count and one total per release",
       (await counted(b, `query($id: ID!) { userRuns(userId: $id) { id device { id } progress { ticked total } } }`, { id: a.user.id })).queries,
-      ["Achievement.count", "Achievement.count", "Achievement.count", "Run.findMany", "RunAchievement.groupBy"]
+      ["Achievement.count", "Achievement.count", "Achievement.count", "Block.findMany", "Run.findMany", "RunAchievement.groupBy", "User.findMany"]
     );
 
     const myRuns = async (viewer: User, args: string) =>

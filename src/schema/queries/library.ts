@@ -1,4 +1,5 @@
 import { builder } from "../builder.js";
+import { hiddenUserIds } from "../../lib/moderation.js";
 import { RunStatusEnum } from "../types/run.js";
 
 // The signed-in user's runs, optionally of one status, game or release; empty when signed out
@@ -34,15 +35,17 @@ builder.queryField("userRuns", (t) =>
       first: t.arg.int({ defaultValue: 50, description: "At most 100" }),
       after: t.arg.id(),
     },
-    resolve: (query, _root, args, ctx) =>
-      ctx.prisma.run.findMany({
-        ...query,
-        where: { userId: String(args.userId), status: args.status ?? undefined },
-        // Not updatedAt: that would show when the owner last edited a private field
-        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
-        take: Math.min(Math.max(args.first ?? 50, 1), 100),
-        ...(args.after == null ? {} : { cursor: { id: String(args.after) }, skip: 1 }),
-      }),
+    resolve: async (query, _root, args, ctx) =>
+      (await hiddenUserIds(ctx)).includes(String(args.userId))
+        ? []
+        : ctx.prisma.run.findMany({
+            ...query,
+            where: { userId: String(args.userId), status: args.status ?? undefined },
+            // Not updatedAt: that would show when the owner last edited a private field
+            orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+            take: Math.min(Math.max(args.first ?? 50, 1), 100),
+            ...(args.after == null ? {} : { cursor: { id: String(args.after) }, skip: 1 }),
+          }),
   })
 );
 

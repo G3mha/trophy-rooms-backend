@@ -1,5 +1,6 @@
 import { RunStatus, type Prisma, type PrismaClient } from "@prisma/client";
 import { builder } from "../builder.js";
+import { hiddenUserIds, notHidden } from "../../lib/moderation.js";
 import { RunStatusEnum } from "../types/run.js";
 
 // One line of the public feed. Deliberately narrow: no run notes, copy or
@@ -50,8 +51,10 @@ const cleanLimit = (limit: number | null | undefined, fallback: number, max: num
 
 const newestFirst = (a: Entry, b: Entry) => b.happenedAt.getTime() - a.happenedAt.getTime() || (a.id < b.id ? -1 : 1);
 
-async function trophyEntries(prisma: PrismaClient, limit: number): Promise<Entry[]> {
+// `hidden` are the people the viewer can't see, left out before the limit
+async function trophyEntries(prisma: PrismaClient, limit: number, hidden: string[]): Promise<Entry[]> {
   const rows = await prisma.trophy.findMany({
+    where: notHidden(hidden),
     take: limit,
     orderBy: [{ earnedAt: "desc" }, { id: "asc" }],
     select: { id: true, earnedAt: true, user: { select: { id: true, name: true } }, release: { select: releaseSelect } },
@@ -77,7 +80,7 @@ async function trophyEntries(prisma: PrismaClient, limit: number): Promise<Entry
 // finishedAt, for COMPLETED runs). Never updatedAt: editing a private field
 // like notes bumps it and would resurface an old run with a fresh time.
 // PAUSED and DROPPED aren't events. Ids are run-<id>-started / -completed.
-async function runEntries(prisma: PrismaClient, limit: number): Promise<Entry[]> {
+async function runEntries(prisma: PrismaClient, limit: number, hidden: string[]): Promise<Entry[]> {
   const select = {
     id: true,
     createdAt: true,
@@ -87,11 +90,11 @@ async function runEntries(prisma: PrismaClient, limit: number): Promise<Entry[]>
     release: { select: releaseSelect },
   } satisfies Prisma.RunSelect;
   type Row = Prisma.RunGetPayload<{ select: typeof select }>;
-  const done = { status: RunStatus.COMPLETED };
+  const done = { status: RunStatus.COMPLETED, ...notHidden(hidden) };
   // The completed time is completedAt or, when that's null, finishedAt, so
   // each source is queried on its own and merged below.
   const [started, byCompletedAt, byFinishedAt] = await Promise.all([
-    prisma.run.findMany({ where: { status: { not: RunStatus.BACKLOG } }, take: limit, orderBy: [{ createdAt: "desc" }, { id: "asc" }], select }),
+    prisma.run.findMany({ where: { status: { not: RunStatus.BACKLOG }, ...notHidden(hidden) }, take: limit, orderBy: [{ createdAt: "desc" }, { id: "asc" }], select }),
     prisma.run.findMany({ where: { ...done, completedAt: { not: null } }, take: limit, orderBy: [{ completedAt: "desc" }, { id: "asc" }], select }),
     prisma.run.findMany({ where: { ...done, completedAt: null, finishedAt: { not: null } }, take: limit, orderBy: [{ finishedAt: "desc" }, { id: "asc" }], select }),
   ]);
@@ -122,7 +125,7 @@ builder.queryField("recentTrophyActivity", (t) =>
   t.field({
     type: [ActivityEntry],
     args: { limit: t.arg.int({ defaultValue: 10 }) },
-    resolve: (_root, args, ctx) => trophyEntries(ctx.prisma, cleanLimit(args.limit, 10, 50)),
+    resolve: async (_root, args, ctx) => trophyEntries(ctx.prisma, cleanLimit(args.limit, 10, 50), await hiddenUserIds(ctx)),
   })
 );
 
@@ -130,7 +133,7 @@ builder.queryField("recentRunActivity", (t) =>
   t.field({
     type: [ActivityEntry],
     args: { limit: t.arg.int({ defaultValue: 20 }) },
-    resolve: (_root, args, ctx) => runEntries(ctx.prisma, cleanLimit(args.limit, 20, 50)),
+    resolve: async (_root, args, ctx) => runEntries(ctx.prisma, cleanLimit(args.limit, 20, 50), await hiddenUserIds(ctx)),
   })
 );
 
@@ -141,7 +144,8 @@ builder.queryField("activityFeed", (t) =>
     args: { limit: t.arg.int({ defaultValue: 30 }) },
     resolve: async (_root, args, ctx) => {
       const limit = cleanLimit(args.limit, 30, 100);
-      const [trophies, runs] = await Promise.all([trophyEntries(ctx.prisma, limit), runEntries(ctx.prisma, limit)]);
+      const hidden = await hiddenUserIds(ctx);
+      const [trophies, runs] = await Promise.all([trophyEntries(ctx.prisma, limit, hidden), runEntries(ctx.prisma, limit, hidden)]);
       return [...trophies, ...runs].sort(newestFirst).slice(0, limit);
     },
   })

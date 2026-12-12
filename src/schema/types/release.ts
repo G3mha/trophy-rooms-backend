@@ -1,6 +1,7 @@
 import { Region } from "@prisma/client";
 import { builder } from "../builder.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
+import { hiddenUserIds, notHidden } from "../../lib/moderation.js";
 import { gatingSetsWhere, trophySetsFirstOrderBy } from "../../lib/trophies.js";
 import { holdersTake, trophiesNewestFirst } from "./trophy.js";
 
@@ -40,11 +41,18 @@ builder.prismaObject("Release", {
     achievementSets: t.relation("achievementSets", {
       query: (_args, ctx) => ({ where: visibleSetWhere(ctx.user), orderBy: trophySetsFirstOrderBy }),
     }),
-    // Who holds the release's trophy, newest first
-    trophies: t.relation("trophies", {
-      nullable: false,
+    // Who holds the release's trophy, newest first, less the people the viewer can't see
+    trophies: t.prismaField({
+      type: ["Trophy"],
+      nullable: { list: false, items: false },
       args: { first: t.arg.int({ defaultValue: 20, description: "At most 50" }) },
-      query: (args) => ({ orderBy: trophiesNewestFirst, take: holdersTake(args.first) }),
+      resolve: async (query, release, args, ctx) =>
+        ctx.prisma.trophy.findMany({
+          ...query,
+          where: { releaseId: release.id, ...notHidden(await hiddenUserIds(ctx)) },
+          orderBy: trophiesNewestFirst,
+          take: holdersTake(args.first),
+        }),
     }),
     myTrophy: t.prismaField({
       type: "Trophy",

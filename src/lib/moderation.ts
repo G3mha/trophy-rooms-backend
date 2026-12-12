@@ -1,0 +1,90 @@
+import { UserRole } from "@prisma/client";
+import type { Context } from "../context.js";
+import { builder, MutationErrorRef } from "../schema/builder.js";
+import type { ErrorCode, MutationError } from "./errors.js";
+
+type Viewer = {
+  // People the viewer can't see: both directions of their blocks, plus
+  // suspended people unless the viewer is an admin. Never the viewer.
+  hidden: string[];
+  blockedByMe: Set<string>;
+  blockedMe: Set<string>;
+  suspended: Set<string>;
+};
+
+// One request asks many times (every row's creator, every board), so it's
+// loaded once per context
+const viewers = new WeakMap<Context, Promise<Viewer>>();
+
+async function loadViewer({ prisma, user }: Context): Promise<Viewer> {
+  const [suspended, blocks] = await Promise.all([
+    user?.role === UserRole.ADMIN ? [] : prisma.user.findMany({ where: { suspendedAt: { not: null } }, select: { id: true } }),
+    user
+      ? prisma.block.findMany({ where: { OR: [{ blockerId: user.id }, { blockedId: user.id }] }, select: { blockerId: true, blockedId: true } })
+      : [],
+  ]);
+  const blockedByMe = new Set(blocks.filter((block) => block.blockerId === user?.id).map((block) => block.blockedId));
+  const blockedMe = new Set(blocks.filter((block) => block.blockedId === user?.id).map((block) => block.blockerId));
+  const suspendedIds = new Set(suspended.map(({ id }) => id));
+  const hidden = new Set([...blockedByMe, ...blockedMe, ...suspendedIds]);
+  // A suspended person still sees their own things
+  if (user) hidden.delete(user.id);
+  return { hidden: [...hidden], blockedByMe, blockedMe, suspended: suspendedIds };
+}
+
+function viewer(ctx: Context): Promise<Viewer> {
+  let loaded = viewers.get(ctx);
+  if (!loaded) {
+    loaded = loadViewer(ctx);
+    viewers.set(ctx, loaded);
+  }
+  return loaded;
+}
+
+/**
+ * Ids of the people the viewer can't see: suspended people (unless the viewer
+ * is an admin) and both directions of the viewer's blocks. Every public query
+ * that returns people or their content leaves these out. Separate from
+ * visibleSetWhere, and never part of trophy settling.
+ */
+export async function hiddenUserIds(ctx: Context): Promise<string[]> {
+  return (await viewer(ctx)).hidden;
+}
+
+/** A Prisma where on userId leaving out hidden people; empty when nobody is. */
+export const notHidden = (hidden: string[]) => (hidden.length ? { userId: { notIn: hidden } } : {});
+
+/**
+ * How the viewer may see a profile. "blockedByMe": they blocked this person,
+ * who didn't block back and isn't suspended, so the profile shows only who it
+ * is and an Unblock. "hidden": it reads as missing.
+ */
+export async function profileAccess(ctx: Context, userId: string): Promise<"visible" | "blockedByMe" | "hidden"> {
+  const { hidden, blockedByMe, blockedMe, suspended } = await viewer(ctx);
+  if (!hidden.includes(userId)) return "visible";
+  return blockedByMe.has(userId) && !blockedMe.has(userId) && !suspended.has(userId) ? "blockedByMe" : "hidden";
+}
+
+/** Whether the viewer blocked this person; false when signed out. */
+export async function isBlockedByMe(ctx: Context, userId: string): Promise<boolean> {
+  return ctx.user ? (await viewer(ctx)).blockedByMe.has(userId) : false;
+}
+
+type Result = { success: boolean; error: MutationError | null };
+
+// The answer to every moderation mutation
+export const ModerationResult = builder.objectRef<Result>("ModerationResult");
+
+ModerationResult.implement({
+  fields: (t) => ({
+    success: t.exposeBoolean("success", { nullable: false }),
+    error: t.field({ type: MutationErrorRef, nullable: true, resolve: (result) => result.error }),
+  }),
+});
+
+export const done = (): Result => ({ success: true, error: null });
+
+export const refuse = (code: ErrorCode, message: string, field?: string): Result => ({
+  success: false,
+  error: { code, message, field: field ?? null },
+});

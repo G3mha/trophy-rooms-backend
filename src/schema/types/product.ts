@@ -1,6 +1,7 @@
 import { ProductFormat } from "@prisma/client";
 import { builder } from "../builder.js";
 import { PRODUCT_IMAGE_BUCKET, signStorageUrl } from "../../lib/supabase.js";
+import { hiddenUserIds } from "../../lib/moderation.js";
 import { RegionEnum } from "./release.js";
 
 export const ProductFormatEnum = builder.enumType(ProductFormat, { name: "ProductFormat" });
@@ -30,6 +31,14 @@ builder.prismaObject("Product", {
       nullable: true,
       resolve: (product) => (product.backImagePath ? signStorageUrl(PRODUCT_IMAGE_BUCKET, product.backImagePath) : null),
     }),
-    createdBy: t.relation("createdBy", { nullable: true }),
+    // Null when the creator is someone the viewer can't see; the product stays
+    createdBy: t.prismaField({
+      type: "User",
+      nullable: true,
+      resolve: async (query, product, _args, ctx) =>
+        product.createdByUserId && !(await hiddenUserIds(ctx)).includes(product.createdByUserId)
+          ? ctx.prisma.user.findUnique({ ...query, where: { id: product.createdByUserId } })
+          : null,
+    }),
   }),
 });

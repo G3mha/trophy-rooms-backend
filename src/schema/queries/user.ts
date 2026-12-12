@@ -1,6 +1,7 @@
 import { builder } from "../builder.js";
+import { profileAccess } from "../../lib/moderation.js";
 
-// Public user profile by ID
+// Public user profile by ID; missing when the viewer can't see them
 builder.queryField("user", (t) =>
   t.prismaField({
     type: "User",
@@ -9,6 +10,7 @@ builder.queryField("user", (t) =>
       id: t.arg.id({ required: true }),
     },
     resolve: async (query, _root, args, ctx) => {
+      if ((await profileAccess(ctx, String(args.id))) === "hidden") return null;
       return ctx.prisma.user.findUnique({
         ...query,
         where: { id: args.id },

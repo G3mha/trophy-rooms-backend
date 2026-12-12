@@ -1,6 +1,7 @@
-import { GameRelationKind, GameType } from "@prisma/client";
+import { GameRelationKind, GameType, Prisma } from "@prisma/client";
 import { builder } from "../builder.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
+import { hiddenUserIds } from "../../lib/moderation.js";
 import { notPlatinum, trophyEligibleSetWhere, trophySetsFirstOrderBy } from "../../lib/trophies.js";
 import { holdersTake, trophiesNewestFirst } from "./trophy.js";
 
@@ -55,17 +56,19 @@ builder.prismaObject("Game", {
       query: (_args, ctx) => ({ where: visibleSetWhere(ctx.user), orderBy: trophySetsFirstOrderBy }),
     }),
     // Who holds a trophy for any of the game's releases, each by their newest
-    // one, newest first
+    // one, newest first, less the people the viewer can't see
     trophyHolders: t.prismaField({
       type: ["Trophy"],
       nullable: { list: false, items: false },
       args: { first: t.arg.int({ defaultValue: 20, description: "At most 50" }) },
       resolve: async (query, game, args, ctx) => {
+        const hidden = await hiddenUserIds(ctx);
         const newest = await ctx.prisma.$queryRaw<{ id: string }[]>`
           SELECT id FROM (
             SELECT DISTINCT ON (t."userId") t.id, t."earnedAt"
             FROM "Trophy" t JOIN "Release" r ON r.id = t."releaseId" JOIN "Edition" e ON e.id = r."editionId"
             WHERE e."gameId" = ${game.id}
+              ${hidden.length ? Prisma.sql`AND t."userId" NOT IN (${Prisma.join(hidden)})` : Prisma.empty}
             ORDER BY t."userId", t."earnedAt" DESC, t.id
           ) newest
           ORDER BY "earnedAt" DESC, id

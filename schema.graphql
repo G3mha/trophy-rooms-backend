@@ -475,6 +475,11 @@ input MarkAsSoldInput {
   soldAt: DateTime
 }
 
+type ModerationResult {
+  error: MutationError
+  success: Boolean!
+}
+
 type Mutation {
   addCopy(input: AddCopyInput!): CopyMutationResult
   addToBuylist(input: AddToBuylistInput!): BuylistMutationResult
