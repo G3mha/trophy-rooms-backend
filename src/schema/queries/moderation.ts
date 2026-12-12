@@ -167,7 +167,7 @@ builder.queryField("reportsFor", (t) =>
     nullable: false,
     args: { target: t.arg({ type: ReportTargetEnum, required: true }), targetId: t.arg.id({ required: true }) },
     resolve: (query, _root, args, ctx) => {
-      if (!isAdmin(ctx)) throw new ForbiddenError("Only admins can do this");
+      if (!isAdmin(ctx)) throw new ForbiddenError("Only admins can do this.");
       const where: Prisma.ReportWhereInput = { ...reportTargetWhere(args.target as ReportTarget, String(args.targetId)), ...OPEN };
       return ctx.prisma.report.findMany({ ...query, where, orderBy: { createdAt: "desc" } });
     },

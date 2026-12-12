@@ -123,12 +123,12 @@ export async function suspendPerson(prisma: PrismaClient, admin: User, userId: s
   const fail = (code: ErrorCode, message: string, field: string): MutationError => ({ code, message, field });
   const text = reason?.trim() || null;
   if (text && text.length > SUSPENSION_REASON_MAX) {
-    return fail(ErrorCode.VALIDATION_ERROR, `The reason can be up to ${SUSPENSION_REASON_MAX} characters`, "reason");
+    return fail(ErrorCode.VALIDATION_ERROR, `The reason can be up to ${SUSPENSION_REASON_MAX} characters.`, "reason");
   }
-  if (userId === admin.id) return fail(ErrorCode.VALIDATION_ERROR, "You can't suspend yourself", "userId");
+  if (userId === admin.id) return fail(ErrorCode.VALIDATION_ERROR, "You can’t suspend yourself.", "userId");
   const target = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, suspendedAt: true } });
-  if (!target) return fail(ErrorCode.NOT_FOUND, "User not found", "userId");
-  if (target.role === UserRole.ADMIN) return fail(ErrorCode.FORBIDDEN, "You can't suspend an admin", "userId");
+  if (!target) return fail(ErrorCode.NOT_FOUND, "Couldn’t find that user.", "userId");
+  if (target.role === UserRole.ADMIN) return fail(ErrorCode.FORBIDDEN, "You can’t suspend an admin.", "userId");
   await prisma.user.update({ where: { id: userId }, data: { suspendedAt: target.suspendedAt ?? new Date(), suspensionReason: text } });
   return null;
 }

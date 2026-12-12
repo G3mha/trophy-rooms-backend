@@ -7,7 +7,7 @@ import { invalidateAchievementCaches } from "../../lib/cache.js";
 import { PRODUCT_IMAGE_BUCKET, pruneAvatars, pruneStorageFolder } from "../../lib/supabase.js";
 import { done, ModerationResult, refuse, reportTargetWhere, suspendPerson, type ReportTarget } from "../../lib/moderation.js";
 
-const signedOut = () => refuse(ErrorCode.UNAUTHORIZED, "You must be logged in");
+const signedOut = () => refuse(ErrorCode.UNAUTHORIZED, "Sign in first.");
 
 // Hides the two people from each other. Blocking twice is fine.
 builder.mutationField("blockUser", (t) =>
@@ -18,8 +18,8 @@ builder.mutationField("blockUser", (t) =>
     resolve: async (_root, args, ctx) => {
       if (!ctx.user) return signedOut();
       const blockedId = String(args.userId);
-      if (blockedId === ctx.user.id) return refuse(ErrorCode.VALIDATION_ERROR, "You can't block yourself", "userId");
-      if (!(await ctx.prisma.user.count({ where: { id: blockedId } }))) return refuse(ErrorCode.NOT_FOUND, "User not found", "userId");
+      if (blockedId === ctx.user.id) return refuse(ErrorCode.VALIDATION_ERROR, "You can’t block yourself.", "userId");
+      if (!(await ctx.prisma.user.count({ where: { id: blockedId } }))) return refuse(ErrorCode.NOT_FOUND, "Couldn’t find that user.", "userId");
       await ctx.prisma.block.upsert({
         where: { blockerId_blockedId: { blockerId: ctx.user.id, blockedId } },
         create: { blockerId: ctx.user.id, blockedId },
@@ -66,20 +66,20 @@ builder.mutationField("reportContent", (t) =>
     nullable: false,
     args: { input: t.arg({ type: ReportContentInput, required: true }) },
     resolve: async (_root, { input }, ctx) => {
-      if (!ctx.user) return refuse(ErrorCode.UNAUTHORIZED, "You must be logged in to report");
+      if (!ctx.user) return refuse(ErrorCode.UNAUTHORIZED, "Sign in to report.");
       const me = ctx.user.id;
       const target = input.target as ReportTarget;
       const targetId = String(input.targetId);
       const details = input.details?.trim() || null;
       if (details && details.length > REPORT_DETAILS_MAX) {
-        return refuse(ErrorCode.VALIDATION_ERROR, `Details can be up to ${REPORT_DETAILS_MAX} characters`, "details");
+        return refuse(ErrorCode.VALIDATION_ERROR, `Details can be up to ${REPORT_DETAILS_MAX} characters.`, "details");
       }
 
       if (target === "USER") {
-        if (targetId === me) return refuse(ErrorCode.VALIDATION_ERROR, "You can't report yourself", "targetId");
-        if (!(await ctx.prisma.user.count({ where: { id: targetId } }))) return refuse(ErrorCode.NOT_FOUND, "User not found", "targetId");
+        if (targetId === me) return refuse(ErrorCode.VALIDATION_ERROR, "You can’t report yourself.", "targetId");
+        if (!(await ctx.prisma.user.count({ where: { id: targetId } }))) return refuse(ErrorCode.NOT_FOUND, "Couldn’t find that user.", "targetId");
       } else if (target === "PRODUCT") {
-        if (!(await ctx.prisma.product.count({ where: { id: targetId } }))) return refuse(ErrorCode.NOT_FOUND, "Product not found", "targetId");
+        if (!(await ctx.prisma.product.count({ where: { id: targetId } }))) return refuse(ErrorCode.NOT_FOUND, "Couldn’t find that product.", "targetId");
       } else {
         const list = await ctx.prisma.achievementSet.findUnique({
           where: { id: targetId },
@@ -87,10 +87,10 @@ builder.mutationField("reportContent", (t) =>
         });
         // A private list is invisible to everyone but its owner, so it reads as missing
         if (!list || (list.createdByUserId !== me && list.type === AchievementSetType.CUSTOM && list.visibility !== AchievementSetVisibility.PUBLIC)) {
-          return refuse(ErrorCode.NOT_FOUND, "List not found", "targetId");
+          return refuse(ErrorCode.NOT_FOUND, "Couldn’t find that list.", "targetId");
         }
-        if (list.type !== AchievementSetType.CUSTOM) return refuse(ErrorCode.VALIDATION_ERROR, "Only custom lists can be reported", "targetId");
-        if (list.createdByUserId === me) return refuse(ErrorCode.VALIDATION_ERROR, "You can't report your own list", "targetId");
+        if (list.type !== AchievementSetType.CUSTOM) return refuse(ErrorCode.VALIDATION_ERROR, "Only custom lists can be reported.", "targetId");
+        if (list.createdByUserId === me) return refuse(ErrorCode.VALIDATION_ERROR, "You can’t report your own list.", "targetId");
       }
 
       const where = { ...reportTargetWhere(target, targetId), reporterId: me, status: ReportStatus.OPEN };
@@ -105,7 +105,7 @@ builder.mutationField("reportContent", (t) =>
   })
 );
 
-const notAdmin = () => refuse(ErrorCode.FORBIDDEN, "Only admins can do this");
+const notAdmin = () => refuse(ErrorCode.FORBIDDEN, "Only admins can do this.");
 
 builder.mutationField("suspendUser", (t) =>
   t.field({
@@ -179,7 +179,7 @@ builder.mutationField("moderate", (t) =>
       const target = input.target as ReportTarget;
       const targetId = String(input.targetId);
       const action = input.action as ModerationAction;
-      if (!ALLOWED[target].includes(action)) return refuse(ErrorCode.VALIDATION_ERROR, "That action doesn't apply here", "action");
+      if (!ALLOWED[target].includes(action)) return refuse(ErrorCode.VALIDATION_ERROR, "That action doesn’t apply here.", "action");
 
       // The item and its owner; a deleted item took its reports with it
       let ownerId: string | null = null;
@@ -187,33 +187,33 @@ builder.mutationField("moderate", (t) =>
       let releaseIds: string[] = [];
       if (target === "USER") {
         const user = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, supabaseId: true } });
-        if (!user) return refuse(ErrorCode.NOT_FOUND, "User not found", "targetId");
+        if (!user) return refuse(ErrorCode.NOT_FOUND, "Couldn’t find that user.", "targetId");
         ownerId = user.id;
         supabaseId = user.supabaseId;
       } else if (target === "PRODUCT") {
         const product = await prisma.product.findUnique({ where: { id: targetId }, select: { createdByUserId: true } });
-        if (!product) return refuse(ErrorCode.NOT_FOUND, "Product not found", "targetId");
+        if (!product) return refuse(ErrorCode.NOT_FOUND, "Couldn’t find that product.", "targetId");
         ownerId = product.createdByUserId;
       } else {
         const list = await prisma.achievementSet.findUnique({
           where: { id: targetId },
           select: { createdByUserId: true, releases: { select: { id: true } } },
         });
-        if (!list) return refuse(ErrorCode.NOT_FOUND, "List not found", "targetId");
+        if (!list) return refuse(ErrorCode.NOT_FOUND, "Couldn’t find that list.", "targetId");
         ownerId = list.createdByUserId;
         releaseIds = list.releases.map((release) => release.id);
       }
 
       if (action === "SUSPEND_OWNER") {
-        if (!ownerId) return refuse(ErrorCode.VALIDATION_ERROR, "This item has no owner to suspend", "action");
+        if (!ownerId) return refuse(ErrorCode.VALIDATION_ERROR, "This item has no owner to suspend.", "action");
         const error = await suspendPerson(prisma, admin, ownerId, input.reason ?? null);
         if (error) return refuse(error.code, error.message, error.field ?? undefined);
       } else if (action === "REMOVE_AVATAR") {
-        if (!(await pruneAvatars(supabaseId!, null))) return refuse(ErrorCode.INTERNAL_ERROR, "Couldn't remove the avatar. Try again.");
+        if (!(await pruneAvatars(supabaseId!, null))) return refuse(ErrorCode.INTERNAL_ERROR, "Couldn’t remove the avatar. Try again in a moment.");
         await prisma.user.update({ where: { id: targetId }, data: { avatarPath: null } });
       } else if (action === "REMOVE_PRODUCT_PHOTOS") {
         if (!(await pruneStorageFolder(PRODUCT_IMAGE_BUCKET, targetId, []))) {
-          return refuse(ErrorCode.INTERNAL_ERROR, "Couldn't remove the photos. Try again.");
+          return refuse(ErrorCode.INTERNAL_ERROR, "Couldn’t remove the photos. Try again in a moment.");
         }
         await prisma.product.update({ where: { id: targetId }, data: { frontImagePath: null, backImagePath: null } });
       } else if (action === "CLEAR_NAME") {

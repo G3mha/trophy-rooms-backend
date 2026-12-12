@@ -249,7 +249,7 @@ async function publicLists(viewer: User, gameId: string, releaseId: string) {
   check("an admin can't suspend another admin", (await suspend(admin, admin2.id)).error?.code, "FORBIDDEN");
   check("a 301 character reason fails", (await suspend(admin, ben.id, "x".repeat(301))).error, {
     code: "VALIDATION_ERROR",
-    message: "The reason can be up to 300 characters",
+    message: "The reason can be up to 300 characters.",
     field: "reason",
   });
   check("a missing person is NOT_FOUND", (await suspend(admin, "nope")).error?.code, "NOT_FOUND");
@@ -394,7 +394,7 @@ async function publicLists(viewer: User, gameId: string, releaseId: string) {
     () => "allowed",
     (error: Error) => error.message
   );
-  check("a normal user can't read reportsFor", denied, "Only admins can do this");
+  check("a normal user can't read reportsFor", denied, "Only admins can do this.");
 
   type Moderated = { success: boolean; error: { code: string; field: string | null } | null };
   const moderate = async (user: User, target: string, targetId: string, action: string, reason?: string) =>
