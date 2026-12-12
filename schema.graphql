@@ -304,6 +304,11 @@ type DLC {
   name: String
   releases: [Release!]!
   slug: String
+
+  """
+  Releases linked directly to this DLC, without the ones that reach it through an Edition or a list.
+  """
+  soldForReleases: [Release!]!
   type: DLCType
 }
 

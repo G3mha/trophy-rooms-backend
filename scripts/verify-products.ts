@@ -451,6 +451,12 @@ console.log("DLC releases and lists");
   };
   const publicView = [[rGC.id, rGoty.id, rWii.id], [publicList.id]];
   check("DLC.releases joins the direct link, the including Edition and a public list, once each, by platform then edition", await seen(null), publicView);
+  const { dlc: sold } = await run<{ dlc: { soldForReleases: { id: string }[]; releases: { id: string }[] } }>(
+    null,
+    `query($id: ID!) { dlc(id: $id) { soldForReleases { id } releases { id } } }`,
+    { id: dlc.id }
+  );
+  check("DLC.soldForReleases is the direct link alone while releases keeps all three", [sold.soldForReleases.map((r) => r.id), sold.releases.map((r) => r.id)], [[rGC.id], [rGC.id, rGoty.id, rWii.id]]);
   check("a stranger sees neither the draft nor the release only it links", await seen(stranger), publicView);
   const fullView = [[rGC.id, rSwitch.id, rGoty.id, rWii.id], [draft.id, publicList.id]];
   check("the draft's creator sees it and the release it links", await seen(creator), fullView);

@@ -32,6 +32,18 @@ builder.prismaObject("DLC", {
           orderBy: [{ platform: { name: "asc" } }, { edition: { name: "asc" } }],
         }),
     }),
+    // Only the releases linked through the DLC's own relation, which createDlc and updateDlc write
+    soldForReleases: t.prismaField({
+      type: ["Release"],
+      nullable: { list: false, items: false },
+      description: "Releases linked directly to this DLC, without the ones that reach it through an Edition or a list.",
+      resolve: (query, dlc, _args, ctx) =>
+        ctx.prisma.release.findMany({
+          ...query,
+          where: { dlcs: { some: { id: dlc.id } } },
+          orderBy: [{ platform: { name: "asc" } }, { edition: { name: "asc" } }],
+        }),
+    }),
     achievementSets: t.relation("achievementSets", {
       nullable: false,
       query: (_args, ctx) => ({ where: visibleSetWhere(ctx.user), orderBy: trophySetsFirstOrderBy }),
