@@ -443,6 +443,9 @@ model Achievement {
   tier             AchievementTier          @default(BRONZE)
   achievementSet   AchievementSet           @relation(fields: [achievementSetId], references: [id], onDelete: Cascade)
   achievementSetId String
+  // The achievement's API name in Steam's schema, set when Steam sync created
+  // or mapped it; ticks from Steam find achievements by it
+  steamApiName     String?
   // A GENERATED ALWAYS column (the baseline migration); Prisma reads its
   // expression as a default, so it's declared here in Postgres's own spelling
   // to keep `prisma migrate diff` clean
@@ -453,6 +456,7 @@ model Achievement {
   updatedAt DateTime @updatedAt
 
   @@unique([achievementSetId, title])
+  @@unique([achievementSetId, steamApiName])
   @@index([searchVector], type: Gin)
 }
 
@@ -545,6 +549,8 @@ model Run {
   // Set when the run's gating lists are all ticked (lib/trophies.ts)
   completedAt  DateTime?
   notes        String?
+  // Set when Steam sync created this run; the feed's started entries skip it
+  steamAppId   Int?
 
   achievements RunAchievement[]
   playSessions PlaySession[]
