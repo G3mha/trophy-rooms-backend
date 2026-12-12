@@ -12,7 +12,7 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import { AchievementTier, PlatformKind, ProductFormat, Region, RunStatus, type User } from "@prisma/client";
+import { AchievementSetType, AchievementSetVisibility, AchievementTier, PlatformKind, ProductFormat, Region, RunStatus, type User } from "@prisma/client";
 import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
 
 const { setSteamTransport, steamApi } = await import("../src/lib/steam/web-api.js");
@@ -21,7 +21,7 @@ const { igdbIdsForSteamApps, setIgdbClock, setIgdbTransport } = await import("..
 const { fakeClock } = await import("./lib/igdb-fake.js");
 const rules = await import("../src/lib/steam/rules.js");
 const { memorySyncStore } = await import("../src/lib/steam/store.js");
-const { setSteamSyncDeps, steamSyncDeps } = await import("../src/lib/steam/sync.js");
+const { ensureSteamList, setSteamSyncDeps, steamSyncDeps } = await import("../src/lib/steam/sync.js");
 type SteamApi = import("../src/lib/steam/web-api.js").SteamApi;
 type OwnedGame = import("../src/lib/steam/web-api.js").OwnedGame;
 type PlayerAchievement = import("../src/lib/steam/web-api.js").PlayerAchievement;
@@ -71,6 +71,33 @@ function fakeDeps(igdb: Record<number, number>, opts: { steamId?: string | null 
     store,
   });
   return { steam, store };
+}
+
+const steamAch = (apiName: string, displayName: string, extra: Partial<SchemaAchievement> = {}): SchemaAchievement => ({
+  apiName, displayName, description: `About ${displayName}`, iconUrl: `https://cdn.example/${apiName}.jpg`, hidden: false, ...extra,
+});
+
+/** A list linked to the release with these titles, plus a Platinum titled `platinum` on request. */
+async function listOn(
+  r: { game: { id: string }; release: { id: string } },
+  titles: string[],
+  opts: { type?: AchievementSetType; visibility?: AchievementSetVisibility; platinum?: string } = {}
+) {
+  return prisma.achievementSet.create({
+    data: {
+      title: `List ${n()}`,
+      gameId: r.game.id,
+      type: opts.type ?? AchievementSetType.OFFICIAL,
+      visibility: opts.visibility ?? AchievementSetVisibility.PUBLIC,
+      releases: { connect: { id: r.release.id } },
+      achievements: {
+        create: [
+          ...titles.map((title) => ({ title })),
+          ...(opts.platinum ? [{ title: opts.platinum, tier: AchievementTier.PLATINUM }] : []),
+        ],
+      },
+    },
+  });
 }
 
 const owned = (appId: number, name: string, opts: Partial<OwnedGame> = {}): OwnedGame => ({
@@ -425,6 +452,94 @@ try {
     ], [0, 0]);
     check("the rest of the batch goes on", result.games.find((g) => g.appId === 243470)?.error, null);
     setSteamSyncDeps(null);
+  }
+
+  console.log("Steam lists");
+  {
+    const { steam, api } = fakeSteam();
+    const target = (r: { game: { id: string }; release: { id: string } }) => ({ id: r.release.id, gameId: r.game.id });
+    const ensure = (r: { game: { id: string }; release: { id: string } }, appId: number, names: string[]) =>
+      ensureSteamList(prisma, api, target(r), appId, names);
+    const setsOf = (r: { game: { id: string } }) =>
+      prisma.achievementSet.findMany({ where: { gameId: r.game.id }, include: { releases: true, achievements: { orderBy: { steamApiName: "asc" } } }, orderBy: { createdAt: "asc" } });
+    const fourSteam = [steamAch("A", "Alpha"), steamAch("B", "Beta"), steamAch("C", "Gamma"), steamAch("D", "Delta")];
+
+    const fresh = await pcRelease(6001);
+    steam.schemas.set(601, [steamAch("A", "Alpha"), steamAch("B", "Beta"), steamAch("C", "Gamma")]);
+    steam.percents.set(601, new Map([["A", 5], ["B", 20], ["C", 50]]));
+    await ensure(fresh, 601, ["A", "B", "C"]);
+    let [created] = await setsOf(fresh);
+    check("a release with no lists gets a Steam list", created && [created.title, created.type, created.visibility, created.countsTowardTrophy, created.createdByUserId, created.releases.map((r) => r.id)], [
+      "Steam Achievements", "OFFICIAL", "PUBLIC", true, null, [fresh.release.id],
+    ]);
+    check("its achievements come from Steam's schema", created?.achievements.map((a) => [a.steamApiName, a.title, a.description, a.iconUrl, a.tier]), [
+      ["A", "Alpha", "About Alpha", "https://cdn.example/A.jpg", "GOLD"],
+      ["B", "Beta", "About Beta", "https://cdn.example/B.jpg", "SILVER"],
+      ["C", "Gamma", "About Gamma", "https://cdn.example/C.jpg", "BRONZE"],
+    ]);
+    check("with no Platinum", created?.achievements.some((a) => a.tier === AchievementTier.PLATINUM), false);
+
+    const heroes = await pcRelease(6002);
+    steam.schemas.set(602, [steamAch("H1", "Hero"), steamAch("H2", "Hero")]);
+    await ensure(heroes, 602, ["H1", "H2"]);
+    check("a repeated display name gets its API name", (await setsOf(heroes))[0]?.achievements.map((a) => a.title), ["Hero", "Hero (H2)"]);
+
+    const mapped = await pcRelease(6003);
+    await listOn(mapped, ["Alpha", "Beta", "Gamma", "Unrelated"]);
+    steam.schemas.set(603, fourSteam);
+    await ensure(mapped, 603, ["A", "B", "C", "D"]);
+    const sets = await setsOf(mapped);
+    check("a matching OFFICIAL list is mapped, not duplicated", [sets.length, sets[0]?.achievements.map((a) => [a.title, a.steamApiName])], [
+      1, [["Alpha", "A"], ["Beta", "B"], ["Gamma", "C"], ["Unrelated", null]],
+    ]);
+
+    const custom = await pcRelease(6004);
+    const customList = await listOn(custom, ["Alpha", "Beta", "Gamma", "Delta"], { type: AchievementSetType.CUSTOM });
+    steam.schemas.set(604, fourSteam);
+    await ensure(custom, 604, ["A", "B", "C", "D"]);
+    check("a custom list never takes the mapping", await prisma.achievement.count({ where: { achievementSetId: customList.id, steamApiName: { not: null } } }), 0);
+
+    const few = await pcRelease(6005);
+    const fewList = await listOn(few, ["Alpha", "X", "Y"]);
+    steam.schemas.set(605, fourSteam);
+    await ensure(few, 605, ["A", "B", "C", "D"]);
+    check("matching under half makes a Steam list", [
+      (await setsOf(few)).map((set) => set.title).includes("Steam Achievements"),
+      await prisma.achievement.count({ where: { achievementSetId: fewList.id, steamApiName: { not: null } } }),
+    ], [true, 0]);
+
+    const elden = await pcRelease(6006);
+    await listOn(elden, ["Alpha", "Beta"], { platinum: "Elden Ring" });
+    steam.schemas.set(606, [steamAch("A", "Alpha"), steamAch("B", "Beta"), steamAch("E", "Elden Ring")]);
+    await ensure(elden, 606, ["A", "B", "E"]);
+    const platinum = await prisma.achievement.findFirstOrThrow({ where: { achievementSet: { gameId: elden.game.id }, tier: AchievementTier.PLATINUM } });
+    check("Steam's all-achievements entry never maps onto the Platinum", platinum.steamApiName, null);
+
+    steam.schemas.set(601, [steamAch("A", "Alpha"), steamAch("B", "Beta"), steamAch("C", "Gamma"), steamAch("NEW", "Newcomer")]);
+    await ensure(fresh, 601, ["A", "B", "C", "NEW"]);
+    [created] = await setsOf(fresh);
+    check("a new Steam achievement is appended to the Steam list", created?.achievements.map((a) => [a.steamApiName, a.title]), [
+      ["A", "Alpha"], ["B", "Beta"], ["C", "Gamma"], ["NEW", "Newcomer"],
+    ]);
+
+    steam.schemas.set(603, [...fourSteam, steamAch("NEW", "Newcomer")]);
+    const mappedCount = await prisma.achievement.count({ where: { achievementSet: { gameId: mapped.game.id } } });
+    await ensure(mapped, 603, ["A", "B", "C", "NEW"]);
+    check("a mapped list isn't appended to", await prisma.achievement.count({ where: { achievementSet: { gameId: mapped.game.id } } }), mappedCount);
+
+    steam.schemas.set(601, [steamAch("A", "Alpha Prime"), steamAch("B", "Beta"), steamAch("C", "Gamma"), steamAch("NEW", "Newcomer"), steamAch("NEW2", "Second")]);
+    await ensure(fresh, 601, ["A", "B", "C", "NEW", "NEW2"]);
+    [created] = await setsOf(fresh);
+    check("a renamed Steam achievement keeps its title", [created?.achievements.find((a) => a.steamApiName === "A")?.title, created?.achievements.length], ["Alpha", 5]);
+
+    const racing = await pcRelease(6007);
+    steam.schemas.set(607, [steamAch("A", "Alpha")]);
+    await Promise.all([ensure(racing, 607, ["A"]), ensure(racing, 607, ["A"])]);
+    check("two syncs at once make one list", (await setsOf(racing)).length, 1);
+
+    steam.calls.schema = 0;
+    await ensure(fresh, 601, ["A", "B"]);
+    check("known API names skip Steam", steam.calls.schema, 0);
   }
 } finally {
   await finish();

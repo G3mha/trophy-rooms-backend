@@ -5,14 +5,15 @@
  * SyncDeps, so checks swap them all for fakes.
  */
 
-import { PlayMethod, ProductFormat, Region, type Prisma, type PrismaClient, type User } from "@prisma/client";
+import { AchievementSetType, AchievementSetVisibility, PlayMethod, ProductFormat, Region, type Prisma, type PrismaClient, type User } from "@prisma/client";
 import { createMutationError, ErrorCode, type MutationError } from "../errors.js";
 import { igdbIdsForSteamApps } from "../igdb.js";
 import { logger } from "../logger.js";
 import { steamIdFor } from "../supabase.js";
-import { deviceSlugFor, statusFor } from "./rules.js";
+import { deviceSlugFor, listTitles, matchByTitle, statusFor, tierFor } from "./rules.js";
+import { notPlatinum } from "../trophies.js";
 import { memorySyncStore, redisSyncStore, type PreviewEntry, type SyncStore } from "./store.js";
-import { steamApi, type OwnedGame, type SteamApi } from "./web-api.js";
+import { steamApi, type OwnedGame, type SchemaAchievement, type SteamApi } from "./web-api.js";
 
 export interface SyncDeps {
   steam: SteamApi;
@@ -199,7 +200,11 @@ export async function syncSteamApps(
  */
 async function importApp(db: PrismaClient, deps: SyncDeps, user: SyncUser, steamId: string, entry: PreviewEntry): Promise<GameResult> {
   const game: OwnedGame = { ...entry, lastPlayedAt: entry.lastPlayedAt ? new Date(entry.lastPlayedAt) : null };
-  if (game.hasStats) await deps.steam.playerAchievements(steamId, entry.appId);
+  const unlocks = game.hasStats ? await deps.steam.playerAchievements(steamId, entry.appId) : [];
+  if (unlocks.length) {
+    const release = await db.release.findUniqueOrThrow({ where: { id: entry.releaseId }, select: { id: true, edition: { select: { gameId: true } } } });
+    await ensureSteamList(db, deps.steam, { id: release.id, gameId: release.edition.gameId }, entry.appId, unlocks.map((u) => u.apiName));
+  }
 
   return db.$transaction(
     async (tx) => {
@@ -270,4 +275,102 @@ async function runFor(
     select: { id: true },
   });
   return created.id;
+}
+
+export const STEAM_LIST_TITLE = "Steam Achievements";
+
+/** OFFICIAL lists linked to the release: the only lists Steam's API names go on. */
+const officialOn = (releaseId: string) => ({ type: AchievementSetType.OFFICIAL, releases: { some: { id: releaseId } } }) satisfies Prisma.AchievementSetWhereInput;
+
+async function knownApiNames(db: Prisma.TransactionClient, releaseId: string): Promise<Set<string>> {
+  const rows = await db.achievement.findMany({
+    where: { achievementSet: officialOn(releaseId), steamApiName: { not: null } },
+    select: { steamApiName: true },
+  });
+  return new Set(rows.map((row) => row.steamApiName!));
+}
+
+/**
+ * Makes sure every one of `apiNames` has an achievement on the release, the
+ * first time anyone syncs the app:
+ * - no achievement mapped yet: map Steam's achievements onto the release's
+ *   OFFICIAL lists by title when at least half match (never onto a
+ *   Platinum), else create a Steam list;
+ * - a Steam list exists: append the achievements it lacks;
+ * - otherwise (a mapped, curated list): only log what's missing.
+ * Steam is asked only when a name is unknown, and before the lock is taken.
+ */
+export async function ensureSteamList(
+  db: PrismaClient,
+  steam: SteamApi,
+  release: { id: string; gameId: string },
+  appId: number,
+  apiNames: string[]
+): Promise<void> {
+  const missing = (known: Set<string>) => apiNames.filter((name) => !known.has(name));
+  if (missing(await knownApiNames(db, release.id)).length === 0) return;
+  const [schema, percents] = await Promise.all([steam.schema(appId), steam.globalPercentages(appId)]);
+  if (schema.length === 0) return;
+  const tiered = (entries: SchemaAchievement[], titles: string[]) =>
+    entries.map((a, i) => ({
+      title: titles[i] ?? a.displayName,
+      description: a.description,
+      iconUrl: a.iconUrl,
+      tier: tierFor(percents.get(a.apiName)),
+      steamApiName: a.apiName,
+    }));
+
+  await db.$transaction(
+    async (tx) => {
+      await lockRelease(tx, release.id);
+      const known = await knownApiNames(tx, release.id);
+      const unknown = missing(known);
+      if (unknown.length === 0) return;
+
+      if (known.size === 0) {
+        const ours = await tx.achievement.findMany({
+          where: { achievementSet: officialOn(release.id), ...notPlatinum },
+          select: { id: true, title: true },
+          orderBy: [{ achievementSet: { countsTowardTrophy: "desc" } }, { achievementSet: { createdAt: "asc" } }, { createdAt: "asc" }, { id: "asc" }],
+        });
+        const { byApiName, unmatched } = matchByTitle(schema, ours);
+        if (byApiName.size * 2 >= schema.length) {
+          for (const [steamApiName, id] of byApiName) await tx.achievement.update({ where: { id }, data: { steamApiName } });
+          if (unmatched.length) logger.info({ releaseId: release.id, appId, unmatched }, "Steam achievements with no match in the mapped lists");
+          return;
+        }
+        await tx.achievementSet.create({
+          data: {
+            title: STEAM_LIST_TITLE,
+            type: AchievementSetType.OFFICIAL,
+            visibility: AchievementSetVisibility.PUBLIC,
+            countsTowardTrophy: true,
+            gameId: release.gameId,
+            releases: { connect: { id: release.id } },
+            achievements: { create: tiered(schema, listTitles(schema)) },
+          },
+        });
+        return;
+      }
+
+      const steamList = await tx.achievementSet.findFirst({
+        where: { ...officialOn(release.id), title: STEAM_LIST_TITLE, createdByUserId: null },
+        select: { id: true, achievements: { select: { title: true, steamApiName: true } } },
+      });
+      if (!steamList) {
+        logger.info({ releaseId: release.id, appId, unknown }, "Steam achievements missing from a mapped list");
+        return;
+      }
+      const inList = new Set(steamList.achievements.map((a) => a.steamApiName));
+      const added = schema.filter((a) => !inList.has(a.apiName));
+      const taken = new Set(steamList.achievements.map((a) => a.title));
+      const fresh = listTitles(added);
+      const titles = added.map((a, i) => {
+        const title = fresh[i] ?? a.displayName;
+        return taken.has(title) ? `${a.displayName} (${a.apiName})` : title;
+      });
+      await tx.achievement.createMany({ data: tiered(added, titles).map((a) => ({ ...a, achievementSetId: steamList.id })) });
+    },
+    { timeout: 30_000 }
+  );
 }
