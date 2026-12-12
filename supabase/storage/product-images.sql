@@ -19,6 +19,8 @@ on conflict (id) do update
       file_size_limit = excluded.file_size_limit,
       allowed_mime_types = excluded.allowed_mime_types;
 
+drop policy if exists "Signed-in users upload box art into a product folder" on storage.objects;
+
 create policy "Signed-in users upload box art into a product folder"
   on storage.objects for insert to authenticated
   with check (
