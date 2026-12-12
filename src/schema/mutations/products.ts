@@ -4,6 +4,7 @@ import type { Context } from "../../context.js";
 import { hasRequiredRole } from "../../context.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { normalizeBarcode } from "../../lib/products.js";
+import { OFFENSIVE_MESSAGE, offensiveField } from "../../lib/word-filter.js";
 import { logger } from "../../lib/logger.js";
 import { PRODUCT_IMAGE_BUCKET, pruneStorageFolder } from "../../lib/supabase.js";
 import { ProductFormatEnum } from "../types/product.js";
@@ -86,6 +87,8 @@ builder.mutationField("createProduct", (t) =>
 
       const name = input.name.trim();
       if (!name) return fail(ErrorCode.VALIDATION_ERROR, "Name is required", "name");
+      const offensive = offensiveField(ctx.user!, { name, variant: input.variant, storefront: input.storefront, contents: input.contents });
+      if (offensive) return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, offensive);
       const mediaCount = input.mediaCount ?? 1;
       if (mediaCount < 1) return fail(ErrorCode.VALIDATION_ERROR, "Media count must be at least 1", "mediaCount");
       const storefront = clean(input.storefront) ?? null;
@@ -140,6 +143,12 @@ builder.mutationField("updateProduct", (t) =>
 
       const name = input.name?.trim();
       if (input.name != null && !name) return fail(ErrorCode.VALIDATION_ERROR, "Name cannot be empty", "name");
+      const offensive = offensiveField(
+        ctx.user,
+        { name, variant: input.variant, storefront: input.storefront, contents: input.contents },
+        { name: product.name, variant: product.variant, storefront: product.storefront, contents: product.contents }
+      );
+      if (offensive) return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, offensive);
       if (input.mediaCount != null && input.mediaCount < 1) {
         return fail(ErrorCode.VALIDATION_ERROR, "Media count must be at least 1", "mediaCount");
       }

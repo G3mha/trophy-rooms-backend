@@ -283,4 +283,48 @@ async function publicLists(viewer: User, gameId: string, releaseId: string) {
   );
 }
 
+{
+  console.log("word filter");
+  await resetDatabase();
+  const { ana, game, platform, release } = await fixtures();
+  const trusted = await prisma.user.create({ data: { supabaseId: "trusted", name: "trusted", role: UserRole.TRUSTED } });
+
+  type Out = { success: boolean; error: { code: string; field: string | null; message: string } | null };
+  const call = async (user: User, source: string, variables: Record<string, unknown> = {}) =>
+    Object.values(await run<Record<string, Out>>(user, source, variables))[0];
+  const FIELDS = "success error { code field message }";
+
+  check(
+    "a rude bio is refused",
+    (await call(ana, `mutation { updateMyProfile(input: { bio: "what the fuck" }) { ${FIELDS} } }`)).error,
+    { code: "VALIDATION_ERROR", field: "bio", message: "Please remove the offensive language." }
+  );
+  check("a rude social handle is refused on socialLinks", (await call(ana, `mutation { updateMyProfile(input: { socialLinks: [{ network: TWITCH, handle: "fuckyou" }] }) { ${FIELDS} } }`)).error?.field, "socialLinks");
+  check("Scunthorpe is fine", (await call(ana, `mutation { updateMyProfile(input: { name: "Scunthorpe fan" }) { ${FIELDS} } }`)).success, true);
+
+  const create = (name: string) =>
+    `mutation { createProduct(input: { name: "${name}", platformId: "${platform.id}", format: DISC, region: NORTH_AMERICA, releaseIds: ["${release.id}"] }) { ${FIELDS} } }`;
+  check("a trusted user can create a rude product", (await call(trusted, create("Fuck"))).success, true);
+  check("a normal user can't", (await call(ana, create("Fuck"))).error?.field, "name");
+
+  const old = await prisma.product.create({
+    data: { name: "shit edition", platformId: platform.id, format: "DISC", region: Region.NORTH_AMERICA, createdByUserId: ana.id, releases: { connect: { id: release.id } } },
+  });
+  const update = (input: string) => `mutation { updateProduct(id: "${old.id}", input: { ${input} }) { ${FIELDS} } }`;
+  check("an old rude name stays editable when untouched", (await call(ana, update('variant: "Gold"'))).success, true);
+  check("changing it to another rude name is refused", (await call(ana, update('name: "piss edition"'))).error?.field, "name");
+
+  const list = (title: string) =>
+    `mutation { createAchievementSet(input: { gameId: "${game.id}", title: "${title}", type: CUSTOM, releaseIds: [] }) { ${FIELDS} } }`;
+  check("a rude list title is refused", (await call(ana, list("bitch list"))).error?.field, "title");
+  check("a clean list title works", (await call(ana, list("My list"))).success, true);
+
+  const mine = await prisma.achievementSet.findFirstOrThrow({ where: { createdByUserId: ana.id } });
+  check(
+    "a rude achievement is refused",
+    (await call(ana, `mutation { createAchievement(input: { achievementSetId: "${mine.id}", title: "Fine", description: "fuck this" }) { ${FIELDS} } }`)).error?.field,
+    "description"
+  );
+}
+
 await finish();

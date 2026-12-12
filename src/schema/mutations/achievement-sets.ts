@@ -12,6 +12,7 @@ import { ErrorCode } from "../../lib/errors.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
 import { invalidateAchievementCaches } from "../../lib/cache.js";
 import { settleReleaseTrophies } from "../../lib/trophies.js";
+import { OFFENSIVE_MESSAGE, offensiveField } from "../../lib/word-filter.js";
 import { AchievementSetTypeEnum, AchievementSetVisibilityEnum } from "../types/achievement-set.js";
 import { CatalogMutationResult, fail, needRole, notFound, ok, type CatalogResult } from "./catalog.js";
 
@@ -80,6 +81,7 @@ builder.mutationField("createAchievementSet", (t) =>
 
       const title = input.title.trim();
       if (!title) return fail(ErrorCode.VALIDATION_ERROR, "Title is required", "title");
+      if (offensiveField(ctx.user, { title })) return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, "title");
       const gameId = String(input.gameId);
       if (!(await ctx.prisma.game.findUnique({ where: { id: gameId }, select: { id: true } }))) {
         return notFound("Game", "gameId");
@@ -147,6 +149,9 @@ builder.mutationField("updateAchievementSet", (t) =>
       }
       const title = input.title?.trim();
       if (input.title != null && !title) return fail(ErrorCode.VALIDATION_ERROR, "Title cannot be empty", "title");
+      if (ctx.user && offensiveField(ctx.user, { title }, { title: set.title })) {
+        return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, "title");
+      }
       if ((title && title !== set.title) || typeChanged) {
         const duplicate = await ctx.prisma.achievementSet.findFirst({
           where: {

@@ -3,6 +3,7 @@ import { builder } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { invalidateAchievementCaches } from "../../lib/cache.js";
 import { settleReleaseTrophies } from "../../lib/trophies.js";
+import { OFFENSIVE_MESSAGE, offensiveField } from "../../lib/word-filter.js";
 import { AchievementTierEnum } from "../types/achievement.js";
 import { CatalogMutationResult, fail, isUniqueViolation, notFound, ok } from "./catalog.js";
 import { editableSet, isDenied } from "./achievement-sets.js";
@@ -38,6 +39,8 @@ builder.mutationField("createAchievement", (t) =>
 
       const title = input.title.trim();
       if (!title) return fail(ErrorCode.VALIDATION_ERROR, "Title is required", "title");
+      const offensive = ctx.user && offensiveField(ctx.user, { title, description: input.description });
+      if (offensive) return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, offensive);
 
       // A new achievement raises the bar, so no run is settled
       try {
@@ -68,13 +71,16 @@ builder.mutationField("updateAchievement", (t) =>
     type: CatalogMutationResult,
     args: { id: t.arg.id({ required: true }), input: t.arg({ type: UpdateAchievementInput, required: true }) },
     resolve: async (_root, { id, input }, ctx) => {
-      const achievement = await ctx.prisma.achievement.findUnique({ where: { id }, select: { id: true, achievementSetId: true } });
+      const achievement = await ctx.prisma.achievement.findUnique({ where: { id }, select: { id: true, achievementSetId: true, title: true, description: true } });
       if (!achievement) return notFound("Achievement");
       const found = await editableSet(ctx, achievement.achievementSetId, "edit achievements in this list");
       if (isDenied(found)) return found;
 
       const title = input.title?.trim();
       if (input.title != null && !title) return fail(ErrorCode.VALIDATION_ERROR, "Title cannot be empty", "title");
+      const offensive =
+        ctx.user && offensiveField(ctx.user, { title, description: input.description }, { title: achievement.title, description: achievement.description });
+      if (offensive) return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, offensive);
 
       try {
         await ctx.prisma.$transaction(async (tx) => {
