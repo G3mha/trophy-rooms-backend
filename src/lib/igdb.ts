@@ -437,6 +437,24 @@ async function pageAll<T>(endpoint: string, query: (offset: number) => string): 
   }
 }
 
+/** Steam app ID → IGDB game ID, from IGDB's external games (source 1 is Steam). Apps IGDB doesn't know are missing. */
+export async function igdbIdsForSteamApps(appIds: number[]): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  // Half a page of apps per request, so apps with several IGDB rows still fit in one page
+  for (const part of chunk(appIds, IGDB_PAGE / 2)) {
+    const uids = part.map((id) => `"${id}"`).join(",");
+    const rows = await request<Array<{ game?: number; uid?: string }>>(
+      "external_games",
+      `fields game, uid; where external_game_source = 1 & uid = (${uids}); limit ${IGDB_PAGE};`
+    );
+    for (const { game, uid } of rows) {
+      const appId = Number(uid);
+      if (game && Number.isInteger(appId) && !out.has(appId)) out.set(appId, game);
+    }
+  }
+  return out;
+}
+
 export interface IgdbCandidateGame extends IGDBGame {
   ports?: number[];
   involved_companies?: { company: { id: number; name: string }; developer?: boolean; publisher?: boolean }[];

@@ -16,6 +16,9 @@ import { PlatformKind, RunStatus } from "@prisma/client";
 import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
 
 const { setSteamTransport, steamApi } = await import("../src/lib/steam/web-api.js");
+const { steamIdFromIdentities } = await import("../src/lib/supabase.js");
+const { igdbIdsForSteamApps, setIgdbClock, setIgdbTransport } = await import("../src/lib/igdb.js");
+const { fakeClock } = await import("./lib/igdb-fake.js");
 type Call = { path: string; params: Record<string, string>; withKey: boolean };
 
 /** A Steam transport that answers every request with `body` and `status`, and records the calls. */
@@ -146,6 +149,31 @@ try {
     scripted({}, 500);
     check("a 500 rejects with the status", await steamApi.schema(1).then(() => "resolved", (error: Error) => error.message.includes("500")), true);
     setSteamTransport(null);
+  }
+
+  console.log("SteamID and IGDB lookups");
+  {
+    const steam = { provider: "custom:steam", identity_data: { sub: "76561197960287930" } };
+    check("the SteamID comes from the custom:steam identity", steamIdFromIdentities([{ provider: "google" }, steam]), "76561197960287930");
+    check("a sub that isn't a SteamID64 gives null", steamIdFromIdentities([{ provider: "custom:steam", identity_data: { sub: "123" } }]), null);
+    check("no identities give null", steamIdFromIdentities(undefined), null);
+
+    const bodies: string[] = [];
+    setIgdbClock(fakeClock());
+    setIgdbTransport({
+      fetchToken: async () => ({ access_token: "fake", expires_in: 5_000_000 }),
+      post: async (_endpoint, body) => {
+        bodies.push(body);
+        return { status: 200, text: JSON.stringify([{ game: 119133, uid: "1245620" }, { game: 999, uid: "1245620" }]) };
+      },
+    });
+    check("an app maps to its first IGDB game", [...(await igdbIdsForSteamApps([1245620]))], [[1245620, 119133]]);
+    check("the query asks for Steam's external games", bodies[0]?.includes("external_game_source = 1"), true);
+    bodies.length = 0;
+    await igdbIdsForSteamApps(Array.from({ length: 251 }, (_, i) => i + 1));
+    check("251 apps take 2 requests", bodies.length, 2);
+    setIgdbTransport(null);
+    setIgdbClock(null);
   }
 } finally {
   await finish();

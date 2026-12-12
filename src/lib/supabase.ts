@@ -88,6 +88,30 @@ export async function supabaseUserExists(supabaseId: string): Promise<boolean> {
   }
 }
 
+/// The SteamID64 of a user's Steam identity ("custom:steam", whose `sub`
+/// is the SteamID), or null when they have none.
+export function steamIdFromIdentities(
+  identities: Array<{ provider: string; identity_data?: { sub?: unknown } }> | undefined
+): string | null {
+  const sub = identities?.find((identity) => identity.provider === "custom:steam")?.identity_data?.sub;
+  return typeof sub === "string" && /^\d{17}$/.test(sub) ? sub : null;
+}
+
+/// The SteamID64 linked to a Supabase user, read from the admin API. Null
+/// when they have no Steam identity or Supabase can't answer.
+export async function steamIdFor(supabaseId: string): Promise<string | null> {
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${supabaseId}`, {
+    headers: adminHeaders,
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    logger.warn({ status: response.status, supabaseId }, "Could not read Supabase identities");
+    return null;
+  }
+  const user = (await response.json()) as { identities?: Parameters<typeof steamIdFromIdentities>[0] };
+  return steamIdFromIdentities(user.identities);
+}
+
 /// Permanently deletes a user from Supabase Auth via the admin API.
 export async function deleteSupabaseUser(supabaseId: string): Promise<boolean> {
   try {
