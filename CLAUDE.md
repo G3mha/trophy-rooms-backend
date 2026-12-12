@@ -42,6 +42,18 @@ Always maximize the number of commits using stacked diffs style:
 git push origin main
 ```
 
+## Error Messages
+
+The web and iOS apps show an error's `message` to people as it is, in toasts and alerts. So every message a query or mutation returns follows the web's copy rule:
+
+- One or two short sentences, each ending in a period, with curly apostrophes (’).
+- A failure starts with "Couldn’t": `Couldn’t find that game.` (`notFound` builds this), `Couldn’t update your picture. Try again in a moment.`
+- A signed-out refusal says "Sign in to …". A validation message says what to fix: `Title can’t be empty.`
+- Never "Failed to", "Unable to", "successfully" or an exclamation mark.
+- Errors only developers see (env checks, the IGDB and Steam API clients, scalar parsing) are exempt.
+
+The `scripts/verify-*.ts` checks compare some messages word for word, so update them with the message.
+
 ## Data Scripts
 
 One-off database scripts live in `scripts/` and run with `npx tsx scripts/<name>.ts`. Conventions:
