@@ -155,6 +155,19 @@ enum SellListItemStatus {
   REMOVED
 }
 
+enum ReportReason {
+  SPAM
+  OFFENSIVE
+  WRONG_INFO
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  DISMISSED
+  ACTIONED
+}
+
 // ---------------------------------------------------------------------------
 // Catalog: shared, curated by TRUSTED and ADMIN users. Catalog rows never
 // cascade from users, and personal rows block deleting the catalog rows they
@@ -377,6 +390,7 @@ model Product {
   createdByUserId String?
   copies          Copy[]
   buylistItems    BuylistItem[]
+  reports         Report[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -411,6 +425,7 @@ model AchievementSet {
   createdBy       User?         @relation("AchievementSetCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
   createdByUserId String?
   achievements    Achievement[]
+  reports         Report[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -446,27 +461,36 @@ model Achievement {
 // ---------------------------------------------------------------------------
 
 model User {
-  id              String                 @id @default(cuid())
-  supabaseId      String                 @unique
+  id               String                 @id @default(cuid())
+  supabaseId       String                 @unique
   // Steam never shares an email, so Steam-only accounts have none
-  email           String?                @unique
-  name            String?
-  bio             String?
+  email            String?                @unique
+  name             String?
+  bio              String?
   // Object key in the private "avatars" Supabase Storage bucket, always
   // "<supabaseId>/<file>"; served through short-lived signed URLs
-  avatarPath      String?
-  role            UserRole               @default(USER)
-  socialLinks     UserSocialLink[]
-  showcaseEntries ProfileShowcaseEntry[]
-  copies          Copy[]
-  runs            Run[]
-  trophies        Trophy[]
-  buylistItems    BuylistItem[]
-  sellListItems   SellListItem[]
-  achievementSets AchievementSet[]       @relation("AchievementSetCreator")
-  products        Product[]              @relation("ProductCreator")
-  createdAt       DateTime               @default(now())
-  updatedAt       DateTime               @updatedAt
+  avatarPath       String?
+  role             UserRole               @default(USER)
+  // Set by an admin. Hides the person from everyone but admins and refuses
+  // their writes, except deleting their account
+  suspendedAt      DateTime?
+  suspensionReason String?
+  socialLinks      UserSocialLink[]
+  showcaseEntries  ProfileShowcaseEntry[]
+  copies           Copy[]
+  runs             Run[]
+  trophies         Trophy[]
+  buylistItems     BuylistItem[]
+  sellListItems    SellListItem[]
+  achievementSets  AchievementSet[]       @relation("AchievementSetCreator")
+  products         Product[]              @relation("ProductCreator")
+  blocking         Block[]                @relation("BlockBlocker")
+  blockedBy        Block[]                @relation("BlockBlocked")
+  reportsFiled     Report[]               @relation("ReportReporter")
+  reports          Report[]               @relation("ReportUser")
+  reportsResolved  Report[]               @relation("ReportResolver")
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
 
   @@index([supabaseId])
 }
@@ -650,4 +674,50 @@ model ProfileShowcaseEntry {
 
   @@unique([userId, list, gameId])
   @@index([gameId])
+}
+
+// ---------------------------------------------------------------------------
+// Moderation
+// ---------------------------------------------------------------------------
+
+// One person blocking another. A block hides each of them from the other, so
+// either direction is enough; each person's own row is theirs to remove.
+model Block {
+  blocker   User     @relation("BlockBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockerId String
+  blocked   User     @relation("BlockBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  blockedId String
+  createdAt DateTime @default(now())
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+// A report about exactly one item: a profile, a product or a custom list
+// (the Report_one_target check in the migration). Deleted with its item;
+// kept without the reporter when they delete their account.
+model Report {
+  id               String          @id @default(cuid())
+  reporter         User?           @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  reporterId       String?
+  user             User?           @relation("ReportUser", fields: [userId], references: [id], onDelete: Cascade)
+  userId           String?
+  product          Product?        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId        String?
+  achievementSet   AchievementSet? @relation(fields: [achievementSetId], references: [id], onDelete: Cascade)
+  achievementSetId String?
+  reason           ReportReason
+  details          String?
+  status           ReportStatus    @default(OPEN)
+  createdAt        DateTime        @default(now())
+  // Set when an admin closes it: who, when, and what they did
+  resolvedAt       DateTime?
+  resolvedBy       User?           @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolvedById     String?
+  resolution       String?
+
+  @@index([status])
+  @@index([userId])
+  @@index([productId])
+  @@index([achievementSetId])
 }
