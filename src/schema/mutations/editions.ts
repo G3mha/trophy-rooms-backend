@@ -39,13 +39,13 @@ builder.mutationField("createEdition", (t) =>
         return notFound("Game", "gameId");
       }
       const name = input.name.trim();
-      if (!name) return fail(ErrorCode.VALIDATION_ERROR, "Name is required", "name");
+      if (!name) return fail(ErrorCode.VALIDATION_ERROR, "Name is required.", "name");
       const slug = slugFrom(input.slug, name);
-      if (!slug) return fail(ErrorCode.VALIDATION_ERROR, "Slug needs letters or numbers", "slug");
+      if (!slug) return fail(ErrorCode.VALIDATION_ERROR, "Slug needs letters or numbers.", "slug");
 
       const dlcIds = [...new Set((input.includedDlcIds ?? []).map(String))];
       if (dlcIds.length && (await ctx.prisma.dLC.count({ where: { id: { in: dlcIds }, gameId } })) !== dlcIds.length) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Included DLC must belong to this game", "includedDlcIds");
+        return fail(ErrorCode.VALIDATION_ERROR, "Included DLC must belong to this game.", "includedDlcIds");
       }
 
       try {
@@ -65,7 +65,7 @@ builder.mutationField("createEdition", (t) =>
         return ok(edition.id);
       } catch (error) {
         if (isUniqueViolation(error)) {
-          return fail(ErrorCode.ALREADY_EXISTS, `This game already has an edition with the slug "${slug}"`, "slug");
+          return fail(ErrorCode.ALREADY_EXISTS, `This game already has an edition with the slug "${slug}".`, "slug");
         }
         throw error;
       }
@@ -88,15 +88,15 @@ builder.mutationField("updateEdition", (t) =>
       if (!edition) return notFound("Edition");
 
       const name = input.name?.trim();
-      if (input.name != null && !name) return fail(ErrorCode.VALIDATION_ERROR, "Name cannot be empty", "name");
+      if (input.name != null && !name) return fail(ErrorCode.VALIDATION_ERROR, "Name can’t be empty.", "name");
       // A game always has exactly one default; pick another edition to move it
       if (input.isDefault === false && edition.isDefault) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Make another edition the default instead", "isDefault");
+        return fail(ErrorCode.VALIDATION_ERROR, "Make another edition the default instead.", "isDefault");
       }
 
       const dlcIds = input.includedDlcIds ? [...new Set(input.includedDlcIds.map(String))] : null;
       if (dlcIds?.length && (await ctx.prisma.dLC.count({ where: { id: { in: dlcIds }, gameId: edition.gameId } })) !== dlcIds.length) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Included DLC must belong to this game", "includedDlcIds");
+        return fail(ErrorCode.VALIDATION_ERROR, "Included DLC must belong to this game.", "includedDlcIds");
       }
       const before = new Set(edition.includedDlcs.map((dlc) => dlc.id));
       const dlcChanged = dlcIds !== null && (dlcIds.length !== before.size || dlcIds.some((dlcId) => !before.has(dlcId)));
@@ -132,7 +132,7 @@ builder.mutationField("deleteEdition", (t) =>
       if (denied || !ctx.user) return denied!;
       const edition = await ctx.prisma.edition.findUnique({ where: { id }, include: { releases: { select: { id: true } } } });
       if (!edition) return notFound("Edition");
-      if (edition.isDefault) return fail(ErrorCode.VALIDATION_ERROR, "Make another edition the default first", "id");
+      if (edition.isDefault) return fail(ErrorCode.VALIDATION_ERROR, "Make another edition the default first.", "id");
       const rows = { releaseIds: edition.releases.map((release) => release.id) };
       const refused =
         (await refuseOnUserData(ctx.prisma, ctx.user, "edition", rows)) ?? (await refuseOnEmptyProducts(ctx.prisma, "edition", rows));

@@ -41,7 +41,7 @@ builder.mutationField("createRelease", (t) =>
       const platform = await ctx.prisma.platform.findUnique({ where: { id: platformId } });
       if (!platform) return notFound("Platform", "platformId");
       if (!platform.hasReleases) {
-        return fail(ErrorCode.VALIDATION_ERROR, `${platform.name} only plays other platforms' releases`, "platformId");
+        return fail(ErrorCode.VALIDATION_ERROR, `${platform.name} only plays other platforms’ releases.`, "platformId");
       }
 
       try {
@@ -59,7 +59,7 @@ builder.mutationField("createRelease", (t) =>
         return ok(release.id);
       } catch (error) {
         if (isUniqueViolation(error)) {
-          return fail(ErrorCode.ALREADY_EXISTS, "This edition already has a release on that platform", "platformId");
+          return fail(ErrorCode.ALREADY_EXISTS, "This edition already has a release on that platform.", "platformId");
         }
         throw error;
       }

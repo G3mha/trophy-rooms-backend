@@ -30,12 +30,12 @@ export const fail = (code: ErrorCode, message: string, field: string | null = nu
 });
 
 export const notFound = (what: string, field: string | null = null) =>
-  fail(ErrorCode.NOT_FOUND, `${what} not found`, field);
+  fail(ErrorCode.NOT_FOUND, `Couldn’t find that ${what.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}.`, field);
 
 /** Null when the user may act, else the failure to return. */
 export function needRole(user: User | null, role: UserRole, what: string): CatalogResult | null {
-  if (!user) return fail(ErrorCode.UNAUTHORIZED, `You must be logged in to ${what}`);
-  if (!hasRequiredRole(user, role)) return fail(ErrorCode.FORBIDDEN, `You do not have permission to ${what}`);
+  if (!user) return fail(ErrorCode.UNAUTHORIZED, `Sign in to ${what}.`);
+  if (!hasRequiredRole(user, role)) return fail(ErrorCode.FORBIDDEN, `You don’t have permission to ${what}.`);
   return null;
 }
 
@@ -85,7 +85,7 @@ export async function refuseOnUserData(
     [lists, "custom list", "custom lists"],
     [pins, "profile pin", "profile pins"],
   ]);
-  return text ? fail(ErrorCode.VALIDATION_ERROR, `User data still depends on this ${what}: ${text}`) : null;
+  return text ? fail(ErrorCode.VALIDATION_ERROR, `User data still depends on this ${what}: ${text}.`) : null;
 }
 
 /**
@@ -105,7 +105,7 @@ export async function refuseOnEmptyProducts(
     where: { releases: { every: releases }, OR: [{ releases: { some: releases } }, { includedDlcs: { some: dlcs, every: dlcs } }] },
   });
   const text = countsText([[emptied, "product holds", "products hold"]]);
-  return text ? fail(ErrorCode.VALIDATION_ERROR, `${text} only this ${what}; delete ${emptied === 1 ? "it" : "them"} first`) : null;
+  return text ? fail(ErrorCode.VALIDATION_ERROR, `${text} only this ${what}. Delete ${emptied === 1 ? "it" : "them"} first.`) : null;
 }
 
 export const slugify = (text: string) =>
@@ -134,9 +134,9 @@ export const cleanNotes = (value: string | null | undefined) => value?.trim() ||
 /** Null when the notes fit, else the failure. */
 export const checkNotes = (notes: string | null | undefined): CatalogResult | null =>
   notes && notes.length > NOTES_MAX_LENGTH
-    ? fail(ErrorCode.VALIDATION_ERROR, `Notes can be at most ${NOTES_MAX_LENGTH} characters`, "notes")
+    ? fail(ErrorCode.VALIDATION_ERROR, `Notes can be at most ${NOTES_MAX_LENGTH} characters.`, "notes")
     : null;
 
 /** Null when the amount is absent or zero and up, else the failure. */
 export const checkPrice = (price: number | null | undefined, field: string): CatalogResult | null =>
-  price != null && !(price >= 0) ? fail(ErrorCode.VALIDATION_ERROR, "A price can't be negative", field) : null;
+  price != null && !(price >= 0) ? fail(ErrorCode.VALIDATION_ERROR, "A price can’t be negative.", field) : null;

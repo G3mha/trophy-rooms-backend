@@ -46,12 +46,12 @@ builder.mutationField("createDlc", (t) =>
       const gameId = String(input.gameId);
       if (!(await ctx.prisma.game.findUnique({ where: { id: gameId }, select: { id: true } }))) return notFound("Game", "gameId");
       const name = input.name.trim();
-      if (!name) return fail(ErrorCode.VALIDATION_ERROR, "Name is required", "name");
+      if (!name) return fail(ErrorCode.VALIDATION_ERROR, "Name is required.", "name");
       const slug = slugFrom(input.slug, name);
-      if (!slug) return fail(ErrorCode.VALIDATION_ERROR, "Slug needs letters or numbers", "slug");
+      if (!slug) return fail(ErrorCode.VALIDATION_ERROR, "Slug needs letters or numbers.", "slug");
       const releaseIds = [...new Set((input.releaseIds ?? []).map(String))];
       if (!(await releasesOfGame(ctx, gameId, releaseIds))) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Releases must belong to this game", "releaseIds");
+        return fail(ErrorCode.VALIDATION_ERROR, "Releases must belong to this game.", "releaseIds");
       }
 
       try {
@@ -69,7 +69,7 @@ builder.mutationField("createDlc", (t) =>
         return ok(dlc.id);
       } catch (error) {
         if (isUniqueViolation(error)) {
-          return fail(ErrorCode.ALREADY_EXISTS, `This game already has DLC with the slug "${slug}"`, "slug");
+          return fail(ErrorCode.ALREADY_EXISTS, `This game already has DLC with the slug "${slug}".`, "slug");
         }
         throw error;
       }
@@ -88,10 +88,10 @@ builder.mutationField("updateDlc", (t) =>
       if (!dlc) return notFound("DLC");
 
       const name = input.name?.trim();
-      if (input.name != null && !name) return fail(ErrorCode.VALIDATION_ERROR, "Name cannot be empty", "name");
+      if (input.name != null && !name) return fail(ErrorCode.VALIDATION_ERROR, "Name can’t be empty.", "name");
       const releaseIds = input.releaseIds ? [...new Set(input.releaseIds.map(String))] : null;
       if (releaseIds && !(await releasesOfGame(ctx, dlc.gameId, releaseIds))) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Releases must belong to this game", "releaseIds");
+        return fail(ErrorCode.VALIDATION_ERROR, "Releases must belong to this game.", "releaseIds");
       }
 
       // Which releases a DLC is for doesn't gate a trophy; the edition's

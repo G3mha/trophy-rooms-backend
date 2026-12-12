@@ -56,7 +56,7 @@ const unique = (ids: readonly (string | number)[]) => [...new Set(ids.map(String
 /** Null unless a storefront is set on a format that isn't DIGITAL. */
 const checkStorefront = (format: ProductFormat, storefront: string | null) =>
   storefront && format !== ProductFormat.DIGITAL
-    ? fail(ErrorCode.VALIDATION_ERROR, "Only digital products have a storefront", "storefront")
+    ? fail(ErrorCode.VALIDATION_ERROR, "Only digital products have a storefront.", "storefront")
     : null;
 
 const canEditProduct = (user: User | null, product: { createdByUserId: string | null }) =>
@@ -64,7 +64,7 @@ const canEditProduct = (user: User | null, product: { createdByUserId: string | 
 
 /** Null when every release exists and every DLC belongs to a game of one of them. */
 async function checkContents(ctx: Context, releaseIds: string[], dlcIds: string[]): Promise<CatalogResult | null> {
-  if (releaseIds.length === 0) return fail(ErrorCode.VALIDATION_ERROR, "A product holds at least one release", "releaseIds");
+  if (releaseIds.length === 0) return fail(ErrorCode.VALIDATION_ERROR, "A product holds at least one release.", "releaseIds");
   if ((await ctx.prisma.release.count({ where: { id: { in: releaseIds } } })) !== releaseIds.length) {
     return notFound("Release", "releaseIds");
   }
@@ -72,7 +72,7 @@ async function checkContents(ctx: Context, releaseIds: string[], dlcIds: string[
     where: { id: { in: dlcIds }, game: { editions: { some: { releases: { some: { id: { in: releaseIds } } } } } } },
   });
   if (matching !== dlcIds.length) {
-    return fail(ErrorCode.VALIDATION_ERROR, "Included DLC must belong to a game of one of the releases", "includedDlcIds");
+    return fail(ErrorCode.VALIDATION_ERROR, "Included DLC must belong to a game of one of the releases.", "includedDlcIds");
   }
   return null;
 }
@@ -86,11 +86,11 @@ builder.mutationField("createProduct", (t) =>
       if (denied) return denied;
 
       const name = input.name.trim();
-      if (!name) return fail(ErrorCode.VALIDATION_ERROR, "Name is required", "name");
+      if (!name) return fail(ErrorCode.VALIDATION_ERROR, "Name is required.", "name");
       const offensive = offensiveField(ctx.user!, { name, variant: input.variant, storefront: input.storefront, contents: input.contents });
       if (offensive) return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, offensive);
       const mediaCount = input.mediaCount ?? 1;
-      if (mediaCount < 1) return fail(ErrorCode.VALIDATION_ERROR, "Media count must be at least 1", "mediaCount");
+      if (mediaCount < 1) return fail(ErrorCode.VALIDATION_ERROR, "Media count must be at least 1.", "mediaCount");
       const storefront = clean(input.storefront) ?? null;
       const badStorefront = checkStorefront(input.format, storefront);
       if (badStorefront) return badStorefront;
@@ -138,11 +138,11 @@ builder.mutationField("updateProduct", (t) =>
       });
       if (!product) return notFound("Product");
       if (!canEditProduct(ctx.user, product)) {
-        return fail(ErrorCode.FORBIDDEN, "Only the person who added a product, or a trusted user, can edit it");
+        return fail(ErrorCode.FORBIDDEN, "Only the person who added a product, or a trusted user, can edit it.");
       }
 
       const name = input.name?.trim();
-      if (input.name != null && !name) return fail(ErrorCode.VALIDATION_ERROR, "Name cannot be empty", "name");
+      if (input.name != null && !name) return fail(ErrorCode.VALIDATION_ERROR, "Name can’t be empty.", "name");
       const offensive = offensiveField(
         ctx.user,
         { name, variant: input.variant, storefront: input.storefront, contents: input.contents },
@@ -150,7 +150,7 @@ builder.mutationField("updateProduct", (t) =>
       );
       if (offensive) return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, offensive);
       if (input.mediaCount != null && input.mediaCount < 1) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Media count must be at least 1", "mediaCount");
+        return fail(ErrorCode.VALIDATION_ERROR, "Media count must be at least 1.", "mediaCount");
       }
       // Checked on what the product ends up with, so a format change needs the storefront cleared
       const badStorefront = checkStorefront(
@@ -173,7 +173,7 @@ builder.mutationField("updateProduct", (t) =>
       // A run's copy must be a copy of a product holding the run's release
       const dropped = product.releases.map((release) => release.id).filter((releaseId) => !releaseIds.includes(releaseId));
       if (dropped.length && (await ctx.prisma.run.count({ where: { releaseId: { in: dropped }, copy: { productId: id } } }))) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Runs played from copies of this product use a release you're removing", "releaseIds");
+        return fail(ErrorCode.VALIDATION_ERROR, "Runs played from copies of this product use a release you’re removing.", "releaseIds");
       }
 
       await ctx.prisma.product.update({
@@ -214,12 +214,12 @@ builder.mutationField("setProductImage", (t) =>
       if (!product) return notFound("Product");
       // Storage policies can't see our tables, so this is the real gate
       if (!canEditProduct(ctx.user, product)) {
-        return fail(ErrorCode.FORBIDDEN, "Only the person who added a product, or a trusted user, can set its box art");
+        return fail(ErrorCode.FORBIDDEN, "Only the person who added a product, or a trusted user, can set its box art.");
       }
       const path = given ?? null;
       const file = path?.startsWith(`${product.id}/`) ? path.slice(product.id.length + 1) : "";
       if (path !== null && (!file || file.includes("/") || file.includes(".."))) {
-        return fail(ErrorCode.VALIDATION_ERROR, "That image isn't in this product's folder", "path");
+        return fail(ErrorCode.VALIDATION_ERROR, "That image isn’t in this product’s folder.", "path");
       }
 
       const front = side === "FRONT" ? path : product.frontImagePath;
@@ -227,7 +227,7 @@ builder.mutationField("setProductImage", (t) =>
       // Old and stray files go before the reference changes, so a failed
       // delete leaves the product as it was instead of orphaning a file
       if (!(await pruneStorageFolder(PRODUCT_IMAGE_BUCKET, product.id, [front, back]))) {
-        return fail(ErrorCode.INTERNAL_ERROR, "Couldn't update the box art. Please try again.", "path");
+        return fail(ErrorCode.INTERNAL_ERROR, "Couldn’t update the box art. Try again in a moment.", "path");
       }
       await ctx.prisma.product.update({
         where: { id: product.id },
@@ -252,7 +252,7 @@ builder.mutationField("mergeProducts", (t) =>
     resolve: async (_root, { keepId, mergeId }, ctx) => {
       const denied = needRole(ctx.user, UserRole.ADMIN, "merge products");
       if (denied) return denied;
-      if (keepId === mergeId) return fail(ErrorCode.VALIDATION_ERROR, "Pick two different products", "mergeId");
+      if (keepId === mergeId) return fail(ErrorCode.VALIDATION_ERROR, "Pick two different products.", "mergeId");
       const [keep, merge] = await Promise.all([
         ctx.prisma.product.findUnique({ where: { id: keepId }, select: { id: true } }),
         ctx.prisma.product.findUnique({

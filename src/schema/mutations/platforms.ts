@@ -43,10 +43,10 @@ function badPictures(input: { consolePictureUrl?: string | null; promotionalPict
     }
   };
   const console = input.consolePictureUrl?.trim();
-  if (console && !isWebUrl(console)) return fail(ErrorCode.VALIDATION_ERROR, `The console picture must be an http(s) URL of at most ${MAX_URL_LENGTH} characters`, "consolePictureUrl");
+  if (console && !isWebUrl(console)) return fail(ErrorCode.VALIDATION_ERROR, `The console picture must be an http(s) URL of at most ${MAX_URL_LENGTH} characters.`, "consolePictureUrl");
   const pictures = input.promotionalPictures?.map((url) => url.trim()).filter(Boolean);
-  if (pictures && pictures.length > MAX_PICTURES) return fail(ErrorCode.VALIDATION_ERROR, `At most ${MAX_PICTURES} promotional pictures`, "promotionalPictures");
-  if (pictures?.some((url) => !isWebUrl(url))) return fail(ErrorCode.VALIDATION_ERROR, `Promotional pictures must be http(s) URLs of at most ${MAX_URL_LENGTH} characters`, "promotionalPictures");
+  if (pictures && pictures.length > MAX_PICTURES) return fail(ErrorCode.VALIDATION_ERROR, `Add at most ${MAX_PICTURES} promotional pictures.`, "promotionalPictures");
+  if (pictures?.some((url) => !isWebUrl(url))) return fail(ErrorCode.VALIDATION_ERROR, `Promotional pictures must be http(s) URLs of at most ${MAX_URL_LENGTH} characters.`, "promotionalPictures");
   return null;
 }
 
@@ -73,10 +73,10 @@ const clean = (value: string | null | undefined) => (value === undefined ? undef
 
 const badRegion = (region: string | null | undefined) =>
   region != null && !LAUNCH_REGIONS.includes(region)
-    ? fail(ErrorCode.VALIDATION_ERROR, `Region must be one of ${LAUNCH_REGIONS.join(", ")}`, "region")
+    ? fail(ErrorCode.VALIDATION_ERROR, `Region must be one of ${LAUNCH_REGIONS.join(", ")}.`, "region")
     : null;
 
-const regionTaken = () => fail(ErrorCode.ALREADY_EXISTS, "This platform already has a launch date in that region", "region");
+const regionTaken = () => fail(ErrorCode.ALREADY_EXISTS, "This platform already has a launch date in that region.", "region");
 
 builder.mutationField("createPlatform", (t) =>
   t.field({
@@ -87,9 +87,9 @@ builder.mutationField("createPlatform", (t) =>
       if (denied) return denied;
 
       const name = input.name.trim();
-      if (!name) return fail(ErrorCode.VALIDATION_ERROR, "Name is required", "name");
+      if (!name) return fail(ErrorCode.VALIDATION_ERROR, "Name is required.", "name");
       const slug = slugFrom(input.slug, name);
-      if (!slug) return fail(ErrorCode.VALIDATION_ERROR, "Slug needs letters or numbers", "slug");
+      if (!slug) return fail(ErrorCode.VALIDATION_ERROR, "Slug needs letters or numbers.", "slug");
       const badPicture = badPictures(input);
       if (badPicture) return badPicture;
 
@@ -108,7 +108,7 @@ builder.mutationField("createPlatform", (t) =>
         return ok(platform.id);
       } catch (error) {
         if (isUniqueViolation(error)) {
-          return fail(ErrorCode.ALREADY_EXISTS, `A platform named "${name}" or with the slug "${slug}" already exists`, "name");
+          return fail(ErrorCode.ALREADY_EXISTS, `A platform named "${name}" or with the slug "${slug}" already exists.`, "name");
         }
         throw error;
       }
@@ -129,7 +129,7 @@ builder.mutationField("setCompatibility", (t) =>
     resolve: async (_root, { deviceId, playsId, method, note }, ctx) => {
       const denied = needRole(ctx.user, UserRole.ADMIN, "change platform compatibility");
       if (denied) return denied;
-      if (deviceId === playsId) return fail(ErrorCode.VALIDATION_ERROR, "A platform can't play itself", "playsId");
+      if (deviceId === playsId) return fail(ErrorCode.VALIDATION_ERROR, "A platform can’t play itself.", "playsId");
       const found = await ctx.prisma.platform.count({ where: { id: { in: [String(deviceId), String(playsId)] } } });
       if (found !== 2) return notFound("Platform", "deviceId");
 
@@ -154,13 +154,13 @@ builder.mutationField("updatePlatform", (t) =>
       if (!platform) return notFound("Platform");
 
       const name = input.name?.trim();
-      if (input.name != null && !name) return fail(ErrorCode.VALIDATION_ERROR, "Name cannot be empty", "name");
+      if (input.name != null && !name) return fail(ErrorCode.VALIDATION_ERROR, "Name can’t be empty.", "name");
       const badPicture = badPictures(input);
       if (badPicture) return badPicture;
       // createRelease refuses device-only platforms, so one can't keep releases
       if (input.hasReleases === false && platform._count.releases > 0) {
         const releases = countsText([[platform._count.releases, "release", "releases"]]);
-        return fail(ErrorCode.VALIDATION_ERROR, `This platform still has ${releases}`, "hasReleases");
+        return fail(ErrorCode.VALIDATION_ERROR, `This platform still has ${releases}.`, "hasReleases");
       }
 
       try {
@@ -179,7 +179,7 @@ builder.mutationField("updatePlatform", (t) =>
         if (name && name !== platform.name) await invalidateGameCaches().catch(() => {});
         return ok(id);
       } catch (error) {
-        if (isUniqueViolation(error)) return fail(ErrorCode.ALREADY_EXISTS, `A platform named "${name}" already exists`, "name");
+        if (isUniqueViolation(error)) return fail(ErrorCode.ALREADY_EXISTS, `A platform named "${name}" already exists.`, "name");
         throw error;
       }
     },
@@ -206,7 +206,7 @@ builder.mutationField("deletePlatform", (t) =>
         [products, "product", "products"],
         [runs, "run played on it", "runs played on it"],
       ]);
-      if (text) return fail(ErrorCode.VALIDATION_ERROR, `This platform still has ${text}`);
+      if (text) return fail(ErrorCode.VALIDATION_ERROR, `This platform still has ${text}.`);
 
       await ctx.prisma.platform.delete({ where: { id } });
       return ok(id);

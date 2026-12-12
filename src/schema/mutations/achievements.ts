@@ -38,7 +38,7 @@ builder.mutationField("createAchievement", (t) =>
       if (isDenied(found)) return found;
 
       const title = input.title.trim();
-      if (!title) return fail(ErrorCode.VALIDATION_ERROR, "Title is required", "title");
+      if (!title) return fail(ErrorCode.VALIDATION_ERROR, "Title is required.", "title");
       const offensive = ctx.user && offensiveField(ctx.user, { title, description: input.description });
       if (offensive) return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, offensive);
 
@@ -58,7 +58,7 @@ builder.mutationField("createAchievement", (t) =>
         return ok(achievement.id);
       } catch (error) {
         if (isUniqueViolation(error)) {
-          return fail(ErrorCode.ALREADY_EXISTS, `An achievement titled "${title}" already exists in this list`, "title");
+          return fail(ErrorCode.ALREADY_EXISTS, `An achievement titled "${title}" already exists in this list.`, "title");
         }
         throw error;
       }
@@ -77,7 +77,7 @@ builder.mutationField("updateAchievement", (t) =>
       if (isDenied(found)) return found;
 
       const title = input.title?.trim();
-      if (input.title != null && !title) return fail(ErrorCode.VALIDATION_ERROR, "Title cannot be empty", "title");
+      if (input.title != null && !title) return fail(ErrorCode.VALIDATION_ERROR, "Title can’t be empty.", "title");
       const offensive =
         ctx.user && offensiveField(ctx.user, { title, description: input.description }, { title: achievement.title, description: achievement.description });
       if (offensive) return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, offensive);
@@ -98,7 +98,7 @@ builder.mutationField("updateAchievement", (t) =>
         });
       } catch (error) {
         if (isUniqueViolation(error)) {
-          return fail(ErrorCode.ALREADY_EXISTS, `An achievement titled "${title}" already exists in this list`, "title");
+          return fail(ErrorCode.ALREADY_EXISTS, `An achievement titled "${title}" already exists in this list.`, "title");
         }
         throw error;
       }

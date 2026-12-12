@@ -50,13 +50,13 @@ export async function editableSet(
   id: string,
   what: string
 ): Promise<{ set: AchievementSet; releaseIds: string[] } | CatalogResult> {
-  if (!ctx.user) return fail(ErrorCode.UNAUTHORIZED, `You must be logged in to ${what}`);
+  if (!ctx.user) return fail(ErrorCode.UNAUTHORIZED, `Sign in to ${what}.`);
   const found = await ctx.prisma.achievementSet.findFirst({
     where: { id, AND: [visibleSetWhere(ctx.user)] },
     include: { releases: { select: { id: true } } },
   });
   if (!found) return notFound("Trophy list");
-  if (!canEditSet(ctx.user, found)) return fail(ErrorCode.FORBIDDEN, `You do not have permission to ${what}`);
+  if (!canEditSet(ctx.user, found)) return fail(ErrorCode.FORBIDDEN, `You don’t have permission to ${what}.`);
   const { releases, ...set } = found;
   return { set, releaseIds: releases.map((release) => release.id) };
 }
@@ -80,7 +80,7 @@ builder.mutationField("createAchievementSet", (t) =>
       if (denied || !ctx.user) return denied!;
 
       const title = input.title.trim();
-      if (!title) return fail(ErrorCode.VALIDATION_ERROR, "Title is required", "title");
+      if (!title) return fail(ErrorCode.VALIDATION_ERROR, "Title is required.", "title");
       if (offensiveField(ctx.user, { title })) return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, "title");
       const gameId = String(input.gameId);
       if (!(await ctx.prisma.game.findUnique({ where: { id: gameId }, select: { id: true } }))) {
@@ -88,10 +88,10 @@ builder.mutationField("createAchievementSet", (t) =>
       }
       const releaseIds = [...new Set(input.releaseIds.map(String))];
       if (!(await releasesOfGame(ctx, gameId, releaseIds))) {
-        return fail(ErrorCode.VALIDATION_ERROR, "A list's releases must all belong to its game", "releaseIds");
+        return fail(ErrorCode.VALIDATION_ERROR, "A list’s releases must all belong to its game.", "releaseIds");
       }
       if (input.dlcId && !(await ctx.prisma.dLC.findFirst({ where: { id: String(input.dlcId), gameId } }))) {
-        return fail(ErrorCode.VALIDATION_ERROR, "DLC does not belong to this game", "dlcId");
+        return fail(ErrorCode.VALIDATION_ERROR, "DLC doesn’t belong to this game.", "dlcId");
       }
 
       // Customs are per creator; the others are shared, so their duplicates ignore who made them
@@ -104,7 +104,7 @@ builder.mutationField("createAchievementSet", (t) =>
         },
       });
       if (duplicate) {
-        return fail(ErrorCode.ALREADY_EXISTS, `A trophy list named "${title}" already exists for this game`, "title");
+        return fail(ErrorCode.ALREADY_EXISTS, `A trophy list named "${title}" already exists for this game.`, "title");
       }
 
       // A new list raises the bar, so no run is settled
@@ -141,14 +141,14 @@ builder.mutationField("updateAchievementSet", (t) =>
       const type = input.type ?? set.type;
       const typeChanged = type !== set.type;
       if (typeChanged && !hasRequiredRole(ctx.user, UserRole.ADMIN)) {
-        return fail(ErrorCode.FORBIDDEN, "You do not have permission to change a list's type", "type");
+        return fail(ErrorCode.FORBIDDEN, "You don’t have permission to change a list’s type.", "type");
       }
       // Every type but CUSTOM is public, so a new type would publish someone's draft
       if (typeChanged && set.visibility === AchievementSetVisibility.PRIVATE) {
-        return fail(ErrorCode.VALIDATION_ERROR, "A private list's type can't change. Its owner has to publish it first", "type");
+        return fail(ErrorCode.VALIDATION_ERROR, "A private list’s type can’t change. Its owner has to publish it first.", "type");
       }
       const title = input.title?.trim();
-      if (input.title != null && !title) return fail(ErrorCode.VALIDATION_ERROR, "Title cannot be empty", "title");
+      if (input.title != null && !title) return fail(ErrorCode.VALIDATION_ERROR, "Title can’t be empty.", "title");
       if (ctx.user && offensiveField(ctx.user, { title }, { title: set.title })) {
         return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, "title");
       }
@@ -163,15 +163,15 @@ builder.mutationField("updateAchievementSet", (t) =>
           },
         });
         if (duplicate) {
-          return fail(ErrorCode.ALREADY_EXISTS, `A trophy list named "${title || set.title}" already exists for this game`, "title");
+          return fail(ErrorCode.ALREADY_EXISTS, `A trophy list named "${title || set.title}" already exists for this game.`, "title");
         }
       }
       if (input.visibility != null && type !== AchievementSetType.CUSTOM) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Only custom lists can change visibility", "visibility");
+        return fail(ErrorCode.VALIDATION_ERROR, "Only custom lists can change visibility.", "visibility");
       }
       const releaseIds = input.releaseIds ? [...new Set(input.releaseIds.map(String))] : null;
       if (releaseIds && !(await releasesOfGame(ctx, set.gameId, releaseIds))) {
-        return fail(ErrorCode.VALIDATION_ERROR, "A list's releases must all belong to its game", "releaseIds");
+        return fail(ErrorCode.VALIDATION_ERROR, "A list’s releases must all belong to its game.", "releaseIds");
       }
 
       await ctx.prisma.$transaction(async (tx) => {

@@ -45,9 +45,9 @@ builder.mutationField("createGame", (t) =>
       if (denied) return denied;
 
       const title = input.title.trim();
-      if (!title) return fail(ErrorCode.VALIDATION_ERROR, "Title is required", "title");
+      if (!title) return fail(ErrorCode.VALIDATION_ERROR, "Title is required.", "title");
       const slug = slugFrom(input.slug, title);
-      if (!slug) return fail(ErrorCode.VALIDATION_ERROR, "Slug needs letters or numbers", "slug");
+      if (!slug) return fail(ErrorCode.VALIDATION_ERROR, "Slug needs letters or numbers.", "slug");
 
       try {
         // Every game has a default Edition, so releases always have a home
@@ -71,7 +71,7 @@ builder.mutationField("createGame", (t) =>
         return ok(game.id);
       } catch (error) {
         if (isUniqueViolation(error)) {
-          return fail(ErrorCode.ALREADY_EXISTS, `A game with the slug "${slug}" already exists`, "slug");
+          return fail(ErrorCode.ALREADY_EXISTS, `A game with the slug "${slug}" already exists.`, "slug");
         }
         throw error;
       }
@@ -90,7 +90,7 @@ builder.mutationField("updateGame", (t) =>
       if (!existing) return notFound("Game");
 
       const title = input.title?.trim();
-      if (input.title != null && !title) return fail(ErrorCode.VALIDATION_ERROR, "Title cannot be empty", "title");
+      if (input.title != null && !title) return fail(ErrorCode.VALIDATION_ERROR, "Title can’t be empty.", "title");
 
       await ctx.prisma.game.update({
         where: { id },
@@ -124,7 +124,7 @@ builder.mutationField("relateGames", (t) =>
     resolve: async (_root, { from, to, kind }, ctx) => {
       const denied = needRole(ctx.user, UserRole.TRUSTED, "relate games");
       if (denied) return denied;
-      if (from === to) return fail(ErrorCode.VALIDATION_ERROR, "A game can't be related to itself", "to");
+      if (from === to) return fail(ErrorCode.VALIDATION_ERROR, "A game can’t be related to itself.", "to");
       const found = await ctx.prisma.game.count({ where: { id: { in: [String(from), String(to)] } } });
       if (found !== 2) return notFound("Game", "from");
 

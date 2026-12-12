@@ -15,7 +15,7 @@ builder.queryField("game", (t) =>
     nullable: true,
     args: { id: t.arg.id(), slug: t.arg.string() },
     resolve: (query, _root, args, ctx) => {
-      if ((args.id == null) === (args.slug == null)) throw new ValidationError("Pass exactly one of id and slug", "id");
+      if ((args.id == null) === (args.slug == null)) throw new ValidationError("Pass exactly one of id and slug.", "id");
       return ctx.prisma.game.findUnique({ ...query, where: args.id != null ? { id: String(args.id) } : { slug: args.slug! } });
     },
   })
