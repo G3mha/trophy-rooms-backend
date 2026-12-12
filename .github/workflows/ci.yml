@@ -115,3 +115,6 @@ jobs:
 
       - name: Run verify-moderation
         run: npx tsx scripts/verify-moderation.ts
+
+      - name: Run verify-steam-sync
+        run: npx tsx scripts/verify-steam-sync.ts
