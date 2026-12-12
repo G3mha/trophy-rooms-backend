@@ -12,6 +12,11 @@ builder.prismaObject("AchievementSet", {
     title: t.exposeString("title"),
     type: t.expose("type", { type: AchievementSetTypeEnum }),
     visibility: t.expose("visibility", { type: AchievementSetVisibilityEnum }),
+    // Lets clients hide Report on the viewer's own custom lists
+    createdByMe: t.boolean({
+      select: { createdByUserId: true },
+      resolve: (set, _args, ctx) => ctx.user != null && set.createdByUserId === ctx.user.id,
+    }),
     // Read-only: clients work out trophy progress from the sets, so they need the server's answer
     countsTowardTrophy: t.exposeBoolean("countsTowardTrophy"),
     game: t.relation("game", { nullable: false }),

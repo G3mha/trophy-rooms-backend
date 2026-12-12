@@ -217,6 +217,10 @@ async function publicLists(viewer: User, gameId: string, releaseId: string) {
   check("a public list can be reported", (await report(ana, "LIST", list.id)).success, true);
   check("it lands on the list", await prisma.report.count({ where: { achievementSetId: list.id } }), 1);
   check("reporting your own list fails", (await report(ben, "LIST", list.id)).error?.code, "VALIDATION_ERROR");
+  const mine = async (user: User | null) =>
+    (await run<{ achievementSets: { id: string; createdByMe: boolean }[] }>(user, `query($g: ID) { achievementSets(gameId: $g) { id createdByMe } }`, { g: game.id }))
+      .achievementSets.find((set) => set.id === list.id)?.createdByMe;
+  check("createdByMe is true for the list's creator only", [await mine(ben), await mine(ana), await mine(null)], [true, false, false]);
   const official = await prisma.achievementSet.create({ data: { gameId: game.id, title: "Official" } });
   check("an official list can't be reported", (await report(ana, "LIST", official.id)).error?.code, "VALIDATION_ERROR");
 

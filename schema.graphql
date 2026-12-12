@@ -24,6 +24,7 @@ type AchievementSet {
   achievementCount: Int!
   achievements: [Achievement!]
   countsTowardTrophy: Boolean
+  createdByMe: Boolean
   dlc: DLC
   game: Game!
   id: ID
