@@ -475,6 +475,24 @@ input MarkAsSoldInput {
   soldAt: DateTime
 }
 
+input ModerateInput {
+  action: ModerationAction!
+  reason: String
+  target: ReportTarget!
+  targetId: ID!
+}
+
+enum ModerationAction {
+  CLEAR_BIO
+  CLEAR_NAME
+  DISMISS
+  MAKE_LIST_PRIVATE
+  REMOVE_AVATAR
+  REMOVE_PRODUCT_PHOTOS
+  REMOVE_SOCIAL_LINKS
+  SUSPEND_OWNER
+}
+
 type ModerationResult {
   error: MutationError
   success: Boolean!
@@ -511,6 +529,7 @@ type Mutation {
   markAsPurchased(id: ID!, input: MarkAsPurchasedInput!): BuylistMutationResult
   markAsSold(id: ID!, input: MarkAsSoldInput!): SellListMutationResult
   mergeProducts(keepId: ID!, mergeId: ID!): CatalogMutationResult
+  moderate(input: ModerateInput!): ModerationResult!
   relateGames(from: ID!, kind: GameRelationKind!, to: ID!): CatalogMutationResult
   removeCopy(id: ID!): CopyMutationResult
   removeFromBuylist(id: ID!): BuylistMutationResult
@@ -715,6 +734,7 @@ type Query {
   mySellHistory(limit: Int): [SellListItem!]
   mySellList(filter: SellListFilterInput, orderBy: SellListOrderBy): [SellListItem!]
   myTrophies(after: String, before: String, first: Int, last: Int): QueryMyTrophiesConnection
+  openReportCount: Int!
   platform(slug: String!): Platform
   platforms: [Platform!]
   popularGames(
@@ -735,6 +755,8 @@ type Query {
   recentRunActivity(limit: Int = 20): [ActivityEntry!]
   recentTrophyActivity(limit: Int = 10): [ActivityEntry!]
   release(id: ID!): Release
+  reportQueue: [ReportGroup!]!
+  reportsFor(target: ReportTarget!, targetId: ID!): [Report!]!
   run(id: ID!): Run
   sellListItem(id: ID!): SellListItem
   sellListStats: SellListStats
@@ -834,11 +856,32 @@ type ReleaseDate {
   region: Region
 }
 
+type Report {
+  createdAt: DateTime
+  details: String
+  id: ID
+  reason: ReportReason!
+  reporter: PublicUser
+}
+
 input ReportContentInput {
   details: String
   reason: ReportReason!
   target: ReportTarget!
   targetId: ID!
+}
+
+type ReportGroup {
+  count: Int!
+  gameSlug: String
+  imageUrl: String
+  latestAt: DateTime!
+  ownerId: ID
+  ownerSuspended: Boolean!
+  reasons: [ReportReason!]!
+  target: ReportTarget!
+  targetId: ID!
+  title: String!
 }
 
 enum ReportReason {

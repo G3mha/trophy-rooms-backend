@@ -2,6 +2,9 @@ import { AchievementSetType, AchievementSetVisibility, ReportReason, ReportStatu
 import { builder } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { hasRequiredRole } from "../../context.js";
+import { settleReleaseTrophies } from "../../lib/trophies.js";
+import { invalidateAchievementCaches } from "../../lib/cache.js";
+import { PRODUCT_IMAGE_BUCKET, pruneAvatars, pruneStorageFolder } from "../../lib/supabase.js";
 import { done, ModerationResult, refuse, reportTargetWhere, suspendPerson, type ReportTarget } from "../../lib/moderation.js";
 
 const signedOut = () => refuse(ErrorCode.UNAUTHORIZED, "You must be logged in");
@@ -42,8 +45,8 @@ builder.mutationField("unblockUser", (t) =>
   })
 );
 
-const ReportTargetEnum = builder.enumType("ReportTarget", { values: ["USER", "PRODUCT", "LIST"] as const });
-builder.enumType(ReportReason, { name: "ReportReason" });
+export const ReportTargetEnum = builder.enumType("ReportTarget", { values: ["USER", "PRODUCT", "LIST"] as const });
+export const ReportReasonEnum = builder.enumType(ReportReason, { name: "ReportReason" });
 
 const REPORT_DETAILS_MAX = 500;
 
@@ -127,6 +130,116 @@ builder.mutationField("unsuspendUser", (t) =>
       if (!ctx.user) return signedOut();
       if (!hasRequiredRole(ctx.user, UserRole.ADMIN)) return notAdmin();
       await ctx.prisma.user.updateMany({ where: { id: String(args.userId) }, data: { suspendedAt: null, suspensionReason: null } });
+      return done();
+    },
+  })
+);
+
+const ModerationActionEnum = builder.enumType("ModerationAction", {
+  values: ["DISMISS", "CLEAR_NAME", "CLEAR_BIO", "REMOVE_AVATAR", "REMOVE_SOCIAL_LINKS", "REMOVE_PRODUCT_PHOTOS", "MAKE_LIST_PRIVATE", "SUSPEND_OWNER"] as const,
+});
+type ModerationAction = (typeof ModerationActionEnum)["$inferType"];
+
+const ModerateInput = builder.inputType("ModerateInput", {
+  fields: (t) => ({
+    target: t.field({ type: ReportTargetEnum, required: true }),
+    targetId: t.id({ required: true }),
+    action: t.field({ type: ModerationActionEnum, required: true }),
+    reason: t.string(),
+  }),
+});
+
+const ALLOWED: Record<ReportTarget, ModerationAction[]> = {
+  USER: ["DISMISS", "CLEAR_NAME", "CLEAR_BIO", "REMOVE_AVATAR", "REMOVE_SOCIAL_LINKS", "SUSPEND_OWNER"],
+  PRODUCT: ["DISMISS", "REMOVE_PRODUCT_PHOTOS", "SUSPEND_OWNER"],
+  LIST: ["DISMISS", "MAKE_LIST_PRIVATE", "SUSPEND_OWNER"],
+};
+
+const RESOLUTION: Record<ModerationAction, string> = {
+  DISMISS: "Dismissed",
+  CLEAR_NAME: "Cleared name",
+  CLEAR_BIO: "Cleared bio",
+  REMOVE_AVATAR: "Removed avatar",
+  REMOVE_SOCIAL_LINKS: "Removed social handles",
+  REMOVE_PRODUCT_PHOTOS: "Removed product photos",
+  MAKE_LIST_PRIVATE: "Made private",
+  SUSPEND_OWNER: "Suspended",
+};
+
+builder.mutationField("moderate", (t) =>
+  t.field({
+    type: ModerationResult,
+    nullable: false,
+    args: { input: t.arg({ type: ModerateInput, required: true }) },
+    resolve: async (_root, { input }, ctx) => {
+      if (!ctx.user) return signedOut();
+      if (!hasRequiredRole(ctx.user, UserRole.ADMIN)) return notAdmin();
+      const { prisma } = ctx;
+      const admin = ctx.user;
+      const target = input.target as ReportTarget;
+      const targetId = String(input.targetId);
+      const action = input.action as ModerationAction;
+      if (!ALLOWED[target].includes(action)) return refuse(ErrorCode.VALIDATION_ERROR, "That action doesn't apply here", "action");
+
+      // The item and its owner; a deleted item took its reports with it
+      let ownerId: string | null = null;
+      let supabaseId: string | null = null;
+      let releaseIds: string[] = [];
+      if (target === "USER") {
+        const user = await prisma.user.findUnique({ where: { id: targetId }, select: { id: true, supabaseId: true } });
+        if (!user) return refuse(ErrorCode.NOT_FOUND, "User not found", "targetId");
+        ownerId = user.id;
+        supabaseId = user.supabaseId;
+      } else if (target === "PRODUCT") {
+        const product = await prisma.product.findUnique({ where: { id: targetId }, select: { createdByUserId: true } });
+        if (!product) return refuse(ErrorCode.NOT_FOUND, "Product not found", "targetId");
+        ownerId = product.createdByUserId;
+      } else {
+        const list = await prisma.achievementSet.findUnique({
+          where: { id: targetId },
+          select: { createdByUserId: true, releases: { select: { id: true } } },
+        });
+        if (!list) return refuse(ErrorCode.NOT_FOUND, "List not found", "targetId");
+        ownerId = list.createdByUserId;
+        releaseIds = list.releases.map((release) => release.id);
+      }
+
+      if (action === "SUSPEND_OWNER") {
+        if (!ownerId) return refuse(ErrorCode.VALIDATION_ERROR, "This item has no owner to suspend", "action");
+        const error = await suspendPerson(prisma, admin, ownerId, input.reason ?? null);
+        if (error) return refuse(error.code, error.message, error.field ?? undefined);
+      } else if (action === "REMOVE_AVATAR") {
+        if (!(await pruneAvatars(supabaseId!, null))) return refuse(ErrorCode.INTERNAL_ERROR, "Couldn't remove the avatar. Try again.");
+        await prisma.user.update({ where: { id: targetId }, data: { avatarPath: null } });
+      } else if (action === "REMOVE_PRODUCT_PHOTOS") {
+        if (!(await pruneStorageFolder(PRODUCT_IMAGE_BUCKET, targetId, []))) {
+          return refuse(ErrorCode.INTERNAL_ERROR, "Couldn't remove the photos. Try again.");
+        }
+        await prisma.product.update({ where: { id: targetId }, data: { frontImagePath: null, backImagePath: null } });
+      } else if (action === "CLEAR_NAME") {
+        await prisma.user.update({ where: { id: targetId }, data: { name: null } });
+      } else if (action === "CLEAR_BIO") {
+        await prisma.user.update({ where: { id: targetId }, data: { bio: null } });
+      } else if (action === "REMOVE_SOCIAL_LINKS") {
+        await prisma.userSocialLink.deleteMany({ where: { userId: targetId } });
+      } else if (action === "MAKE_LIST_PRIVATE") {
+        // Going private stops the list gating its releases, as updateAchievementSet settles it
+        await prisma.$transaction(async (tx) => {
+          await tx.achievementSet.update({ where: { id: targetId }, data: { visibility: AchievementSetVisibility.PRIVATE } });
+          for (const releaseId of releaseIds) await settleReleaseTrophies(tx, releaseId);
+        });
+        await invalidateAchievementCaches().catch(() => {});
+      }
+
+      await prisma.report.updateMany({
+        where: { ...reportTargetWhere(target, targetId), status: ReportStatus.OPEN },
+        data: {
+          status: action === "DISMISS" ? ReportStatus.DISMISSED : ReportStatus.ACTIONED,
+          resolvedAt: new Date(),
+          resolvedById: admin.id,
+          resolution: RESOLUTION[action],
+        },
+      });
       return done();
     },
   })
