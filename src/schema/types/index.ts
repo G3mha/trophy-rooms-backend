@@ -15,3 +15,4 @@ export * from "./trophy.js";
 export * from "./buylist.js";
 export * from "./sell-list.js";
 export * from "./play-sessions.js";
+export * from "./steam.js";

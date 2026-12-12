@@ -12,7 +12,7 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import { AchievementTier, PlatformKind, RunStatus } from "@prisma/client";
+import { AchievementTier, PlatformKind, ProductFormat, Region, RunStatus, type User } from "@prisma/client";
 import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
 
 const { setSteamTransport, steamApi } = await import("../src/lib/steam/web-api.js");
@@ -20,6 +20,62 @@ const { steamIdFromIdentities } = await import("../src/lib/supabase.js");
 const { igdbIdsForSteamApps, setIgdbClock, setIgdbTransport } = await import("../src/lib/igdb.js");
 const { fakeClock } = await import("./lib/igdb-fake.js");
 const rules = await import("../src/lib/steam/rules.js");
+const { memorySyncStore } = await import("../src/lib/steam/store.js");
+const { setSteamSyncDeps } = await import("../src/lib/steam/sync.js");
+type SteamApi = import("../src/lib/steam/web-api.js").SteamApi;
+type OwnedGame = import("../src/lib/steam/web-api.js").OwnedGame;
+type PlayerAchievement = import("../src/lib/steam/web-api.js").PlayerAchievement;
+type SchemaAchievement = import("../src/lib/steam/web-api.js").SchemaAchievement;
+type SyncStore = import("../src/lib/steam/store.js").SyncStore;
+
+const STEAM_ID = "76561197960287930";
+
+/** A Steam library and its achievement data, served by a fake SteamApi that counts its calls. */
+function fakeSteam() {
+  const steam = {
+    owned: [] as OwnedGame[] | null,
+    unlocks: new Map<number, PlayerAchievement[]>(),
+    schemas: new Map<number, SchemaAchievement[]>(),
+    percents: new Map<number, Map<string, number>>(),
+    failFor: new Set<number>(),
+    calls: { playerAchievements: 0, schema: 0 },
+  };
+  const failing = (appId: number) => {
+    if (steam.failFor.has(appId)) throw new Error(`Steam ISteamUserStats/GetPlayerAchievements/v1/ answered 429`);
+  };
+  const api: SteamApi = {
+    ownedGames: async () => steam.owned,
+    playerAchievements: async (_steamId, appId) => {
+      steam.calls.playerAchievements++;
+      failing(appId);
+      return steam.unlocks.get(appId) ?? [];
+    },
+    schema: async (appId) => {
+      steam.calls.schema++;
+      failing(appId);
+      return steam.schemas.get(appId) ?? [];
+    },
+    globalPercentages: async (appId) => steam.percents.get(appId) ?? new Map(),
+  };
+  return { steam, api };
+}
+
+/** Swaps every outside system of Steam sync for fakes: Steam, IGDB (app → IGDB ID), Supabase and the store. */
+function fakeDeps(igdb: Record<number, number>, opts: { steamId?: string | null } = {}) {
+  const { steam, api } = fakeSteam();
+  const store: SyncStore = memorySyncStore();
+  setSteamSyncDeps({
+    steam: api,
+    igdbIdsForSteamApps: async (ids) => new Map(ids.filter((id) => igdb[id] !== undefined).map((id) => [id, igdb[id]])),
+    steamIdFor: async () => (opts.steamId === undefined ? STEAM_ID : opts.steamId),
+    store,
+  });
+  return { steam, store };
+}
+
+const owned = (appId: number, name: string, opts: Partial<OwnedGame> = {}): OwnedGame => ({
+  appId, name, playtimeMinutes: 600, deckMinutes: 0, recentMinutes: 0, lastPlayedAt: new Date("2024-01-01T00:00:00Z"), hasStats: true, ...opts,
+});
 type Call = { path: string; params: Record<string, string>; withKey: boolean };
 
 /** A Steam transport that answers every request with `body` and `status`, and records the calls. */
@@ -199,6 +255,61 @@ try {
     check("the first of ours with a key wins", [...first.byApiName], [["A", "1"]]);
     const once = rules.matchByTitle([ach("A", "Alpha"), ach("A2", "Alpha"), ach("J", "勝利")], [{ id: "1", title: "Alpha" }, { id: "2", title: "栄光" }]);
     check("each of ours matches once, and empty keys never match", [[...once.byApiName], once.unmatched], [[["A", "1"]], ["A2", "J"]]);
+  }
+
+  console.log("Preview");
+  {
+    const PREVIEW = "{ steamSyncPreview { status games { appId name playtimeMinutes synced playedSinceSync release { id } } unmatched { appId name } } }";
+    type PreviewResult = {
+      steamSyncPreview: {
+        status: string;
+        games: Array<{ appId: number; name: string; playtimeMinutes: number; synced: boolean; playedSinceSync: boolean; release: { id: string } }>;
+        unmatched: Array<{ appId: number; name: string }>;
+      };
+    };
+    const preview = async (u: User) => (await gql<PreviewResult>(u, PREVIEW)).steamSyncPreview;
+
+    const me = await user();
+    fakeDeps({});
+    check("signed out is refused", await gql(null, PREVIEW).then(() => "answered", (error: Error) => error.message), "You must be logged in to perform this action");
+    fakeDeps({}, { steamId: null });
+    check("without Steam the preview says so", await preview(me), { status: "NOT_CONNECTED", games: [], unmatched: [] });
+
+    let { steam, store } = fakeDeps({});
+    steam.owned = null;
+    check("a private library gives NO_GAMES", (await preview(me)).status, "NO_GAMES");
+
+    const ps4 = await prisma.platform.create({ data: { name: "PS4", slug: "ps4" } });
+    const ps4Game = await prisma.game.create({ data: { title: "PS4 only", slug: "ps4-only" } });
+    const ps4Edition = await prisma.edition.create({ data: { gameId: ps4Game.id, name: "Standard", slug: "standard", isDefault: true } });
+    await prisma.release.create({ data: { editionId: ps4Edition.id, platformId: ps4.id, igdbId: 4200 } });
+    const dogs = await prisma.game.create({ data: { title: "Watch Dogs", slug: "watch-dogs" } });
+    await pcRelease(4100, { game: dogs, defaultEdition: false });
+    const standard = await pcRelease(4100, { game: dogs, defaultEdition: true });
+    ({ steam, store } = fakeDeps({ 243470: 4100, 555: 4200 }));
+    steam.owned = [owned(999, "Another Tool", { playtimeMinutes: 5 }), owned(243470, "Watch_Dogs"), owned(555, "PS4 Only")];
+    const counts = async () => [await prisma.product.count(), await prisma.copy.count(), await prisma.run.count()];
+    const before = await counts();
+    let result = await preview(me);
+    check("matched games are pc releases", result.games.map((g) => [g.appId, g.name, g.playtimeMinutes]), [[243470, "Watch_Dogs", 600]]);
+    check("unmatched games are listed by name", result.unmatched, [{ appId: 999, name: "Another Tool" }, { appId: 555, name: "PS4 Only" }]);
+    check("the default edition's release wins", result.games[0]?.release.id, standard.release.id);
+    check("a game without a Steam copy isn't synced", [result.games[0]?.synced, result.games[0]?.playedSinceSync], [false, false]);
+    check("the preview is kept for the sync", (await store.loadPreview(me.id))?.map((e) => [e.appId, e.releaseId]), [[243470, standard.release.id]]);
+    check("the preview writes nothing", await counts(), before);
+
+    const product = await prisma.product.create({
+      data: { name: "Watch_Dogs", platformId: (await pcPlatform()).id, format: ProductFormat.DIGITAL, storefront: "Steam", region: Region.WORLDWIDE, releases: { connect: { id: standard.release.id } } },
+    });
+    const copy = await prisma.copy.create({ data: { userId: me.id, productId: product.id } });
+    await store.markSynced(me.id, 243470, new Date("2023-06-01T00:00:00Z"));
+    result = await preview(me);
+    check("a Steam copy makes it synced, played since", [result.games[0]?.synced, result.games[0]?.playedSinceSync], [true, true]);
+    await store.markSynced(me.id, 243470, new Date("2024-06-01T00:00:00Z"));
+    check("synced after the last play isn't played since", (await preview(me)).games[0]?.playedSinceSync, false);
+    await prisma.copy.delete({ where: { id: copy.id } });
+    await prisma.product.delete({ where: { id: product.id } });
+    setSteamSyncDeps(null);
   }
 } finally {
   await finish();

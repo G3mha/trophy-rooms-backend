@@ -14,7 +14,7 @@ builder.prismaObject("ReleaseDate", {
   }),
 });
 
-builder.prismaObject("Release", {
+export const ReleaseRef = builder.prismaObject("Release", {
   // The cover and description fall back to the game's
   select: {
     id: true,

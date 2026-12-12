@@ -16,3 +16,4 @@ import "./autocomplete.js";
 import "./leaderboard.js";
 import "./activity.js";
 import "./moderation.js";
+import "./steam.js";

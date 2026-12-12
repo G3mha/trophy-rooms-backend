@@ -761,6 +761,7 @@ type Query {
   run(id: ID!): Run
   sellListItem(id: ID!): SellListItem
   sellListStats: SellListStats
+  steamSyncPreview: SteamSyncPreview!
   user(id: ID!): User
   userBuylist(filter: BuylistFilterInput, orderBy: BuylistOrderBy, userId: ID!): [BuylistItem!]
   userRuns(
@@ -1034,6 +1035,40 @@ enum SocialNetwork {
   X
   XBOX
   YOUTUBE
+}
+
+type SteamSyncGame {
+  appId: Int!
+  lastPlayedAt: DateTime
+
+  """Steam's name for the app."""
+  name: String!
+
+  """Synced, and played on Steam since its last sync."""
+  playedSinceSync: Boolean!
+  playtimeMinutes: Int!
+  release: Release!
+
+  """The user already has a Steam copy of this release."""
+  synced: Boolean!
+}
+
+type SteamSyncPreview {
+  """Owned games matched to a PC release."""
+  games: [SteamSyncGame!]!
+  status: SteamSyncStatus!
+  unmatched: [SteamUnmatchedGame!]!
+}
+
+enum SteamSyncStatus {
+  NOT_CONNECTED
+  NO_GAMES
+  READY
+}
+
+type SteamUnmatchedGame {
+  appId: Int!
+  name: String!
 }
 
 type Trophy {
