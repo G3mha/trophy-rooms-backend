@@ -12,11 +12,11 @@ builder.mutationField("syncSteamGames", (t) =>
     args: { appIds: t.arg.intList({ required: true }) },
     resolve: async (_root, { appIds }, ctx) => {
       if (!ctx.user) {
-        return { success: false, error: createMutationError(ErrorCode.UNAUTHORIZED, "You must be logged in to sync Steam"), games: [] };
+        return { success: false, error: createMutationError(ErrorCode.UNAUTHORIZED, "Sign in to sync Steam."), games: [] };
       }
       const deps = steamSyncDeps();
       if (!deps) {
-        return { success: false, error: createMutationError(ErrorCode.INTERNAL_ERROR, "Steam sync isn't available right now"), games: [] };
+        return { success: false, error: createMutationError(ErrorCode.INTERNAL_ERROR, "Steam sync isn’t available right now."), games: [] };
       }
       const result = await syncSteamApps(ctx.prisma, deps, ctx.user, appIds);
       return "error" in result ? { success: false, error: result.error, games: [] } : { success: true, error: null, games: result.games };

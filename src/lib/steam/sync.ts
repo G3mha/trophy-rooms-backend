@@ -146,7 +146,7 @@ export interface GameResult {
   error: string | null;
 }
 
-const REFRESH = "Open Steam sync again to refresh your games";
+const REFRESH = "Open Steam sync again to refresh your games.";
 
 /**
  * Imports up to 10 apps from the user's latest preview, one at a time. A game
@@ -162,10 +162,10 @@ export async function syncSteamApps(
 ): Promise<{ error: MutationError } | { games: GameResult[] }> {
   const ids = [...new Set(appIds)];
   if (ids.length === 0 || ids.length > MAX_APPS_PER_SYNC) {
-    return { error: createMutationError(ErrorCode.VALIDATION_ERROR, `Pick between 1 and ${MAX_APPS_PER_SYNC} games`, "appIds") };
+    return { error: createMutationError(ErrorCode.VALIDATION_ERROR, `Pick between 1 and ${MAX_APPS_PER_SYNC} games.`, "appIds") };
   }
   const steamId = await deps.steamIdFor(user.supabaseId);
-  if (!steamId) return { error: createMutationError(ErrorCode.VALIDATION_ERROR, "Connect Steam first") };
+  if (!steamId) return { error: createMutationError(ErrorCode.VALIDATION_ERROR, "Connect Steam first.") };
   const preview = await deps.store.loadPreview(user.id);
   const entries = ids.map((id) => preview?.find((entry) => entry.appId === id));
   if (entries.some((entry) => !entry)) return { error: createMutationError(ErrorCode.VALIDATION_ERROR, REFRESH, "appIds") };
@@ -182,7 +182,7 @@ export async function syncSteamApps(
         runId: null,
         ticked: 0,
         trophyEarned: false,
-        error: message.startsWith("Steam ") ? "Steam didn't answer for this game. Try again in a few minutes." : "Couldn't import this game.",
+        error: message.startsWith("Steam ") ? "Steam didn’t answer for this game. Try again in a few minutes." : "Couldn’t import this game.",
       });
       continue;
     }

@@ -12,7 +12,7 @@ builder.queryField("steamSyncPreview", (t) =>
     resolve: async (_root, _args, ctx) => {
       if (!ctx.user) throw new UnauthorizedError();
       const deps = steamSyncDeps();
-      if (!deps) throw new AppError("Steam sync isn't available right now", ErrorCode.INTERNAL_ERROR);
+      if (!deps) throw new AppError("Steam sync isn’t available right now.", ErrorCode.INTERNAL_ERROR);
       const preview = await previewSteamLibrary(ctx.prisma, deps, ctx.user);
       const releases = await ctx.prisma.release.findMany({
         where: { id: { in: preview.games.map((game) => game.releaseId) } },
