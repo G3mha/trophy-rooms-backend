@@ -5,11 +5,14 @@
  * SyncDeps, so checks swap them all for fakes.
  */
 
-import { ProductFormat, type Prisma, type PrismaClient, type User } from "@prisma/client";
+import { PlayMethod, ProductFormat, Region, type Prisma, type PrismaClient, type User } from "@prisma/client";
+import { createMutationError, ErrorCode, type MutationError } from "../errors.js";
 import { igdbIdsForSteamApps } from "../igdb.js";
+import { logger } from "../logger.js";
 import { steamIdFor } from "../supabase.js";
+import { deviceSlugFor, statusFor } from "./rules.js";
 import { redisSyncStore, type PreviewEntry, type SyncStore } from "./store.js";
-import { steamApi, type SteamApi } from "./web-api.js";
+import { steamApi, type OwnedGame, type SteamApi } from "./web-api.js";
 
 export interface SyncDeps {
   steam: SteamApi;
@@ -124,4 +127,141 @@ export async function previewSteamLibrary(db: PrismaClient, deps: SyncDeps, user
     };
   });
   return { status: "READY", games, unmatched };
+}
+
+export const MAX_APPS_PER_SYNC = 10;
+
+export interface GameResult {
+  appId: number;
+  runId: string | null;
+  ticked: number;
+  trophyEarned: boolean;
+  error: string | null;
+}
+
+const REFRESH = "Open Steam sync again to refresh your games";
+
+/**
+ * Imports up to 10 apps from the user's latest preview, one at a time. A game
+ * that fails reports its error and the rest go on. Refuses the whole call
+ * when there's nothing to sync, too much, no Steam identity or no preview
+ * holding every app.
+ */
+export async function syncSteamApps(
+  db: PrismaClient,
+  deps: SyncDeps,
+  user: SyncUser,
+  appIds: number[]
+): Promise<{ error: MutationError } | { games: GameResult[] }> {
+  const ids = [...new Set(appIds)];
+  if (ids.length === 0 || ids.length > MAX_APPS_PER_SYNC) {
+    return { error: createMutationError(ErrorCode.VALIDATION_ERROR, `Pick between 1 and ${MAX_APPS_PER_SYNC} games`, "appIds") };
+  }
+  const steamId = await deps.steamIdFor(user.supabaseId);
+  if (!steamId) return { error: createMutationError(ErrorCode.VALIDATION_ERROR, "Connect Steam first") };
+  const preview = await deps.store.loadPreview(user.id);
+  const entries = ids.map((id) => preview?.find((entry) => entry.appId === id));
+  if (entries.some((entry) => !entry)) return { error: createMutationError(ErrorCode.VALIDATION_ERROR, REFRESH, "appIds") };
+
+  const games: GameResult[] = [];
+  for (const entry of entries as PreviewEntry[]) {
+    try {
+      games.push(await importApp(db, deps, user, steamId, entry));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.warn({ appId: entry.appId, userId: user.id, error: message }, "Steam sync failed for a game");
+      games.push({
+        appId: entry.appId,
+        runId: null,
+        ticked: 0,
+        trophyEarned: false,
+        error: message.startsWith("Steam ") ? "Steam didn't answer for this game. Try again in a few minutes." : "Couldn't import this game.",
+      });
+      continue;
+    }
+    await deps.store
+      .markSynced(user.id, entry.appId, new Date())
+      .catch((error: unknown) => logger.warn({ appId: entry.appId, error }, "Could not record a Steam sync time"));
+  }
+  return { games };
+}
+
+/**
+ * One app: everything from Steam first, so a Steam failure writes nothing,
+ * then the product, copy and run in one transaction that holds the
+ * release's lock.
+ */
+async function importApp(db: PrismaClient, deps: SyncDeps, user: SyncUser, steamId: string, entry: PreviewEntry): Promise<GameResult> {
+  const game: OwnedGame = { ...entry, lastPlayedAt: entry.lastPlayedAt ? new Date(entry.lastPlayedAt) : null };
+  if (game.hasStats) await deps.steam.playerAchievements(steamId, entry.appId);
+
+  return db.$transaction(
+    async (tx) => {
+      await lockRelease(tx, entry.releaseId);
+      const release = await tx.release.findUniqueOrThrow({ where: { id: entry.releaseId }, select: { id: true, platformId: true } });
+      const productId = await steamProductFor(tx, release, entry.name);
+      const copy =
+        (await tx.copy.findFirst({ where: { userId: user.id, productId }, orderBy: { createdAt: "asc" }, select: { id: true } })) ??
+        (await tx.copy.create({ data: { userId: user.id, productId }, select: { id: true } }));
+      const runId = await runFor(tx, user.id, release, copy.id, game);
+      return { appId: entry.appId, runId, ticked: 0, trophyEarned: false, error: null };
+    },
+    { timeout: 30_000 }
+  );
+}
+
+/** Serializes Steam writes for one release: its product, and its list. */
+async function lockRelease(tx: Prisma.TransactionClient, releaseId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`steam:${releaseId}`}))`;
+}
+
+/** The Steam product holding just this release, created when missing. A compilation doesn't count. */
+async function steamProductFor(tx: Prisma.TransactionClient, release: { id: string; platformId: string }, name: string): Promise<string> {
+  const candidates = await tx.product.findMany({
+    where: { ...steamProductWhere, platformId: release.platformId, releases: { some: { id: release.id } } },
+    select: { id: true, _count: { select: { releases: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+  const single = candidates.find((product) => product._count.releases === 1);
+  if (single) return single.id;
+  const created = await tx.product.create({
+    data: {
+      name,
+      platformId: release.platformId,
+      format: ProductFormat.DIGITAL,
+      storefront: "Steam",
+      region: Region.WORLDWIDE,
+      releases: { connect: { id: release.id } },
+    },
+    select: { id: true },
+  });
+  return created.id;
+}
+
+/**
+ * The user's latest run on a Steam copy of the release; else their latest
+ * copy-less run, which gets this copy and nothing else; else a new run.
+ */
+async function runFor(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  release: { id: string; platformId: string },
+  copyId: string,
+  game: OwnedGame
+): Promise<string> {
+  const latest = [{ createdAt: "desc" as const }, { id: "asc" as const }];
+  const onSteam = await tx.run.findFirst({ where: { userId, releaseId: release.id, copy: isSteamCopyWhere(release.id) }, orderBy: latest, select: { id: true } });
+  if (onSteam) return onSteam.id;
+  const loose = await tx.run.findFirst({ where: { userId, releaseId: release.id, copyId: null }, orderBy: latest, select: { id: true } });
+  if (loose) {
+    await tx.run.update({ where: { id: loose.id }, data: { copyId } });
+    return loose.id;
+  }
+  const slug = deviceSlugFor(game);
+  const deviceId = slug === "pc" ? release.platformId : ((await tx.platform.findUnique({ where: { slug }, select: { id: true } }))?.id ?? release.platformId);
+  const created = await tx.run.create({
+    data: { userId, releaseId: release.id, deviceId, method: PlayMethod.NATIVE, copyId, status: statusFor(game), steamAppId: game.appId },
+    select: { id: true },
+  });
+  return created.id;
 }

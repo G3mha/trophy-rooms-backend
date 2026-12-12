@@ -543,6 +543,11 @@ type Mutation {
   setRunAchievement(achievementId: ID!, earned: Boolean!, runId: ID!): RunMutationResult
   setUserRole(role: UserRole!, userId: ID!): UserRoleMutationResult
   suspendUser(reason: String, userId: ID!): ModerationResult!
+
+  """
+  Imports 1 to 10 apps from the latest steamSyncPreview as Steam copies and runs, with their unlocks ticked.
+  """
+  syncSteamGames(appIds: [Int!]!): SteamSyncResult!
   unblockUser(userId: ID!): ModerationResult!
   unsuspendUser(userId: ID!): ModerationResult!
   updateAchievement(id: ID!, input: UpdateAchievementInput!): CatalogMutationResult
@@ -1053,11 +1058,27 @@ type SteamSyncGame {
   synced: Boolean!
 }
 
+type SteamSyncGameResult {
+  appId: Int!
+  error: String
+  runId: ID
+
+  """Achievements newly ticked by this sync."""
+  ticked: Int!
+  trophyEarned: Boolean!
+}
+
 type SteamSyncPreview {
   """Owned games matched to a PC release."""
   games: [SteamSyncGame!]!
   status: SteamSyncStatus!
   unmatched: [SteamUnmatchedGame!]!
+}
+
+type SteamSyncResult {
+  error: MutationError
+  games: [SteamSyncGameResult!]!
+  success: Boolean!
 }
 
 enum SteamSyncStatus {

@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
-import { builder } from "../builder.js";
-import type { Preview, PreviewGame } from "../../lib/steam/sync.js";
+import type { GameResult, Preview, PreviewGame } from "../../lib/steam/sync.js";
+import type { MutationError } from "../../lib/errors.js";
+import { builder, MutationErrorRef } from "../builder.js";
 import { ReleaseRef } from "./release.js";
 
 export const SteamSyncStatusEnum = builder.enumType("SteamSyncStatus", {
@@ -39,5 +40,25 @@ export const SteamSyncPreviewRef = builder
       status: t.expose("status", { type: SteamSyncStatusEnum, ...required }),
       games: t.expose("games", { type: [SteamSyncGameRef], ...required, description: "Owned games matched to a PC release." }),
       unmatched: t.expose("unmatched", { type: [SteamUnmatchedGameRef], ...required }),
+    }),
+  });
+
+export const SteamSyncGameResultRef = builder.objectRef<GameResult>("SteamSyncGameResult").implement({
+  fields: (t) => ({
+    appId: t.exposeInt("appId", required),
+    runId: t.exposeID("runId", { nullable: true }),
+    ticked: t.exposeInt("ticked", { ...required, description: "Achievements newly ticked by this sync." }),
+    trophyEarned: t.exposeBoolean("trophyEarned", required),
+    error: t.exposeString("error", { nullable: true }),
+  }),
+});
+
+export const SteamSyncResultRef = builder
+  .objectRef<{ success: boolean; error: MutationError | null; games: GameResult[] }>("SteamSyncResult")
+  .implement({
+    fields: (t) => ({
+      success: t.exposeBoolean("success", required),
+      error: t.field({ type: MutationErrorRef, nullable: true, resolve: (result) => result.error }),
+      games: t.expose("games", { type: [SteamSyncGameResultRef], ...required }),
     }),
   });

@@ -139,7 +139,6 @@ try {
     const ids = (await gql<{ recentRunActivity: { id: string }[] }>(null, `{ recentRunActivity(limit: 50) { id } }`)).recentRunActivity.map((e) => e.id);
     check("a manual run's start is in the feed", ids.includes(`run-${manual.id}-started`), true);
     check("a run created by sync isn't", ids.includes(`run-${synced.id}-started`), false);
-    await steamDeck();
   }
 
   console.log("Steam Web API");
@@ -309,6 +308,107 @@ try {
     check("synced after the last play isn't played since", (await preview(me)).games[0]?.playedSinceSync, false);
     await prisma.copy.delete({ where: { id: copy.id } });
     await prisma.product.delete({ where: { id: product.id } });
+    setSteamSyncDeps(null);
+  }
+
+  console.log("Import");
+  {
+    const SYNC = "mutation($ids: [Int!]!) { syncSteamGames(appIds: $ids) { success error { code field } games { appId runId ticked trophyEarned error } } }";
+    type SyncResult = {
+      syncSteamGames: {
+        success: boolean;
+        error: { code: string; field: string | null } | null;
+        games: Array<{ appId: number; runId: string | null; ticked: number; trophyEarned: boolean; error: string | null }>;
+      };
+    };
+    const sync = async (u: User | null, ids: number[]) => (await gql<SyncResult>(u, SYNC, { ids })).syncSteamGames;
+    const look = (u: User) => gql(u, "{ steamSyncPreview { status } }");
+    const code = (r: SyncResult["syncSteamGames"]) => (r.success ? "OK" : r.error?.code);
+
+    await steamDeck();
+    const dogs = await pcRelease(5100);
+    const deckGame = await pcRelease(5300);
+    const trilogyPart = await pcRelease(5301);
+    const otherPart = await pcRelease(5399);
+    const manualGame = await pcRelease(5302);
+    const failing = await pcRelease(5111);
+    const deviceOf = async (runId: string | null) =>
+      (await prisma.platform.findUniqueOrThrow({ where: { id: (await prisma.run.findUniqueOrThrow({ where: { id: runId ?? "" } })).deviceId ?? "" } })).slug;
+    const { steam } = fakeDeps({ 243470: 5100, 300: 5300, 301: 5301, 302: 5302, 111: 5111 });
+    steam.owned = [
+      owned(243470, "Watch_Dogs"),
+      owned(300, "Deck Game", { deckMinutes: 400 }),
+      owned(301, "Trilogy Part One"),
+      owned(302, "Manual Game"),
+      owned(111, "Flaky Game"),
+    ];
+    const me = await user();
+
+    check("signed out is UNAUTHORIZED", code(await sync(null, [243470])), "UNAUTHORIZED");
+    check("no preview yet is refused", code(await sync(me, [243470])), "VALIDATION_ERROR");
+    await look(me);
+    check("no games is refused", code(await sync(me, [])), "VALIDATION_ERROR");
+    check("11 games is refused", [code(await sync(me, Array.from({ length: 11 }, (_, i) => i + 1))), (await sync(me, Array.from({ length: 11 }, (_, i) => i + 1))).error?.field], ["VALIDATION_ERROR", "appIds"]);
+    check("an app outside the preview is refused", code(await sync(me, [243470, 4242])), "VALIDATION_ERROR");
+    check("refusals write nothing", [await prisma.product.count(), await prisma.copy.count()], [0, 0]);
+
+    let result = await sync(me, [243470]);
+    check("the first import succeeds", [result.success, result.games.map((g) => [g.appId, g.error])], [true, [[243470, null]]]);
+    const product = await prisma.product.findFirstOrThrow({ where: { releases: { some: { id: dogs.release.id } } }, include: { releases: true } });
+    check("it makes a Steam product", [product.name, product.format, product.storefront, product.region, product.createdByUserId, product.releases.map((r) => r.id)], [
+      "Watch_Dogs", "DIGITAL", "Steam", "WORLDWIDE", null, [dogs.release.id],
+    ]);
+    check("and one copy of it", await prisma.copy.count({ where: { userId: me.id, productId: product.id } }), 1);
+    const run = await prisma.run.findUniqueOrThrow({ where: { id: result.games[0]?.runId ?? "" }, include: { copy: true } });
+    check("and a run on that copy", [run.status, run.method, run.steamAppId, run.releaseId, run.copy?.productId], ["PAUSED", "NATIVE", 243470, dogs.release.id, product.id]);
+    check("played on pc", await deviceOf(run.id), "pc");
+
+    result = await sync(me, [300]);
+    const deckRun = await prisma.run.findUniqueOrThrow({ where: { id: result.games[0]?.runId ?? "" } });
+    check("mostly Deck playtime runs on the Steam Deck", [deckRun.releaseId, await deviceOf(deckRun.id)], [deckGame.release.id, "steam-deck"]);
+
+    const other = await user();
+    await look(other);
+    await sync(other, [243470]);
+    check("a second user reuses the product", await prisma.product.count({ where: { releases: { some: { id: dogs.release.id } } } }), 1);
+
+    const compilation = await prisma.product.create({
+      data: {
+        name: "Trilogy", platformId: (await pcPlatform()).id, format: ProductFormat.DIGITAL, storefront: "Steam", region: Region.WORLDWIDE,
+        releases: { connect: [{ id: trilogyPart.release.id }, { id: otherPart.release.id }] },
+      },
+    });
+    await sync(me, [301]);
+    const trilogyCopy = await prisma.copy.findFirstOrThrow({ where: { userId: me.id, product: { releases: { some: { id: trilogyPart.release.id } } } }, include: { product: { include: { releases: true } } } });
+    check("a compilation isn't the standalone app", [trilogyCopy.productId !== compilation.id, trilogyCopy.product.releases.length], [true, 1]);
+
+    const manual = await prisma.run.create({ data: { userId: me.id, releaseId: manualGame.release.id, status: RunStatus.PLAYING } });
+    result = await sync(me, [302]);
+    const linked = await prisma.run.findUniqueOrThrow({ where: { id: manual.id } });
+    check("an existing copy-less run gets the copy", [result.games[0]?.runId, linked.copyId !== null, linked.status, linked.steamAppId], [manual.id, true, "PLAYING", null]);
+    check("and no second run is made", await prisma.run.count({ where: { userId: me.id, releaseId: manualGame.release.id } }), 1);
+
+    const tally = async () => [await prisma.product.count(), await prisma.copy.count(), await prisma.run.count()];
+    const before = await tally();
+    await sync(me, [243470, 300, 301, 302]);
+    check("syncing again adds nothing", await tally(), before);
+
+    const twice = await user();
+    await look(twice);
+    result = await sync(twice, [243470, 243470]);
+    check("a repeated app is synced once", [result.games.length, await prisma.run.count({ where: { userId: twice.id } })], [1, 1]);
+
+    const flaky = await user();
+    await look(flaky);
+    steam.failFor.add(111);
+    result = await sync(flaky, [111, 243470]);
+    const failed = result.games.find((g) => g.appId === 111);
+    check("a Steam failure is that game's error", [result.success, failed?.error !== null, failed?.runId], [true, true, null]);
+    check("and writes nothing for it", [
+      await prisma.product.count({ where: { releases: { some: { id: failing.release.id } } } }),
+      await prisma.run.count({ where: { userId: flaky.id, releaseId: failing.release.id } }),
+    ], [0, 0]);
+    check("the rest of the batch goes on", result.games.find((g) => g.appId === 243470)?.error, null);
     setSteamSyncDeps(null);
   }
 } finally {
