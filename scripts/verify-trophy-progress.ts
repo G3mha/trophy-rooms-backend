@@ -774,21 +774,28 @@ try {
 
   {
     // Four runs of one user on two releases, with ticks the filters must drop:
-    // a list that doesn't count and a Platinum
+    // a list that doesn't count, a Platinum, a DLC list g's edition lacks and
+    // a list not linked to g. f's edition includes its DLC, so that list gates.
     const f = await fixture();
     const g = await fixture();
     const onG = { user: f.user, release: g.release };
+    const fDlc = await prisma.dLC.create({ data: { gameId: f.game.id, name: "Expansion", slug: "expansion" } });
+    await prisma.edition.update({ where: { id: f.edition.id }, data: { includedDlcs: { connect: { id: fDlc.id } } } });
+    const gDlc = await prisma.dLC.create({ data: { gameId: g.game.id, name: "Expansion", slug: "expansion" } });
     const fList = await list(f, { count: 3, platinum: true });
     const fRestating = await list(f, { count: 1, counts: false });
+    const fExpansion = await list(f, { count: 1, dlcId: fDlc.id });
     const gList = await list(g, { count: 2 });
+    const gExcluded = await list(g, { count: 1, dlcId: gDlc.id });
+    const gUnlinked = await list(g, { count: 1, linked: false });
     const runs = [await newRun(f), await newRun(f), await newRun(onG), await newRun(onG)];
     await tick(runs[0].id, [...fList.achievements.slice(0, 2), ...fRestating.achievements]);
-    await tick(runs[1].id, fList.achievements);
-    await tick(runs[2].id, gList.achievements.slice(0, 1));
+    await tick(runs[1].id, [...fList.achievements, ...fExpansion.achievements]);
+    await tick(runs[2].id, [...gList.achievements.slice(0, 1), ...gExcluded.achievements, ...gUnlinked.achievements]);
     const expected = Object.fromEntries(await Promise.all(runs.map(async (row) => [row.id, await runProgress(prisma, row.id)])));
     check("runProgress on the fixture", runs.map((row) => expected[row.id]), [
-      { ticked: 2, total: 3 },
-      { ticked: 3, total: 3 },
+      { ticked: 2, total: 4 },
+      { ticked: 4, total: 4 },
       { ticked: 1, total: 2 },
       { ticked: 0, total: 2 },
     ]);
