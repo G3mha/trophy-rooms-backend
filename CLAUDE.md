@@ -4,9 +4,9 @@ GraphQL API for Trophy Rooms (Node.js, Prisma, Pothos).
 
 ## Databases
 
-The `trophy-rooms-backend` checkout's `.env` points at PRODUCTION. The `trophy-rooms-backend-catalog` worktree's `.env` points at the local database `trophy_dev` on 127.0.0.1:5499; develop there, or export a local `DATABASE_URL` and `DIRECT_URL` first. Start the local server with `scripts/local-db.sh start` (`init` creates `trophy_dev` and `trophy_test`).
+`.env` points at the local database `trophy_dev` on 127.0.0.1:5499, so the dev server, scripts and Prisma use it by default. Production's URLs are in `.env.production.local` (gitignored), which nothing loads unless a command names it. Start the local server with `scripts/local-db.sh start` (`init` creates `trophy_dev` and `trophy_test`).
 The `scripts/verify-*.ts` checks empty every table, so they run against `trophy_test` and refuse any database whose name doesn't end in `_test`. Reset it with `scripts/local-db.sh reset trophy_test`, apply the baseline with `npx prisma migrate deploy`, and pass `DATABASE_URL` and `DIRECT_URL` set to `postgresql://postgres@127.0.0.1:5499/trophy_test` in each command (see `scripts/lib/verify.ts`).
-The catalog model went live on 2026-12-12 (`docs/superpowers/plans/2026-12-12-catalog-model-5-launch.md`). Any command against production needs `~/.claude/bin/db-backup` first and `DB_BACKUP=<path>` in the command (the db-guard hook enforces this).
+The catalog model went live on 2026-12-12 (`docs/superpowers/plans/2026-12-12-catalog-model-5-launch.md`). Any command against production needs `~/.claude/bin/db-backup .env.production.local DIRECT_URL` first and `DB_BACKUP=<path>` in the command (the db-guard hook enforces this). Load production's URLs for that one command, for example `DB_BACKUP=<path> node --env-file=.env.production.local node_modules/.bin/prisma migrate deploy`.
 
 ## Required Workflow
 
