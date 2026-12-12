@@ -541,6 +541,75 @@ try {
     await ensure(fresh, 601, ["A", "B"]);
     check("known API names skip Steam", steam.calls.schema, 0);
   }
+
+  console.log("Ticks and trophies");
+  {
+    const SYNC = "mutation($ids: [Int!]!) { syncSteamGames(appIds: $ids) { success games { appId runId ticked trophyEarned error } } }";
+    type Game = { appId: number; runId: string | null; ticked: number; trophyEarned: boolean; error: string | null };
+    const syncOne = async (u: User, appId: number) => {
+      await gql(u, "{ steamSyncPreview { status } }");
+      return (await gql<{ syncSteamGames: { games: Game[] } }>(u, SYNC, { ids: [appId] })).syncSteamGames.games[0];
+    };
+    const at = (iso: string) => new Date(iso);
+    const unlock = (apiName: string, iso: string | null) => ({ apiName, achieved: iso !== null, unlockedAt: iso ? at(iso) : null });
+    const ticksOf = async (runId: string | null | undefined) =>
+      (await prisma.runAchievement.findMany({ where: { runId: runId ?? "" }, include: { achievement: true }, orderBy: { achievement: { steamApiName: "asc" } } }))
+        .map((t) => [t.achievement.steamApiName, t.earnedAt.toISOString()]);
+
+    const partial = await pcRelease(7001);
+    const whole = await pcRelease(7002);
+    const psn = await pcRelease(7003);
+    const noStats = await pcRelease(7004);
+    const { steam } = fakeDeps({ 701: 7001, 702: 7002, 703: 7003, 704: 7004 });
+    steam.owned = [owned(701, "Partial"), owned(702, "Whole"), owned(703, "Mapped"), owned(704, "No Stats", { hasStats: false })];
+    steam.schemas.set(701, [steamAch("A", "Alpha"), steamAch("B", "Beta"), steamAch("C", "Gamma")]);
+    steam.unlocks.set(701, [unlock("A", "2016-01-01T00:00:00Z"), unlock("B", "2016-02-01T00:00:00Z"), unlock("C", null)]);
+    steam.schemas.set(702, [steamAch("A", "Alpha"), steamAch("B", "Beta")]);
+    steam.unlocks.set(702, [unlock("A", "2016-01-01T00:00:00Z"), unlock("B", "2016-02-01T00:00:00Z")]);
+    const me = await user();
+
+    let game = await syncOne(me, 701);
+    check("unlocks are ticked at their unlock time", [game?.ticked, await ticksOf(game?.runId)], [2, [
+      ["A", "2016-01-01T00:00:00.000Z"], ["B", "2016-02-01T00:00:00.000Z"],
+    ]]);
+    check("a locked achievement leaves no trophy", [game?.trophyEarned, await prisma.trophy.count({ where: { userId: me.id, releaseId: partial.release.id } })], [false, 0]);
+
+    game = await syncOne(me, 702);
+    const run = await prisma.run.findUniqueOrThrow({ where: { id: game?.runId ?? "" } });
+    const trophy = await prisma.trophy.findFirst({ where: { userId: me.id, releaseId: whole.release.id } });
+    check("finishing the list earns the trophy at the last unlock", [game?.trophyEarned, run.completedAt?.toISOString(), trophy?.earnedAt.toISOString()], [
+      true, "2016-02-01T00:00:00.000Z", "2016-02-01T00:00:00.000Z",
+    ]);
+    const feed = (await gql<{ recentTrophyActivity: Array<{ releaseId: string; happenedAt: string }> }>(null, "{ recentTrophyActivity(limit: 50) { releaseId happenedAt } }")).recentTrophyActivity;
+    check("the feed shows it at its real date", feed.find((e) => e.releaseId === whole.release.id)?.happenedAt, "2016-02-01T00:00:00.000Z");
+
+    steam.unlocks.set(702, [unlock("A", "2016-01-01T00:00:00Z"), unlock("B", null)]);
+    game = await syncOne(me, 702);
+    check("a re-sync adds nothing and keeps ticks Steam now calls locked", [game?.ticked, game?.trophyEarned, (await ticksOf(game?.runId)).length], [0, false, 2]);
+
+    const dlc = await prisma.dLC.create({ data: { gameId: psn.game.id, name: "Bad Blood", slug: "bad-blood" } });
+    await listOn(psn, ["Alpha", "Beta"], { platinum: "Mapped" });
+    await prisma.achievementSet.create({
+      data: {
+        title: "Bad Blood", gameId: psn.game.id, dlcId: dlc.id, type: AchievementSetType.OFFICIAL, visibility: AchievementSetVisibility.PUBLIC,
+        releases: { connect: { id: psn.release.id } }, achievements: { create: [{ title: "Delta" }, { title: "Epsilon" }] },
+      },
+    });
+    steam.schemas.set(703, [steamAch("A", "Alpha"), steamAch("B", "Beta"), steamAch("D", "Delta"), steamAch("E", "Epsilon")]);
+    steam.unlocks.set(703, [unlock("A", "2017-01-01T00:00:00Z"), unlock("B", "2017-03-01T00:00:00Z"), unlock("D", "2017-02-01T00:00:00Z"), unlock("E", null)]);
+    game = await syncOne(me, 703);
+    check("ticks land in mapped gating and DLC lists", (await ticksOf(game?.runId)).map(([name]) => name), ["A", "B", "D"]);
+    check("the gating list alone earns the trophy", [game?.trophyEarned, (await prisma.trophy.findFirst({ where: { userId: me.id, releaseId: psn.release.id } }))?.earnedAt.toISOString()], [
+      true, "2017-03-01T00:00:00.000Z",
+    ]);
+
+    steam.calls.playerAchievements = 0;
+    steam.calls.schema = 0;
+    game = await syncOne(me, 704);
+    check("a game without stats still imports, with no achievement calls", [game?.runId !== null, game?.ticked, steam.calls.playerAchievements, steam.calls.schema], [true, 0, 0, 0]);
+    check("and no list", await prisma.achievementSet.count({ where: { gameId: noStats.game.id } }), 0);
+    setSteamSyncDeps(null);
+  }
 } finally {
   await finish();
 }

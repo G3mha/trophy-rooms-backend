@@ -11,7 +11,7 @@ import { igdbIdsForSteamApps } from "../igdb.js";
 import { logger } from "../logger.js";
 import { steamIdFor } from "../supabase.js";
 import { deviceSlugFor, listTitles, matchByTitle, statusFor, tierFor } from "./rules.js";
-import { notPlatinum } from "../trophies.js";
+import { gatingSetsWhere, notPlatinum, settleRun } from "../trophies.js";
 import { memorySyncStore, redisSyncStore, type PreviewEntry, type SyncStore } from "./store.js";
 import { steamApi, type OwnedGame, type SchemaAchievement, type SteamApi } from "./web-api.js";
 
@@ -215,7 +215,27 @@ async function importApp(db: PrismaClient, deps: SyncDeps, user: SyncUser, steam
         (await tx.copy.findFirst({ where: { userId: user.id, productId }, orderBy: { createdAt: "asc" }, select: { id: true } })) ??
         (await tx.copy.create({ data: { userId: user.id, productId }, select: { id: true } }));
       const runId = await runFor(tx, user.id, release, copy.id, game);
-      return { appId: entry.appId, runId, ticked: 0, trophyEarned: false, error: null };
+      const achieved = unlocks.filter((u) => u.achieved);
+      if (achieved.length === 0) return { appId: entry.appId, runId, ticked: 0, trophyEarned: false, error: null };
+
+      const hadTrophy = (await tx.trophy.count({ where: { userId: user.id, releaseId: release.id } })) > 0;
+      const targets = await tx.achievement.findMany({
+        where: { steamApiName: { in: achieved.map((u) => u.apiName) }, achievementSet: { releases: { some: { id: release.id } } }, ...notPlatinum },
+        select: { id: true, steamApiName: true },
+      });
+      const unlockedAt = new Map(achieved.map((u) => [u.apiName, u.unlockedAt]));
+      const { count: ticked } = await tx.runAchievement.createMany({
+        // An unlock Steam has no time for is dated now (the column's default)
+        data: targets.map((a) => ({ runId, achievementId: a.id, earnedAt: unlockedAt.get(a.steamApiName ?? "") ?? undefined })),
+        skipDuplicates: true,
+      });
+      const last = await tx.runAchievement.aggregate({
+        where: { runId, achievement: { ...notPlatinum, achievementSet: gatingSetsWhere(release.id) } },
+        _max: { earnedAt: true },
+      });
+      await settleRun(tx, runId, { completedAt: last._max.earnedAt ?? undefined });
+      const trophyEarned = !hadTrophy && (await tx.trophy.count({ where: { userId: user.id, releaseId: release.id } })) > 0;
+      return { appId: entry.appId, runId, ticked, trophyEarned, error: null };
     },
     { timeout: 30_000 }
   );
