@@ -484,6 +484,7 @@ type Mutation {
   addCopy(input: AddCopyInput!): CopyMutationResult
   addToBuylist(input: AddToBuylistInput!): BuylistMutationResult
   addToSellList(input: AddToSellListInput!): SellListMutationResult
+  blockUser(userId: ID!): ModerationResult!
   createAchievement(input: CreateAchievementInput!): CatalogMutationResult
   createAchievementSet(input: CreateAchievementSetInput!): CatalogMutationResult
   createDlc(input: CreateDlcInput!): CatalogMutationResult
@@ -520,6 +521,7 @@ type Mutation {
   setReleaseDate(date: DateTime!, region: Region!, releaseId: ID!): CatalogMutationResult
   setRunAchievement(achievementId: ID!, earned: Boolean!, runId: ID!): RunMutationResult
   setUserRole(role: UserRole!, userId: ID!): UserRoleMutationResult
+  unblockUser(userId: ID!): ModerationResult!
   updateAchievement(id: ID!, input: UpdateAchievementInput!): CatalogMutationResult
   updateAchievementSet(id: ID!, input: UpdateAchievementSetInput!): CatalogMutationResult
   updateBuylistItem(id: ID!, input: UpdateBuylistItemInput!): BuylistMutationResult
@@ -701,6 +703,7 @@ type Query {
   leaderboardByGamesPlayed(limit: Int = 10): [LeaderboardEntry!]
   leaderboardByTrophies(limit: Int = 10): [LeaderboardEntry!]
   me: User
+  myBlockedUsers: [PublicUser!]!
   myBuylist(filter: BuylistFilterInput, orderBy: BuylistOrderBy): [BuylistItem!]
   myCollection: [Copy!]
   myPlaySessions(from: DateTime, limit: Int = 200, runId: ID, to: DateTime): [PlaySession!]
@@ -1111,6 +1114,9 @@ type User {
   """
   gamesPlayedCount: Int!
   id: ID
+
+  """Whether the viewer blocked this person; false when signed out"""
+  isBlockedByMe: Boolean!
   name: String
   role: UserRole
   showcase(list: ShowcaseList!): [Game!]

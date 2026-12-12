@@ -4,6 +4,7 @@ import { hasRequiredRole } from "../../context.js";
 import { signAvatarUrl } from "../../lib/supabase.js";
 import { showcaseEligibleWhere } from "../../lib/profile.js";
 import { publicSetWhere } from "../../lib/achievement-visibility.js";
+import { isBlockedByMe } from "../../lib/moderation.js";
 import { gatingSetsWhere, notPlatinum } from "../../lib/trophies.js";
 import { ShowcaseListEnum } from "./profile.js";
 
@@ -152,6 +153,11 @@ builder.prismaObject("User", {
         }),
     }),
     stats: t.field({ type: UserStats, nullable: false, resolve: (user, _args, ctx) => userStats(ctx.prisma, user.id) }),
+    isBlockedByMe: t.boolean({
+      nullable: false,
+      description: "Whether the viewer blocked this person; false when signed out",
+      resolve: (user, _args, ctx) => isBlockedByMe(ctx, user.id),
+    }),
     createdAt: t.expose("createdAt", { type: "DateTime" }),
     updatedAt: t.expose("updatedAt", { type: "DateTime" }),
   }),

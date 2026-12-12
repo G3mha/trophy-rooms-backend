@@ -112,3 +112,6 @@ jobs:
 
       - name: Run verify-products
         run: npx tsx scripts/verify-products.ts
+
+      - name: Run verify-moderation
+        run: npx tsx scripts/verify-moderation.ts

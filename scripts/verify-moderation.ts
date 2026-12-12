@@ -1,0 +1,174 @@
+/**
+ * Check moderation: blocks and the people a viewer can't see (blocked either
+ * way, or suspended unless the viewer is an admin) across profiles, runs,
+ * trophies, buylists, the activity feeds, the leaderboards and product credit.
+ * Each section empties the database and builds its own fixtures, so sections
+ * don't depend on each other.
+ *
+ *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   npx tsx scripts/verify-moderation.ts
+ *
+ * It empties every table first. Exits non-zero if any check fails.
+ */
+
+import { Region, RunStatus, UserRole, type User } from "@prisma/client";
+import { check, finish, prisma, resetDatabase, run } from "./lib/verify.js";
+
+const HOUR = 60 * 60 * 1000;
+
+// Four people, one game with one release. ana, ben and cai each finished it
+// (a tick an hour before the trophy, so fastestCompletions counts it) and
+// have it on their buylist.
+async function fixtures() {
+  const game = await prisma.game.create({ data: { title: "Zelda", slug: "zelda", searchTitle: "zelda" } });
+  const edition = await prisma.edition.create({ data: { gameId: game.id, name: "Standard", slug: "standard", isDefault: true } });
+  const platform = await prisma.platform.create({ data: { name: "GameCube", slug: "gamecube" } });
+  const release = await prisma.release.create({ data: { editionId: edition.id, platformId: platform.id } });
+  const set = await prisma.achievementSet.create({
+    data: { gameId: game.id, title: "Trophies", releases: { connect: { id: release.id } }, achievements: { create: { title: "Done" } } },
+    include: { achievements: true },
+  });
+  const user = (supabaseId: string, role: UserRole = UserRole.USER) => prisma.user.create({ data: { supabaseId, name: supabaseId, role } });
+  const [ana, ben, cai, admin] = [await user("ana"), await user("ben"), await user("cai"), await user("admin", UserRole.ADMIN)];
+  for (const person of [ana, ben, cai]) {
+    const earnedAt = new Date();
+    const finished = await prisma.run.create({
+      data: {
+        userId: person.id,
+        releaseId: release.id,
+        status: RunStatus.COMPLETED,
+        completedAt: earnedAt,
+        achievements: { create: { achievementId: set.achievements[0].id, earnedAt: new Date(earnedAt.getTime() - HOUR) } },
+      },
+    });
+    await prisma.trophy.create({ data: { userId: person.id, releaseId: release.id, runId: finished.id, earnedAt } });
+    await prisma.buylistItem.create({ data: { userId: person.id, releaseId: release.id } });
+  }
+  return { ana, ben, cai, admin, game, platform, release };
+}
+
+type Result = { success: boolean; error: { code: string } | null };
+const RESULT = "success error { code }";
+const BLOCK = `mutation($id: ID!) { blockUser(userId: $id) { ${RESULT} } }`;
+const UNBLOCK = `mutation($id: ID!) { unblockUser(userId: $id) { ${RESULT} } }`;
+const mutate = async (user: User, source: string, id: string) =>
+  Object.values(await run<Record<string, Result>>(user, source, { id }))[0];
+const code = (result: Result) => (result.success ? "OK" : result.error?.code);
+
+type Profile = { id: string; isBlockedByMe: boolean } | null;
+const profile = async (viewer: User, id: string) =>
+  (await run<{ user: Profile }>(viewer, `query($id: ID!) { user(id: $id) { id isBlockedByMe } }`, { id })).user;
+
+// Everything of `owner` a viewer can reach through their id
+async function contentOf(viewer: User, owner: string) {
+  const data = await run<{
+    userRuns: { id: string }[];
+    userTrophies: { totalCount: number; edges: unknown[] };
+    userBuylist: { id: string }[];
+  }>(
+    viewer,
+    `query($id: ID!) {
+      userRuns(userId: $id) { id }
+      userTrophies(userId: $id) { totalCount edges { node { id } } }
+      userBuylist(userId: $id) { id }
+    }`,
+    { id: owner }
+  );
+  return { runs: data.userRuns.length, trophies: [data.userTrophies.totalCount, data.userTrophies.edges.length], buylist: data.userBuylist.length };
+}
+
+// The ids of everyone a viewer sees on each board, feed and holder list
+async function publicLists(viewer: User, gameId: string, releaseId: string) {
+  const data = await run<Record<string, { userId: string }[]> & {
+    game: { trophyHolders: { user: { id: string } }[] };
+    release: { trophies: { user: { id: string } }[] };
+  }>(
+    viewer,
+    `query($gameId: ID!, $releaseId: ID!) {
+      leaderboardByTrophies { userId }
+      leaderboardByAchievements { userId }
+      leaderboardByGamesPlayed { userId }
+      fastestCompletions { userId }
+      recentTrophyActivity { userId }
+      recentRunActivity { userId }
+      activityFeed { userId }
+      game(id: $gameId) { trophyHolders { user { id } } }
+      release(id: $releaseId) { trophies { user { id } } }
+    }`,
+    { gameId, releaseId }
+  );
+  const { game, release, ...rest } = data;
+  return {
+    ...Object.fromEntries(Object.entries(rest).map(([name, rows]) => [name, rows.map((row) => row.userId)])),
+    trophyHolders: game.trophyHolders.map((trophy) => trophy.user.id),
+    releaseTrophies: release.trophies.map((trophy) => trophy.user.id),
+  };
+}
+
+{
+  console.log("blocks and visibility");
+  await resetDatabase();
+  const { ana, ben, cai, admin, game, platform, release } = await fixtures();
+
+  check("blocking someone works", await mutate(ana, BLOCK, ben.id), { success: true, error: null });
+  check("blocking them again still works", await mutate(ana, BLOCK, ben.id), { success: true, error: null });
+  check("blocking yourself fails", code(await mutate(ana, BLOCK, ana.id)), "VALIDATION_ERROR");
+  check("blocking nobody fails", code(await mutate(ana, BLOCK, "nope")), "NOT_FOUND");
+  check("one block row", await prisma.block.count(), 1);
+
+  check("the blocked person sees the blocker as missing", await profile(ben, ana.id), null);
+  check("and none of their runs, trophies or buylist", await contentOf(ben, ana.id), { runs: 0, trophies: [0, 0], buylist: 0 });
+
+  check("the blocker sees the blocked person, marked", await profile(ana, ben.id), { id: ben.id, isBlockedByMe: true });
+  check("but none of their runs, trophies or buylist", await contentOf(ana, ben.id), { runs: 0, trophies: [0, 0], buylist: 0 });
+  check(
+    "myBlockedUsers lists them",
+    (await run<{ myBlockedUsers: { id: string }[] }>(ana, "{ myBlockedUsers { id } }")).myBlockedUsers,
+    [{ id: ben.id }]
+  );
+
+  check("someone else sees both", [await profile(cai, ana.id), await profile(cai, ben.id)], [
+    { id: ana.id, isBlockedByMe: false },
+    { id: ben.id, isBlockedByMe: false },
+  ]);
+  check("and their content", await contentOf(cai, ben.id), { runs: 1, trophies: [1, 1], buylist: 1 });
+  check("signed out, isBlockedByMe is false", (await run<{ user: Profile }>(null, `query($id: ID!) { user(id: $id) { id isBlockedByMe } }`, { id: ben.id })).user, {
+    id: ben.id,
+    isBlockedByMe: false,
+  });
+  check("an admin sees the blocked person", (await profile(admin, ben.id))?.id, ben.id);
+
+  for (const [name, ids] of Object.entries(await publicLists(cai, game.id, release.id))) check(`${name} shows them to someone else`, ids.includes(ben.id), true);
+  for (const [name, ids] of Object.entries(await publicLists(ana, game.id, release.id))) check(`${name} as the blocker leaves them out`, ids.includes(ben.id), false);
+  const top2 = (await run<{ leaderboardByTrophies: { userId: string }[] }>(ana, "{ leaderboardByTrophies(limit: 2) { userId } }")).leaderboardByTrophies;
+  check("a top 2 still has 2 rows without them", [top2.length, top2.some((row) => row.userId === ben.id)], [2, false]);
+
+  const product = await prisma.product.create({
+    data: { name: "Zelda", platformId: platform.id, format: "DISC", region: Region.NORTH_AMERICA, createdByUserId: ben.id },
+  });
+  const creator = async (viewer: User) =>
+    (await run<{ product: { createdBy: { id: string } | null } }>(viewer, `query($id: ID!) { product(id: $id) { createdBy { id } } }`, { id: product.id })).product;
+  check("a product's credit is hidden from the blocker", await creator(ana), { createdBy: null });
+  check("and shown to someone else", await creator(cai), { createdBy: { id: ben.id } });
+
+  check("blocking back works", code(await mutate(ben, BLOCK, ana.id)), "OK");
+  check("unblocking works", code(await mutate(ana, UNBLOCK, ben.id)), "OK");
+  check("unblocking again still works", code(await mutate(ana, UNBLOCK, ben.id)), "OK");
+  check("the other block stays, so they stay hidden", await profile(ana, ben.id), null);
+  check("myBlockedUsers is empty again", (await run<{ myBlockedUsers: unknown[] }>(ana, "{ myBlockedUsers { id } }")).myBlockedUsers, []);
+
+  await prisma.user.update({ where: { id: cai.id }, data: { suspendedAt: new Date() } });
+  check("a suspended person is hidden", await profile(ana, cai.id), null);
+  check("and gone from the boards", (await publicLists(ana, game.id, release.id)).leaderboardByTrophies.includes(cai.id), false);
+  check("but an admin sees them", (await profile(admin, cai.id))?.id, cai.id);
+  check("and they still see themselves", (await profile(cai, cai.id))?.id, cai.id);
+
+  await mutate(ana, BLOCK, ben.id);
+  const blocksOfAna = () => prisma.block.count({ where: { OR: [{ blockerId: ana.id }, { blockedId: ana.id }] } });
+  check("ana has blocks both ways", await blocksOfAna(), 2);
+  await prisma.user.delete({ where: { id: ana.id } });
+  check("deleting ana deletes them", await blocksOfAna(), 0);
+}
+
+await finish();
