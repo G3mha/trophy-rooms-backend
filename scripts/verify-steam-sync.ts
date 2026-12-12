@@ -12,13 +12,14 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import { PlatformKind, RunStatus } from "@prisma/client";
+import { AchievementTier, PlatformKind, RunStatus } from "@prisma/client";
 import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
 
 const { setSteamTransport, steamApi } = await import("../src/lib/steam/web-api.js");
 const { steamIdFromIdentities } = await import("../src/lib/supabase.js");
 const { igdbIdsForSteamApps, setIgdbClock, setIgdbTransport } = await import("../src/lib/igdb.js");
 const { fakeClock } = await import("./lib/igdb-fake.js");
+const rules = await import("../src/lib/steam/rules.js");
 type Call = { path: string; params: Record<string, string>; withKey: boolean };
 
 /** A Steam transport that answers every request with `body` and `status`, and records the calls. */
@@ -174,6 +175,30 @@ try {
     check("251 apps take 2 requests", bodies.length, 2);
     setIgdbTransport(null);
     setIgdbClock(null);
+  }
+
+  console.log("Sync rules");
+  {
+    const game = (playtimeMinutes: number, deckMinutes = 0, recentMinutes = 0) => ({
+      appId: 1, name: "G", playtimeMinutes, deckMinutes, recentMinutes, lastPlayedAt: null, hasStats: true,
+    });
+    const ach = (apiName: string, displayName: string) => ({ apiName, displayName, description: null, iconUrl: null, hidden: false });
+    check("titleKey folds case, accents and punctuation", rules.titleKey("Bad Blood: Déjà Vu!"), "badblooddejavu");
+    check("tiers by global percent", [5, 10, 34.9, 35, undefined].map(rules.tierFor), [
+      AchievementTier.GOLD, AchievementTier.SILVER, AchievementTier.SILVER, AchievementTier.BRONZE, AchievementTier.BRONZE,
+    ]);
+    check("mostly played on the Deck", rules.deviceSlugFor(game(600, 400)), "steam-deck");
+    check("half on the Deck stays pc", rules.deviceSlugFor(game(600, 300)), "pc");
+    check("statuses from playtime", [rules.statusFor(game(0)), rules.statusFor(game(60, 0, 30)), rules.statusFor(game(60))], [
+      RunStatus.BACKLOG, RunStatus.PLAYING, RunStatus.PAUSED,
+    ]);
+    check("a repeated display name gets its API name", rules.listTitles([ach("H1", "Hero"), ach("H2", "Hero")]), ["Hero", "Hero (H2)"]);
+    const matched = rules.matchByTitle([ach("A", "Alpha"), ach("B", "Beta"), ach("C", "Gamma")], [{ id: "1", title: "alpha" }, { id: "2", title: "BETA!" }]);
+    check("titles match by key", [[...matched.byApiName], matched.unmatched], [[["A", "1"], ["B", "2"]], ["C"]]);
+    const first = rules.matchByTitle([ach("A", "Alpha")], [{ id: "1", title: "Alpha" }, { id: "2", title: "alpha" }]);
+    check("the first of ours with a key wins", [...first.byApiName], [["A", "1"]]);
+    const once = rules.matchByTitle([ach("A", "Alpha"), ach("A2", "Alpha"), ach("J", "勝利")], [{ id: "1", title: "Alpha" }, { id: "2", title: "栄光" }]);
+    check("each of ours matches once, and empty keys never match", [[...once.byApiName], once.unmatched], [[["A", "1"]], ["A2", "J"]]);
   }
 } finally {
   await finish();
