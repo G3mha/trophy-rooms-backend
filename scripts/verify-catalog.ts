@@ -553,9 +553,9 @@ await resetDatabase();
 const orError = (error: Error) => error.message;
 type BrowseNode = { slug: string; achievementCount: number; trophyCount: number };
 type BrowsePage = { totalCount: number; pageInfo: { hasNextPage: boolean; endCursor: string }; edges: { cursor: string; node: BrowseNode }[] };
-const BROWSE = `query($orderBy: GameOrderBy, $hasAchievements: Boolean, $platformSlug: String, $search: String,
+const BROWSE = `query($orderBy: GameOrderBy, $hasAchievements: Boolean, $platformSlug: String, $search: String, $type: GameType,
   $first: Int, $after: String, $last: Int, $before: String) {
-  games(orderBy: $orderBy, hasAchievements: $hasAchievements, platformSlug: $platformSlug, search: $search,
+  games(orderBy: $orderBy, hasAchievements: $hasAchievements, platformSlug: $platformSlug, search: $search, type: $type,
     first: $first, after: $after, last: $last, before: $before) {
     totalCount pageInfo { hasNextPage endCursor } edges { cursor node { slug achievementCount trophyCount } } } }`;
 const browsePage = (variables: Record<string, unknown>) =>
@@ -595,6 +595,10 @@ const echo = await browseGame("Echo", 2);
 for (const g of [alpha, echo]) {
   await prisma.release.create({ data: { editionId: g.edition.id, platformId: browseHandheld.id } });
 }
+
+await prisma.game.update({ where: { id: echo.id }, data: { type: "MOD" } });
+check("games(type:) keeps only that type", [await browseSlugs({ type: "MOD" }), await browseSlugs({ type: "ROM_HACK" })], [["echo"], []]);
+check("games(type: BASE_GAME) leaves the mod out", await browseSlugs({ type: "BASE_GAME" }), ["alpha", "bravo", "charlie", "delta-echo"]);
 
 const listOwner = await prisma.user.create({ data: { supabaseId: "browse-owner" } });
 const player = await prisma.user.create({ data: { supabaseId: "browse-player" } });

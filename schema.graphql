@@ -684,6 +684,9 @@ type Query {
     orderBy: GameOrderBy
     platformSlug: String
     search: String
+
+    """Only games of this type (base game, fan game, ROM hack, mod)"""
+    type: GameType
   ): QueryGamesConnection
   globalSearch(limit: Int = 20, query: String!): GlobalSearchResults
   isInBuylist(productId: ID, releaseId: ID): Boolean

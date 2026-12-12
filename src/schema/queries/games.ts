@@ -1,10 +1,10 @@
-import { Prisma, type PrismaClient } from "@prisma/client";
+import { Prisma, type GameType, type PrismaClient } from "@prisma/client";
 import { builder } from "../builder.js";
 import { visibleSetWhere } from "../../lib/achievement-visibility.js";
 import { ValidationError } from "../../lib/errors.js";
 import { countGames, searchGames } from "../../lib/fulltext-search.js";
 import { trophyEligibleAchievementSql } from "../../lib/trophies.js";
-import { GameOrderBy } from "../types/game.js";
+import { GameOrderBy, GameTypeEnum } from "../types/game.js";
 
 type Db = Pick<PrismaClient, "$queryRaw">;
 
@@ -62,7 +62,7 @@ builder.queryField("achievementSets", (t) =>
 // report. The count sorts need them in SQL, so a cursor's place is found in
 // the same order the page was sorted in.
 const GAME_ROWS = Prisma.sql`
-  SELECT g.id, g.title, g."createdAt",
+  SELECT g.id, g.title, g.type, g."createdAt",
     coalesce(ac.n, 0) AS "achievementCount", coalesce(tc.n, 0) AS "trophyCount"
   FROM "Game" g
   LEFT JOIN (
@@ -91,7 +91,7 @@ const ORDERS: Record<typeof GameOrderBy.$inferType, Order> = {
   TROPHY_COUNT_DESC: { columns: sqlColumns('-"trophyCount"', "title", "id") },
 };
 
-type GamesArgs = { platformSlug?: string | null; hasAchievements?: boolean | null };
+type GamesArgs = { platformSlug?: string | null; hasAchievements?: boolean | null; type?: GameType | null };
 
 // ranked: a search's matching ids, best first
 function gamesWhere(args: GamesArgs, ranked: string[] | null): Prisma.Sql {
@@ -103,6 +103,7 @@ function gamesWhere(args: GamesArgs, ranked: string[] | null): Prisma.Sql {
       SELECT 1 FROM "Edition" e JOIN "Release" r ON r."editionId" = e.id JOIN "Platform" p ON p.id = r."platformId"
       WHERE e."gameId" = games.id AND p.slug = ${args.platformSlug})`);
   }
+  if (args.type) where.push(Prisma.sql`games.type = ${args.type}::"GameType"`);
   if (args.hasAchievements != null) {
     where.push(args.hasAchievements ? Prisma.sql`games."achievementCount" > 0` : Prisma.sql`games."achievementCount" = 0`);
   }
@@ -146,10 +147,11 @@ builder.queryField("games", (t) =>
       orderBy: t.arg({ type: GameOrderBy, description: "Omit with `search` to sort by relevance" }),
       // Whether the game has an achievement that counts toward a trophy (achievementCount > 0)
       hasAchievements: t.arg.boolean(),
+      type: t.arg({ type: GameTypeEnum, description: "Only games of this type (base game, fan game, ROM hack, mod)" }),
     },
     totalCount: async (_connection, args, ctx) => {
       // The ranked search is capped at its 1,000 best, but the total counts every match
-      if (args.search && !args.platformSlug && args.hasAchievements == null) return countGames(ctx.prisma, args.search);
+      if (args.search && !args.platformSlug && args.hasAchievements == null && !args.type) return countGames(ctx.prisma, args.search);
       const ranked = args.search ? await searchGames(ctx.prisma, args.search) : null;
       const rows = await ctx.prisma.$queryRaw<{ count: number }[]>`
         WITH games AS (${GAME_ROWS}) SELECT count(*)::int AS count FROM games WHERE ${gamesWhere(args, ranked)}`;
