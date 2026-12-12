@@ -30,6 +30,26 @@ const UpdatePlatformInput = builder.inputType("UpdatePlatformInput", {
   }),
 });
 
+// Pictures are shown as links in clients, so only web URLs of a sane size get in
+const MAX_PICTURES = 10;
+const MAX_URL_LENGTH = 2048;
+function badPictures(input: { consolePictureUrl?: string | null; promotionalPictures?: string[] | null }) {
+  const isWebUrl = (value: string) => {
+    if (value.length > MAX_URL_LENGTH) return false;
+    try {
+      return ["http:", "https:"].includes(new URL(value).protocol);
+    } catch {
+      return false;
+    }
+  };
+  const console = input.consolePictureUrl?.trim();
+  if (console && !isWebUrl(console)) return fail(ErrorCode.VALIDATION_ERROR, `The console picture must be an http(s) URL of at most ${MAX_URL_LENGTH} characters`, "consolePictureUrl");
+  const pictures = input.promotionalPictures?.map((url) => url.trim()).filter(Boolean);
+  if (pictures && pictures.length > MAX_PICTURES) return fail(ErrorCode.VALIDATION_ERROR, `At most ${MAX_PICTURES} promotional pictures`, "promotionalPictures");
+  if (pictures?.some((url) => !isWebUrl(url))) return fail(ErrorCode.VALIDATION_ERROR, `Promotional pictures must be http(s) URLs of at most ${MAX_URL_LENGTH} characters`, "promotionalPictures");
+  return null;
+}
+
 // The regions PlatformRelease.region holds
 const LAUNCH_REGIONS = ["NA", "EU", "JP", "AU", "WW", "OTHER"];
 
@@ -70,6 +90,8 @@ builder.mutationField("createPlatform", (t) =>
       if (!name) return fail(ErrorCode.VALIDATION_ERROR, "Name is required", "name");
       const slug = slugFrom(input.slug, name);
       if (!slug) return fail(ErrorCode.VALIDATION_ERROR, "Slug needs letters or numbers", "slug");
+      const badPicture = badPictures(input);
+      if (badPicture) return badPicture;
 
       try {
         const platform = await ctx.prisma.platform.create({
@@ -133,6 +155,8 @@ builder.mutationField("updatePlatform", (t) =>
 
       const name = input.name?.trim();
       if (input.name != null && !name) return fail(ErrorCode.VALIDATION_ERROR, "Name cannot be empty", "name");
+      const badPicture = badPictures(input);
+      if (badPicture) return badPicture;
       // createRelease refuses device-only platforms, so one can't keep releases
       if (input.hasReleases === false && platform._count.releases > 0) {
         const releases = countsText([[platform._count.releases, "release", "releases"]]);
