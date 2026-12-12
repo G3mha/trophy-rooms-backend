@@ -47,7 +47,7 @@ const fail = (code: ErrorCode, message: string, field: string | null = null) => 
 });
 
 const unauthorized = () =>
-  fail(ErrorCode.UNAUTHORIZED, "You must be logged in to edit your profile");
+  fail(ErrorCode.UNAUTHORIZED, "Sign in to edit your profile.");
 
 const SocialLinkInput = builder.inputType("SocialLinkInput", {
   fields: (t) => ({
@@ -90,7 +90,7 @@ builder.mutationField("updateMyProfile", (t) =>
       if (input.name !== undefined) {
         const name = input.name?.trim() || null;
         if (name && name.length > NAME_MAX_LENGTH) {
-          return fail(ErrorCode.VALIDATION_ERROR, `Name can be at most ${NAME_MAX_LENGTH} characters`, "name");
+          return fail(ErrorCode.VALIDATION_ERROR, `Name can be at most ${NAME_MAX_LENGTH} characters.`, "name");
         }
         data.name = name;
       }
@@ -98,19 +98,19 @@ builder.mutationField("updateMyProfile", (t) =>
       if (input.bio !== undefined) {
         const bio = input.bio?.trim() || null;
         if (bio && bio.length > BIO_MAX_LENGTH) {
-          return fail(ErrorCode.VALIDATION_ERROR, `Bio can be at most ${BIO_MAX_LENGTH} characters`, "bio");
+          return fail(ErrorCode.VALIDATION_ERROR, `Bio can be at most ${BIO_MAX_LENGTH} characters.`, "bio");
         }
         data.bio = bio;
       }
 
       if (input.avatarPath !== undefined) {
         if (input.avatarPath !== null && !isOwnAvatarPath(input.avatarPath, supabaseId)) {
-          return fail(ErrorCode.VALIDATION_ERROR, "That picture isn't one you uploaded", "avatarPath");
+          return fail(ErrorCode.VALIDATION_ERROR, "That picture isn’t one you uploaded.", "avatarPath");
         }
         // Old files go before the reference changes, so a failed delete
         // leaves the profile as it was instead of orphaning a file
         if (!(await pruneAvatars(supabaseId, input.avatarPath))) {
-          return fail(ErrorCode.INTERNAL_ERROR, "Couldn't update your picture. Please try again.", "avatarPath");
+          return fail(ErrorCode.INTERNAL_ERROR, "Couldn’t update your picture. Try again in a moment.", "avatarPath");
         }
         data.avatarPath = input.avatarPath;
       }
@@ -122,10 +122,10 @@ builder.mutationField("updateMyProfile", (t) =>
           if (!link.handle.trim()) continue;
           const handle = normalizeHandle(link.handle);
           if (!handle) {
-            return fail(ErrorCode.VALIDATION_ERROR, `That ${link.network} handle isn't valid`, "socialLinks");
+            return fail(ErrorCode.VALIDATION_ERROR, `That ${link.network} handle isn’t valid.`, "socialLinks");
           }
           if (newLinks.some((existing) => existing.network === link.network)) {
-            return fail(ErrorCode.VALIDATION_ERROR, `Add ${link.network} only once`, "socialLinks");
+            return fail(ErrorCode.VALIDATION_ERROR, `Add ${link.network} only once.`, "socialLinks");
           }
           newLinks.push({ network: link.network, handle });
         }
@@ -162,17 +162,17 @@ builder.mutationField("setProfileShowcase", (t) =>
       const ids = gameIds.map(String);
 
       if (ids.length > SHOWCASE_MAX_GAMES) {
-        return fail(ErrorCode.VALIDATION_ERROR, `Pick at most ${SHOWCASE_MAX_GAMES} games`, "gameIds");
+        return fail(ErrorCode.VALIDATION_ERROR, `Pick at most ${SHOWCASE_MAX_GAMES} games.`, "gameIds");
       }
       if (new Set(ids).size !== ids.length) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Each game can appear once", "gameIds");
+        return fail(ErrorCode.VALIDATION_ERROR, "Each game can appear once.", "gameIds");
       }
 
       const eligible = await ctx.prisma.game.count({
         where: { id: { in: ids }, ...showcaseEligibleWhere(list, userId) },
       });
       if (eligible !== ids.length) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Some of those games can't go in this list", "gameIds");
+        return fail(ErrorCode.VALIDATION_ERROR, "Some of those games can’t go in this list.", "gameIds");
       }
 
       await ctx.prisma.$transaction([

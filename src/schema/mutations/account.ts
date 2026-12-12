@@ -34,7 +34,7 @@ builder.mutationField("deleteMyAccount", (t) =>
           success: false,
           error: {
             code: ErrorCode.UNAUTHORIZED,
-            message: "You must be logged in to delete your account",
+            message: "Sign in to delete your account.",
             field: null,
           },
         };
@@ -78,7 +78,7 @@ builder.mutationField("deleteMyAccount", (t) =>
           success: false,
           error: {
             code: ErrorCode.INTERNAL_ERROR,
-            message: "Couldn't delete your profile picture, so nothing was deleted. Please try again.",
+            message: "Couldn’t delete your profile picture, so nothing was deleted. Try again in a moment.",
             field: null,
           },
         };
@@ -115,7 +115,7 @@ builder.mutationField("deleteMyAccount", (t) =>
           success: false,
           error: {
             code: ErrorCode.INTERNAL_ERROR,
-            message: "Account data was removed but the sign-in identity could not be deleted. Please try again.",
+            message: "Your account data was removed, but your sign-in couldn’t be deleted. Try again in a moment.",
             field: null,
           },
         };

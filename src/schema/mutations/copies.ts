@@ -75,7 +75,7 @@ const details = (input: Details) => ({
   notes: input.notes === undefined ? undefined : input.notes?.trim() || null,
 });
 
-const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "You must be logged in to manage your collection");
+const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "Sign in to manage your collection.");
 const checkDetails = (input: Details) => checkPrice(input.purchasePrice, "purchasePrice") ?? checkNotes(input.notes);
 
 builder.mutationField("addCopy", (t) =>

@@ -39,11 +39,11 @@ const UpdatePlaySessionInput = builder.inputType("UpdatePlaySessionInput", {
   }),
 });
 
-const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "You must be logged in to log play sessions");
+const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "Sign in to log play sessions.");
 const MAX_MINUTES = 1440; // a day
 const checkMinutes = (minutes: number | null | undefined) =>
   minutes != null && !(minutes >= 1 && minutes <= MAX_MINUTES)
-    ? fail(ErrorCode.VALIDATION_ERROR, `Minutes must be between 1 and ${MAX_MINUTES}`, "minutes")
+    ? fail(ErrorCode.VALIDATION_ERROR, `Minutes must be between 1 and ${MAX_MINUTES}.`, "minutes")
     : null;
 
 // Another user's run reads as missing

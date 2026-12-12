@@ -1276,8 +1276,8 @@ try {
       );
       return [result.error?.code, result.error?.message];
     };
-    check("a sold item can't be sold again", await failure(SOLD, { id: itemId, input: { salePrice: 31 } }), ["VALIDATION_ERROR", "That item is already sold"]);
-    check("or removed", await failure(REMOVE, { id: itemId }), ["VALIDATION_ERROR", "That item is already sold"]);
+    check("a sold item can't be sold again", await failure(SOLD, { id: itemId, input: { salePrice: 31 } }), ["VALIDATION_ERROR", "That item is already sold."]);
+    check("or removed", await failure(REMOVE, { id: itemId }), ["VALIDATION_ERROR", "That item is already sold."]);
     const after = await gql<{ mySellHistory: Array<{ id: string }>; sellListStats: Record<string, number>; isInSellList: boolean }>(
       f.user,
       `query($copyId: ID!) { mySellHistory { id } sellListStats { activeCount soldCount totalAskingValue totalSoldValue } isInSellList(copyId: $copyId) }`,
@@ -1296,7 +1296,7 @@ try {
       gql<{ mySellList: Array<{ id: string; status: string }> }>(f.user, `{ mySellList${status} { id status } }`).then((r) => r.mySellList);
     check("mySellList leaves a withdrawn item out, keeping sold ones", await listing(), [{ id: itemId, status: "SOLD" }]);
     check("asking for REMOVED lists it", await listing("(filter: { status: REMOVED })"), [{ id: secondItem, status: "REMOVED" }]);
-    check("a withdrawn item can't be sold: it's no longer listed", await failure(SOLD, { id: secondItem, input: {} }), ["VALIDATION_ERROR", "That item is no longer listed"]);
+    check("a withdrawn item can't be sold: it's no longer listed", await failure(SOLD, { id: secondItem, input: {} }), ["VALIDATION_ERROR", "That item is no longer listed."]);
     check("and keeps the copy", (await prisma.copy.findUnique({ where: { id: second.id } }))?.id, second.id);
     check("a removed copy can be listed again, as the same row", (await mutate<SellResult>(f.user, ADD, { input: { copyId: second.id, price: 9 } })).item?.id, secondItem);
     check("which is ACTIVE with the new price", (await prisma.sellListItem.findUniqueOrThrow({ where: { id: secondItem } })).price, 9);

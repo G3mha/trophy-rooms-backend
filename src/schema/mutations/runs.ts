@@ -68,7 +68,7 @@ const UpdateRunInput = builder.inputType("UpdateRunInput", {
   }),
 });
 
-const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "You must be logged in to manage your runs");
+const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "Sign in to manage your runs.");
 
 /**
  * Null when a run as it would be saved is valid, else the failure. Notes are
@@ -95,13 +95,13 @@ async function checkRun(
   const badNotes = checkNotes(run.notes);
   if (badNotes) return badNotes;
   if (run.startedAt && run.finishedAt && run.startedAt > run.finishedAt) {
-    return fail(ErrorCode.VALIDATION_ERROR, "A run can't finish before it starts", "finishedAt");
+    return fail(ErrorCode.VALIDATION_ERROR, "A run can’t finish before it starts.", "finishedAt");
   }
   if (run.status !== RunStatus.BACKLOG && !run.deviceId) {
-    return fail(ErrorCode.VALIDATION_ERROR, "Pick the device you play on", "deviceId");
+    return fail(ErrorCode.VALIDATION_ERROR, "Pick the device you play on.", "deviceId");
   }
   if (run.status !== RunStatus.BACKLOG && !run.method) {
-    return fail(ErrorCode.VALIDATION_ERROR, "Pick how you play it", "method");
+    return fail(ErrorCode.VALIDATION_ERROR, "Pick how you play it.", "method");
   }
   if (run.deviceId && !(await ctx.prisma.platform.findUnique({ where: { id: run.deviceId }, select: { id: true } }))) {
     return notFound("Device", "deviceId");
@@ -113,7 +113,7 @@ async function checkRun(
     });
     if (!copy) return notFound("Copy", "copyId");
     if (copy.product.releases.length === 0) {
-      return fail(ErrorCode.VALIDATION_ERROR, "That copy's product doesn't hold this release", "copyId");
+      return fail(ErrorCode.VALIDATION_ERROR, "That copy’s product doesn’t hold this release.", "copyId");
     }
   }
   return null;
@@ -214,11 +214,11 @@ builder.mutationField("setRunAchievement", (t) =>
       });
       if (!achievement) return notFound("Achievement", "achievementId");
       if (achievement.achievementSet.releases.length === 0) {
-        return fail(ErrorCode.VALIDATION_ERROR, "That achievement's list isn't linked to this run's release", "achievementId");
+        return fail(ErrorCode.VALIDATION_ERROR, "That achievement’s list isn’t linked to this run’s release.", "achievementId");
       }
       // The Platinum stands for finishing the list, so it's derived, never ticked
       if (earned && achievement.tier === AchievementTier.PLATINUM) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Tick everything else in the list to earn the Platinum", "achievementId");
+        return fail(ErrorCode.VALIDATION_ERROR, "Tick everything else in the list to earn the Platinum.", "achievementId");
       }
 
       await ctx.prisma.$transaction(async (tx) => {

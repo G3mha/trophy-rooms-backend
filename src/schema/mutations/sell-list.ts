@@ -48,16 +48,16 @@ const MarkAsSoldInput = builder.inputType("MarkAsSoldInput", {
   }),
 });
 
-const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "You must be logged in to manage your sell list");
+const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "Sign in to manage your sell list.");
 const LISTING_URL_MAX_LENGTH = 2000;
 const checkUrl = (url: string | null | undefined) =>
-  url && url.length > LISTING_URL_MAX_LENGTH ? fail(ErrorCode.VALIDATION_ERROR, "That link is too long", "listingUrl") : null;
+  url && url.length > LISTING_URL_MAX_LENGTH ? fail(ErrorCode.VALIDATION_ERROR, "That link is too long.", "listingUrl") : null;
 
 /** A write that matched nothing: a sold item is history, a removed one is no longer listed, anything else isn't mine. */
 async function missed(ctx: Context, userId: string, id: string): Promise<CatalogResult> {
   const row = await ctx.prisma.sellListItem.findFirst({ where: { id, userId }, select: { status: true } });
   if (!row) return notFound("Sell list item");
-  return fail(ErrorCode.VALIDATION_ERROR, row.status === SellListItemStatus.SOLD ? "That item is already sold" : "That item is no longer listed");
+  return fail(ErrorCode.VALIDATION_ERROR, row.status === SellListItemStatus.SOLD ? "That item is already sold." : "That item is no longer listed.");
 }
 
 builder.mutationField("addToSellList", (t) =>
@@ -82,7 +82,7 @@ builder.mutationField("addToSellList", (t) =>
       const existing = await ctx.prisma.sellListItem.findUnique({ where: { userId_copyId: { userId: user.id, copyId } } });
       if (existing?.status === SellListItemStatus.ACTIVE) return ok(existing.id);
       if (existing?.status === SellListItemStatus.SOLD) {
-        return fail(ErrorCode.ALREADY_EXISTS, "That copy is already sold", "copyId");
+        return fail(ErrorCode.ALREADY_EXISTS, "That copy is already sold.", "copyId");
       }
       try {
         // A removed listing comes back as the same row
@@ -91,7 +91,7 @@ builder.mutationField("addToSellList", (t) =>
           : await ctx.prisma.sellListItem.create({ data: { userId: user.id, copyId, ...details } });
         return ok(item.id);
       } catch (error) {
-        if (isUniqueViolation(error)) return fail(ErrorCode.ALREADY_EXISTS, "That copy is already on your sell list", "copyId");
+        if (isUniqueViolation(error)) return fail(ErrorCode.ALREADY_EXISTS, "That copy is already on your sell list.", "copyId");
         throw error;
       }
     },

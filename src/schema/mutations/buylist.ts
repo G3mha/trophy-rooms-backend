@@ -70,7 +70,7 @@ const MarkAsPurchasedInput = builder.inputType("MarkAsPurchasedInput", {
   }),
 });
 
-const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "You must be logged in to manage your buylist");
+const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "Sign in to manage your buylist.");
 
 builder.mutationField("addToBuylist", (t) =>
   t.field({
@@ -81,7 +81,7 @@ builder.mutationField("addToBuylist", (t) =>
       const productId = idOrNull(input.productId);
       const releaseId = idOrNull(input.releaseId);
       if (Boolean(productId) === Boolean(releaseId)) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Pick either a product or a release", productId ? "releaseId" : "productId");
+        return fail(ErrorCode.VALIDATION_ERROR, "Pick either a product or a release.", productId ? "releaseId" : "productId");
       }
       const invalid = checkPrice(input.targetPrice, "targetPrice") ?? checkNotes(input.notes);
       if (invalid) return invalid;
@@ -105,7 +105,7 @@ builder.mutationField("addToBuylist", (t) =>
         return { success: true, id: item.id, error: null };
       } catch (error) {
         if (isUniqueViolation(error)) {
-          return fail(ErrorCode.ALREADY_EXISTS, "That's already on your buylist", productId ? "productId" : "releaseId");
+          return fail(ErrorCode.ALREADY_EXISTS, "That’s already on your buylist.", productId ? "productId" : "releaseId");
         }
         throw error;
       }
@@ -164,16 +164,16 @@ builder.mutationField("markAsPurchased", (t) =>
       const given = idOrNull(input.productId);
       // A product item was this exact variant; buying another is a different item
       if (productId && given && given !== productId) {
-        return fail(ErrorCode.VALIDATION_ERROR, "That isn't the product on your buylist", "productId");
+        return fail(ErrorCode.VALIDATION_ERROR, "That isn’t the product on your buylist.", "productId");
       }
       if (!productId) {
         productId = given;
-        if (!productId) return fail(ErrorCode.VALIDATION_ERROR, "Pick the product you bought", "productId");
+        if (!productId) return fail(ErrorCode.VALIDATION_ERROR, "Pick the product you bought.", "productId");
         const holds = await ctx.prisma.product.findFirst({
           where: { id: productId, releases: { some: { id: item.releaseId! } } },
           select: { id: true },
         });
-        if (!holds) return fail(ErrorCode.VALIDATION_ERROR, "That product doesn't hold the release you wanted", "productId");
+        if (!holds) return fail(ErrorCode.VALIDATION_ERROR, "That product doesn’t hold the release you wanted.", "productId");
       }
       const bought = productId;
 

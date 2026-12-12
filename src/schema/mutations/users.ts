@@ -45,7 +45,7 @@ builder.mutationField("setUserRole", (t) =>
           userId: null,
           error: {
             code: ErrorCode.UNAUTHORIZED,
-            message: "You must be logged in to update roles",
+            message: "Sign in to update roles.",
             field: null,
           },
         };
@@ -57,7 +57,7 @@ builder.mutationField("setUserRole", (t) =>
           userId: null,
           error: {
             code: ErrorCode.FORBIDDEN,
-            message: "You do not have permission to update roles",
+            message: "You don’t have permission to update roles.",
             field: null,
           },
         };
@@ -71,7 +71,7 @@ builder.mutationField("setUserRole", (t) =>
           userId: null,
           error: {
             code: ErrorCode.NOT_FOUND,
-            message: `User with id "${userId}" not found`,
+            message: "Couldn’t find that user.",
             field: "userId",
           },
         };
