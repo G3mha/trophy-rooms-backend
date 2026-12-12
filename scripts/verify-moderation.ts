@@ -15,6 +15,16 @@
 import { AchievementSetType, AchievementSetVisibility, Region, RunStatus, UserRole, type User } from "@prisma/client";
 import { check, finish, prisma, resetDatabase, run } from "./lib/verify.js";
 
+const { storage } = await import("../src/lib/supabase.js");
+
+// What the buckets hold, and every delete call
+let bucketFiles: string[] = [];
+storage.listFolder = async (_bucket, folder) => bucketFiles.filter((path) => path.startsWith(`${folder}/`));
+storage.deleteObjects = async (_bucket, paths) => {
+  bucketFiles = bucketFiles.filter((path) => !paths.includes(path));
+  return true;
+};
+
 const HOUR = 60 * 60 * 1000;
 
 // Four people, one game with one release. ana, ben and cai each finished it
@@ -325,6 +335,140 @@ async function publicLists(viewer: User, gameId: string, releaseId: string) {
     (await call(ana, `mutation { createAchievement(input: { achievementSetId: "${mine.id}", title: "Fine", description: "fuck this" }) { ${FIELDS} } }`)).error?.field,
     "description"
   );
+}
+
+{
+  console.log("admin queue");
+  await resetDatabase();
+  const { ana, ben, cai, admin, platform, release } = await fixtures();
+  await prisma.user.update({ where: { id: ben.id }, data: { bio: "rude", name: "Ben", avatarPath: "ben/a.png" } });
+  const product = await prisma.product.create({
+    data: {
+      name: "Box",
+      platformId: platform.id,
+      format: "DISC",
+      region: Region.NORTH_AMERICA,
+      createdByUserId: cai.id,
+      releases: { connect: { id: release.id } },
+    },
+  });
+  await prisma.product.update({ where: { id: product.id }, data: { frontImagePath: `${product.id}/front.png`, backImagePath: `${product.id}/back.png` } });
+  bucketFiles = [`${product.id}/front.png`, `${product.id}/back.png`];
+  const at = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+  await prisma.report.createMany({
+    data: [
+      { reporterId: ana.id, userId: ben.id, reason: "OFFENSIVE", createdAt: at(3) },
+      { reporterId: cai.id, userId: ben.id, reason: "SPAM", createdAt: at(2) },
+      { reporterId: ana.id, productId: product.id, reason: "WRONG_INFO", createdAt: at(1) },
+    ],
+  });
+
+  type Group = { target: string; targetId: string; title: string; imageUrl: string | null; count: number; reasons: string[]; ownerId: string | null; ownerSuspended: boolean; gameSlug: string | null };
+  const queue = (user: User) =>
+    run<{ openReportCount: number; reportQueue: Group[] }>(
+      user,
+      `{ openReportCount reportQueue { target targetId title imageUrl count reasons ownerId ownerSuspended gameSlug } }`
+    );
+  check("a normal user sees an empty queue", await queue(ana), { openReportCount: 0, reportQueue: [] });
+  const seen = await queue(admin);
+  check("the admin counts reports, not items", seen.openReportCount, 3);
+  check(
+    "two groups, newest first, ben's holds both reasons",
+    seen.reportQueue.map((group) => [group.target, group.title, group.count, [...group.reasons].sort(), group.ownerId, group.imageUrl]),
+    [
+      ["PRODUCT", "Box", 1, ["WRONG_INFO"], cai.id, null],
+      ["USER", "Ben", 2, ["OFFENSIVE", "SPAM"], ben.id, null],
+    ]
+  );
+  const details = await run<{ reportsFor: { reason: string; reporter: { id: string } | null }[] }>(
+    admin,
+    `query($id: ID!) { reportsFor(target: USER, targetId: $id) { reason reporter { id } } }`,
+    { id: ben.id }
+  );
+  check("reportsFor lists them newest first", details.reportsFor.map((report) => [report.reason, report.reporter?.id]), [["SPAM", cai.id], ["OFFENSIVE", ana.id]]);
+  const denied = await run(ana, `{ reportsFor(target: USER, targetId: "${ben.id}") { id } }`, {}).then(
+    () => "allowed",
+    (error: Error) => error.message
+  );
+  check("a normal user can't read reportsFor", denied, "Only admins can do this");
+
+  type Moderated = { success: boolean; error: { code: string; field: string | null } | null };
+  const moderate = async (user: User, target: string, targetId: string, action: string, reason?: string) =>
+    (
+      await run<{ moderate: Moderated }>(user, `mutation($input: ModerateInput!) { moderate(input: $input) { success error { code field } } }`, {
+        input: { target, targetId, action, reason },
+      })
+    ).moderate;
+
+  check("a normal user can't moderate", (await moderate(ana, "USER", ben.id, "CLEAR_BIO")).error?.code, "FORBIDDEN");
+  check("clearing a bio works", (await moderate(admin, "USER", ben.id, "CLEAR_BIO")).success, true);
+  check("ben's bio is gone, his name stays", (await prisma.user.findUniqueOrThrow({ where: { id: ben.id } })).bio, null);
+  check(
+    "his reports are closed as actioned",
+    (await prisma.report.findMany({ where: { userId: ben.id } })).map((report) => [report.status, report.resolution, report.resolvedById]),
+    [["ACTIONED", "Cleared bio", admin.id], ["ACTIONED", "Cleared bio", admin.id]]
+  );
+  check("one open report left", (await queue(admin)).openReportCount, 1);
+  check("an action that doesn't fit is refused", await moderate(admin, "PRODUCT", product.id, "CLEAR_NAME"), {
+    success: false,
+    error: { code: "VALIDATION_ERROR", field: "action" },
+  });
+
+  check("removing product photos works", (await moderate(admin, "PRODUCT", product.id, "REMOVE_PRODUCT_PHOTOS")).success, true);
+  const photoless = await prisma.product.findUniqueOrThrow({ where: { id: product.id } });
+  check("both paths cleared", [photoless.frontImagePath, photoless.backImagePath], [null, null]);
+  check("the bucket folder is empty", bucketFiles, []);
+
+  // A release gated by an official list ana finished and a public custom list she hasn't
+  const game2 = await prisma.game.create({ data: { title: "Mario", slug: "mario", searchTitle: "mario" } });
+  const edition2 = await prisma.edition.create({ data: { gameId: game2.id, name: "Standard", slug: "standard", isDefault: true } });
+  const release2 = await prisma.release.create({ data: { editionId: edition2.id, platformId: platform.id } });
+  const official = await prisma.achievementSet.create({
+    data: { gameId: game2.id, title: "Official", type: AchievementSetType.OFFICIAL, releases: { connect: { id: release2.id } }, achievements: { create: { title: "One" } } },
+    include: { achievements: true },
+  });
+  const custom = await prisma.achievementSet.create({
+    data: {
+      gameId: game2.id,
+      title: "Mine",
+      type: AchievementSetType.CUSTOM,
+      visibility: AchievementSetVisibility.PUBLIC,
+      createdByUserId: ben.id,
+      releases: { connect: { id: release2.id } },
+      achievements: { create: { title: "Hard" } },
+    },
+  });
+  const anaRun = await prisma.run.create({
+    data: { userId: ana.id, releaseId: release2.id, status: RunStatus.PLAYING, achievements: { create: { achievementId: official.achievements[0].id } } },
+  });
+  await prisma.report.create({ data: { reporterId: ana.id, achievementSetId: custom.id, reason: "OTHER" } });
+  const listGroup = (await queue(admin)).reportQueue.find((group) => group.target === "LIST");
+  check("a list group has its game slug and owner", [listGroup?.title, listGroup?.gameSlug, listGroup?.ownerId], ["Mine", "mario", ben.id]);
+  check("her run isn't complete yet", (await prisma.run.findUniqueOrThrow({ where: { id: anaRun.id } })).completedAt, null);
+  check("making the list private works", (await moderate(admin, "LIST", custom.id, "MAKE_LIST_PRIVATE")).success, true);
+  check("the list is private", (await prisma.achievementSet.findUniqueOrThrow({ where: { id: custom.id } })).visibility, "PRIVATE");
+  check("ana's run is complete", (await prisma.run.findUniqueOrThrow({ where: { id: anaRun.id } })).completedAt !== null, true);
+
+  await prisma.report.create({ data: { reporterId: ana.id, userId: ben.id, reason: "OTHER" } });
+  check("suspending the owner works", (await moderate(admin, "USER", ben.id, "SUSPEND_OWNER", "Spam")).success, true);
+  const suspended = await prisma.user.findUniqueOrThrow({ where: { id: ben.id } });
+  check("ben is suspended with the reason", [suspended.suspendedAt !== null, suspended.suspensionReason], [true, "Spam"]);
+  check(
+    "his new report closed as Suspended",
+    (await prisma.report.findMany({ where: { userId: ben.id, resolution: "Suspended" } })).map((report) => report.status),
+    ["ACTIONED"]
+  );
+
+  await prisma.product.delete({ where: { id: product.id } });
+  check("an item deleted since the queue loaded is NOT_FOUND", (await moderate(admin, "PRODUCT", product.id, "DISMISS")).error?.code, "NOT_FOUND");
+
+  const other = await prisma.product.create({
+    data: { name: "Other", platformId: platform.id, format: "DISC", region: Region.NORTH_AMERICA, releases: { connect: { id: release.id } } },
+  });
+  check("suspending an item with no owner is refused", (await moderate(admin, "PRODUCT", other.id, "SUSPEND_OWNER")).error?.code, "VALIDATION_ERROR");
+  await prisma.report.create({ data: { reporterId: cai.id, productId: other.id, reason: "SPAM" } });
+  await prisma.user.delete({ where: { id: cai.id } });
+  check("a deleted reporter leaves the report, anonymous", (await prisma.report.findMany({ where: { productId: other.id } })).map((report) => report.reporterId), [null]);
 }
 
 await finish();
