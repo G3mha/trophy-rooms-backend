@@ -15,6 +15,22 @@
 import { PlatformKind, RunStatus } from "@prisma/client";
 import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
 
+const { setSteamTransport, steamApi } = await import("../src/lib/steam/web-api.js");
+type Call = { path: string; params: Record<string, string>; withKey: boolean };
+
+/** A Steam transport that answers every request with `body` and `status`, and records the calls. */
+function scripted(body: unknown, status = 200) {
+  const calls: Call[] = [];
+  setSteamTransport({
+    get: async (path, params, withKey) => {
+      calls.push({ path, params, withKey });
+      return { status, body };
+    },
+  });
+  return calls;
+}
+const json = (value: unknown) => JSON.parse(JSON.stringify(value));
+
 let counter = 0;
 const n = () => ++counter;
 
@@ -64,6 +80,72 @@ try {
     check("a manual run's start is in the feed", ids.includes(`run-${manual.id}-started`), true);
     check("a run created by sync isn't", ids.includes(`run-${synced.id}-started`), false);
     await steamDeck();
+  }
+
+  console.log("Steam Web API");
+  {
+    let calls = scripted({
+      response: {
+        game_count: 1,
+        games: [
+          { appid: 243470, name: "Watch_Dogs", playtime_forever: 600, playtime_deck_forever: 400, playtime_2weeks: 30, rtime_last_played: 1700000000, has_community_visible_stats: true },
+        ],
+      },
+    });
+    check("ownedGames reads a game", json(await steamApi.ownedGames("76561197960287930")), json([
+      { appId: 243470, name: "Watch_Dogs", playtimeMinutes: 600, deckMinutes: 400, recentMinutes: 30, lastPlayedAt: new Date(1700000000 * 1000), hasStats: true },
+    ]));
+    check("ownedGames asks with the key, app info and free games", [calls[0]?.path, calls[0]?.params, calls[0]?.withKey], [
+      "IPlayerService/GetOwnedGames/v1/",
+      { steamid: "76561197960287930", include_appinfo: "1", include_played_free_games: "1" },
+      true,
+    ]);
+
+    scripted({ response: { games: [{ appid: 1, name: "Bare", playtime_forever: 5, rtime_last_played: 0 }] } });
+    check("missing fields read as zero, false and null", json(await steamApi.ownedGames("1")), json([
+      { appId: 1, name: "Bare", playtimeMinutes: 5, deckMinutes: 0, recentMinutes: 0, lastPlayedAt: null, hasStats: false },
+    ]));
+
+    scripted({ response: {} });
+    check("no games list gives null", await steamApi.ownedGames("1"), null);
+
+    calls = scripted({
+      playerstats: {
+        achievements: [
+          { apiname: "A", achieved: 1, unlocktime: 1600000000 },
+          { apiname: "B", achieved: 0, unlocktime: 0 },
+          { apiname: "C", achieved: 1, unlocktime: 0 },
+        ],
+      },
+    });
+    check("playerAchievements reads unlocks, locked ones and undated unlocks", json(await steamApi.playerAchievements("1", 243470)), json([
+      { apiName: "A", achieved: true, unlockedAt: new Date(1600000000000) },
+      { apiName: "B", achieved: false, unlockedAt: null },
+      { apiName: "C", achieved: true, unlockedAt: null },
+    ]));
+    check("playerAchievements asks for the app", [calls[0]?.path, calls[0]?.params], [
+      "ISteamUserStats/GetPlayerAchievements/v1/",
+      { steamid: "1", appid: "243470" },
+    ]);
+
+    scripted({ game: { availableGameStats: { achievements: [{ name: "A", displayName: "Alpha", description: "d", hidden: 0, icon: "https://x/a.jpg" }] } } });
+    check("schema reads achievements", await steamApi.schema(243470), [
+      { apiName: "A", displayName: "Alpha", description: "d", iconUrl: "https://x/a.jpg", hidden: false },
+    ]);
+    scripted({ game: {} });
+    check("schema without achievements is empty", await steamApi.schema(1), []);
+
+    calls = scripted({ achievementpercentages: { achievements: [{ name: "A", percent: "12.5" }] } });
+    check("globalPercentages reads percents", [...(await steamApi.globalPercentages(243470))], [["A", 12.5]]);
+    check("globalPercentages goes without the key", [calls[0]?.path, calls[0]?.params, calls[0]?.withKey], [
+      "ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/",
+      { gameid: "243470" },
+      false,
+    ]);
+
+    scripted({}, 500);
+    check("a 500 rejects with the status", await steamApi.schema(1).then(() => "resolved", (error: Error) => error.message.includes("500")), true);
+    setSteamTransport(null);
   }
 } finally {
   await finish();
