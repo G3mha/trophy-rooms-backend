@@ -33,3 +33,6 @@ npm-debug.log*
 # Test coverage
 coverage/
 secrets/
+
+# Catalog rebuild runs (scripts/rebuild-catalog.sh)
+.rebuild/

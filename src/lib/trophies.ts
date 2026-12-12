@@ -3,15 +3,12 @@ import {
   AchievementSetVisibility,
   AchievementTier,
   Prisma,
-  type PrismaClient,
 } from "@prisma/client";
 
-// Every settle step takes a transaction client too, so a script can dry-run
-// it inside a transaction and roll back (scripts/settle-trophies.ts)
 type Db = Prisma.TransactionClient;
 
 /**
- * Achievement sets that count towards a game's trophy: official and
+ * Achievement sets that count towards a release's trophy: official and
  * completionist sets, plus custom sets their creator has made public, less
  * any set whose `countsTowardTrophy` has been cleared.
  *
@@ -34,8 +31,9 @@ type Db = Prisma.TransactionClient;
  * only ever raise the bar, never lower it, which is why the escape hatch is
  * an explicit flag rather than a rule the data can trip on its own.
  *
- * Both the earned and the total side of progress read this same filter
- * (queries/game-progress.ts), so they cannot drift apart.
+ * Both the ticked and the total side of progress read this same filter
+ * (through gatingSetsWhere, in runProgress and the batched Run.progress), so
+ * they cannot drift apart.
  */
 export const trophyEligibleSetWhere = {
   countsTowardTrophy: true,
@@ -50,9 +48,10 @@ export const trophyEligibleSetWhere = {
  *
  * A list's Platinum-tier achievement is the trophy itself, under the game's
  * own name ("Jump Up, Super Star!"). It stands for finishing everything else,
- * so it is derived: awardTrophyIfComplete completes it for the player, and
- * neither progress nor the trophy rule counts it. Counting it would make the
- * trophy require a tick that means "you have the trophy".
+ * so it is derived: the release's Trophy stands for it, it can't be ticked by
+ * hand (setRunAchievement refuses), and neither progress nor the trophy rule
+ * counts it. Counting it would make the trophy require a tick that means "you
+ * have the trophy".
  *
  * Spread this into every Achievement filter that feeds progress or awarding,
  * next to trophyEligibleSetWhere on the set.
@@ -60,6 +59,15 @@ export const trophyEligibleSetWhere = {
 export const notPlatinum = {
   tier: { not: AchievementTier.PLATINUM },
 } satisfies Prisma.AchievementWhereInput;
+
+/**
+ * trophyEligibleSetWhere and notPlatinum in SQL, for the games sort by
+ * achievement count, which Prisma can't express. Expects the set as `s` and
+ * the achievement as `a`. Keep it in step with the two above.
+ */
+export const trophyEligibleAchievementSql = Prisma.sql`s."countsTowardTrophy"
+  AND (s.type IN ('OFFICIAL', 'COMPLETIONIST') OR (s.type = 'CUSTOM' AND s.visibility = 'PUBLIC'))
+  AND a.tier <> 'PLATINUM'`;
 
 /**
  * How to list a game's sets: the ones that count towards its trophy first, so
@@ -70,207 +78,167 @@ export const trophySetsFirstOrderBy = [
   { title: "asc" },
 ] satisfies Prisma.AchievementSetOrderByWithRelationInput[];
 
-type TrophyGameCandidate = {
-  id: string;
-  releaseDate: Date | null;
-  createdAt: Date;
-};
-
 /**
- * Pick which of a family's games carry a user's trophy for completing it.
+ * The lists a release's trophy asks for: eligible lists linked to the release,
+ * and for a DLC's list only when the release's Edition includes that DLC (so a
+ * GOTY edition's trophy needs the expansion, the standard one's doesn't).
  *
- * Achievements belong to the GameFamily but trophies belong to a Game, so
- * awarding one per platform game made a three-platform release count as three
- * trophies. A trophy goes on each edition the user has in their library. A
- * user who never added the game still earns one trophy, on the family's
- * earliest release.
+ * trophyEligibleSetWhere carries its own OR, so it goes in an AND rather than
+ * being spread next to the DLC condition.
  */
-export function pickTrophyGames<T extends TrophyGameCandidate>(
-  games: T[],
-  libraryGameIds: ReadonlySet<string>
-): T[] {
-  const inLibrary = games.filter((game) => libraryGameIds.has(game.id));
-  if (inLibrary.length > 0) return inLibrary;
+export function gatingSetsWhere(releaseId: string): Prisma.AchievementSetWhereInput {
+  return {
+    AND: [
+      trophyEligibleSetWhere,
+      { releases: { some: { id: releaseId } } },
+      {
+        OR: [
+          { dlcId: null },
+          { dlc: { editions: { some: { releases: { some: { id: releaseId } } } } } },
+        ],
+      },
+    ],
+  };
+}
 
-  const [earliest] = [...games].sort(compareByRelease);
-  return earliest ? [earliest] : [];
+type Progress = { ticked: number; total: number };
+
+/** How many of a run's achievements are ticked, out of all the release's gating ones. */
+export async function runProgress(db: Db, runId: string): Promise<Progress> {
+  const run = await db.run.findUniqueOrThrow({ where: { id: runId }, select: { releaseId: true } });
+  const achievement = { achievementSet: gatingSetsWhere(run.releaseId), ...notPlatinum };
+  const [ticked, total] = await Promise.all([
+    db.runAchievement.count({ where: { runId, achievement } }),
+    db.achievement.count({ where: achievement }),
+  ]);
+  return { ticked, total };
+}
+
+type ProgressRequest = { run: { id: string; releaseId: string }; resolve: (progress: Progress) => void; reject: (error: unknown) => void };
+
+/**
+ * runProgress for many runs at once, with the same filters: one grouped count
+ * of ticks for all of them, and one gating total per distinct release.
+ */
+async function batchProgress(db: Db, runs: { id: string; releaseId: string }[]): Promise<Map<string, Progress>> {
+  const releaseIds = [...new Set(runs.map((run) => run.releaseId))];
+  const [ticks, totals] = await Promise.all([
+    db.runAchievement.groupBy({
+      by: ["runId"],
+      where: {
+        runId: { in: runs.map((run) => run.id) },
+        OR: releaseIds.map((releaseId) => ({
+          run: { releaseId },
+          achievement: { achievementSet: gatingSetsWhere(releaseId), ...notPlatinum },
+        })),
+      },
+      _count: { _all: true },
+    }),
+    Promise.all(
+      releaseIds.map((releaseId) => db.achievement.count({ where: { achievementSet: gatingSetsWhere(releaseId), ...notPlatinum } }))
+    ),
+  ]);
+  const ticked = new Map(ticks.map((row) => [row.runId, row._count._all]));
+  const total = new Map(releaseIds.map((releaseId, index) => [releaseId, totals[index]]));
+  return new Map(runs.map((run) => [run.id, { ticked: ticked.get(run.id) ?? 0, total: total.get(run.releaseId) ?? 0 }]));
+}
+
+// One queue per request context. Results aren't cached, so a mutation that
+// ticks and then reads progress in the same request sees the new count.
+const progressQueues = new WeakMap<object, ProgressRequest[]>();
+
+/**
+ * Run.progress for GraphQL: every run a request resolves in the same turn of
+ * the event loop is answered by one batchProgress call instead of three
+ * queries each. Single-run callers (settling) keep using runProgress.
+ */
+export function loadRunProgress(ctx: { prisma: Db }, run: { id: string; releaseId: string }): Promise<Progress> {
+  return new Promise((resolve, reject) => {
+    let batch = progressQueues.get(ctx);
+    if (!batch) {
+      const requests: ProgressRequest[] = (batch = []);
+      progressQueues.set(ctx, requests);
+      setImmediate(() => {
+        progressQueues.delete(ctx);
+        batchProgress(ctx.prisma, requests.map((request) => request.run)).then(
+          (progress) => requests.forEach((request) => request.resolve(progress.get(request.run.id)!)),
+          (error) => requests.forEach((request) => request.reject(error))
+        );
+      });
+    }
+    batch.push({ run, resolve, reject });
+  });
 }
 
 /**
- * Award a user the family's trophy once every trophy-eligible achievement in
- * it is complete. Achievements belong to the GameFamily but trophies belong to
- * a Game, so pickTrophyGames decides which editions carry it. Safe to call
- * again: existing trophies are skipped.
+ * Keeps one user's Trophy for a release on their earliest complete run (oldest
+ * completedAt, then createdAt, then id), with earnedAt equal to that run's
+ * completedAt, or gone when no run is complete. The upsert on (userId,
+ * releaseId) is what stops two concurrent completions making two rows.
  */
-export async function awardTrophyIfComplete(
-  prisma: Db,
-  userId: string,
-  gameFamilyId: string
-): Promise<void> {
-  const eligibleSet = { gameFamilyId, ...trophyEligibleSetWhere };
-  const eligible = { ...notPlatinum, achievementSet: eligibleSet };
-  const totalAchievements = await prisma.achievement.count({ where: eligible });
-  if (totalAchievements === 0) return;
-
-  const completedCount = await prisma.userAchievement.count({
-    where: { userId, achievement: eligible },
+async function settleTrophy(db: Db, userId: string, releaseId: string): Promise<void> {
+  const earliest = await db.run.findFirst({
+    where: { userId, releaseId, completedAt: { not: null } },
+    orderBy: [{ completedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    select: { id: true, completedAt: true },
   });
-  if (completedCount < totalAchievements) return;
-
-  const gamesInFamily = await prisma.game.findMany({
-    where: { gameFamilyId },
-    select: {
-      id: true,
-      releaseDate: true,
-      createdAt: true,
-      userGames: { where: { userId }, select: { id: true } },
-    },
-  });
-  const libraryGameIds = new Set(
-    gamesInFamily.filter((game) => game.userGames.length > 0).map((game) => game.id)
-  );
-
-  await prisma.trophy.createMany({
-    data: pickTrophyGames(gamesInFamily, libraryGameIds).map((game) => ({ userId, gameId: game.id })),
-    skipDuplicates: true,
-  });
-
-  // The Platinum is the trophy, so it is completed along with it
-  const platinum = await prisma.achievement.findMany({
-    where: { tier: AchievementTier.PLATINUM, achievementSet: eligibleSet },
-    select: { id: true },
-  });
-  if (platinum.length > 0) {
-    await prisma.userAchievement.createMany({
-      data: platinum.map((achievement) => ({ userId, achievementId: achievement.id })),
-      skipDuplicates: true,
-    });
-  }
-}
-
-/**
- * Settle a family's trophies after it lost achievements that counted: a list
- * stopped counting or was deleted, or achievements were removed from one.
- */
-export async function settleTrophiesAfterRemoval(
-  prisma: Db,
-  gameFamilyId: string
-): Promise<void> {
-  const eligibleSet = { gameFamilyId, ...trophyEligibleSetWhere };
-  const eligible = { ...notPlatinum, achievementSet: eligibleSet };
-  const total = await prisma.achievement.count({ where: eligible });
-
-  if (total === 0) {
-    // A game with nothing left to finish has no trophy, or publishing a
-    // one-achievement list and withdrawing it would leave one behind
-    await prisma.trophy.deleteMany({ where: { game: { gameFamilyId } } });
-    // The Platinum is the trophy, so it goes with it
-    await prisma.userAchievement.deleteMany({
-      where: { achievement: { tier: AchievementTier.PLATINUM, achievementSet: eligibleSet } },
-    });
+  if (!earliest?.completedAt) {
+    await db.trophy.deleteMany({ where: { userId, releaseId } });
     return;
   }
-
-  // A shorter bar can finish the game for players who will never tick again.
-  // Holders finished a longer one, so they are left alone.
-  const finished = await prisma.userAchievement.groupBy({
-    by: ["userId"],
-    where: {
-      achievement: eligible,
-      user: { trophies: { none: { game: { gameFamilyId } } } },
-    },
-    having: { achievementId: { _count: { gte: total } } },
+  const data = { runId: earliest.id, earnedAt: earliest.completedAt };
+  await db.trophy.upsert({
+    where: { userId_releaseId: { userId, releaseId } },
+    create: { userId, releaseId, ...data },
+    update: data,
   });
-  for (const { userId } of finished) {
-    await awardTrophyIfComplete(prisma, userId, gameFamilyId);
-  }
 }
 
 /**
- * Settle a family's trophies after a script changed its lists. Scripts write
- * through Prisma, not the GraphQL mutations, so they skip the settle step the
- * mutations run. Call this once per touched family after any script adds,
- * deletes or edits a list or its achievements, or flips countsTowardTrophy.
+ * Sets a run's completedAt when its progress reaches 100%, then settles its
+ * Trophy. Safe to call after every tick or untick, and again with nothing
+ * changed.
  *
- * It does what the mutations do on a removal, for the whole family at once:
- * Platinums ticked in lists that no longer count are dropped, then
- * settleTrophiesAfterRemoval awards players a shorter bar finished and
- * removes trophies from a family left with nothing to finish. Like the
- * mutations, a longer bar never revokes a trophy someone holds. Safe to run
- * again: a settled family is left unchanged.
+ * completedAt is only cleared when `unticked` is true, so a raised bar (a new
+ * list, a longer list, countsTowardTrophy turned on) never takes a trophy
+ * away from someone who holds it; only the user unticking a gating item can.
+ * The untick mutation passes `{ unticked: true }` only when it removed a tick
+ * from one of the release's gating lists that isn't Platinum-tier; every
+ * other caller, including settleReleaseTrophies, leaves it off. A release
+ * with no gating lists never completes. The run's status is not looked at:
+ * COMPLETED means the game was finished, not that every list is.
  */
-export async function settleFamilyTrophies(prisma: Db, gameFamilyId: string): Promise<void> {
-  // Ticks only reach Platinums in lists that count, so these would be stuck
-  await prisma.userAchievement.deleteMany({
-    where: {
-      achievement: {
-        tier: AchievementTier.PLATINUM,
-        achievementSet: { gameFamilyId, NOT: trophyEligibleSetWhere },
-      },
-    },
+export async function settleRun(db: Db, runId: string, options: { unticked?: boolean } = {}): Promise<void> {
+  const run = await db.run.findUnique({
+    where: { id: runId },
+    select: { userId: true, releaseId: true, completedAt: true },
   });
-  await settleTrophiesAfterRemoval(prisma, gameFamilyId);
+  if (!run) return;
+  const { ticked, total } = await runProgress(db, runId);
+  const complete = total > 0 && ticked === total;
+  if (complete && !run.completedAt) {
+    await db.run.update({ where: { id: runId }, data: { completedAt: new Date() } });
+  } else if (!complete && run.completedAt && options.unticked) {
+    await db.run.update({ where: { id: runId }, data: { completedAt: null } });
+  }
+  await settleTrophy(db, run.userId, run.releaseId);
 }
 
-// Earliest release first, undated games last; createdAt and id keep the pick
-// stable between the mutation and the cleanup script
-function compareByRelease(a: TrophyGameCandidate, b: TrophyGameCandidate): number {
-  const aRelease = a.releaseDate?.getTime() ?? Number.POSITIVE_INFINITY;
-  const bRelease = b.releaseDate?.getTime() ?? Number.POSITIVE_INFINITY;
-  if (aRelease !== bRelease) return aRelease - bRelease;
-  const byCreated = a.createdAt.getTime() - b.createdAt.getTime();
-  if (byCreated !== 0) return byCreated;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+/**
+ * Settles every run of a release. Callers run it after a list or achievement
+ * is removed or edited, after countsTowardTrophy changes, or after an
+ * Edition's included DLCs change. Adding a list doesn't call it, so existing
+ * trophies stay.
+ */
+export async function settleReleaseTrophies(db: Db, releaseId: string): Promise<void> {
+  const runs = await db.run.findMany({ where: { releaseId }, select: { id: true } });
+  for (const { id } of runs) await settleRun(db, id);
 }
 
-// A user earns one trophy per game family, but it is stored on each of their
-// library editions (pickTrophyGames), so counts of finished games go through
-// families: distinct families per user, distinct users per family. Counting
-// Trophy rows would count a game twice for someone who owns two editions.
-
-/** Finished games (distinct families with a trophy) per user. */
-export async function countFinishedGames(
-  prisma: PrismaClient,
-  userIds: string[]
-): Promise<Map<string, number>> {
-  if (userIds.length === 0) return new Map();
-  const rows = await prisma.$queryRaw<Array<{ userId: string; count: number }>>`
-    SELECT t."userId", COUNT(DISTINCT g."gameFamilyId")::int AS count
-    FROM "Trophy" t
-    JOIN "Game" g ON g.id = t."gameId"
-    WHERE t."userId" IN (${Prisma.join(userIds)})
-    GROUP BY t."userId"
-  `;
-  return new Map(rows.map((row) => [row.userId, row.count]));
-}
-
-/** Users with the most finished games, most first. */
-export async function topUsersByFinishedGames(
-  prisma: PrismaClient,
-  limit: number
-): Promise<Array<{ userId: string; count: number }>> {
-  return prisma.$queryRaw<Array<{ userId: string; count: number }>>`
-    SELECT t."userId", COUNT(DISTINCT g."gameFamilyId")::int AS count
-    FROM "Trophy" t
-    JOIN "Game" g ON g.id = t."gameId"
-    GROUP BY t."userId"
-    ORDER BY count DESC, t."userId" ASC
-    LIMIT ${limit}
-  `;
-}
-
-/** Players who finished each family (distinct users with a trophy on any of its editions). */
-export async function countTrophyHolders(
-  prisma: PrismaClient,
-  familyIds: string[]
-): Promise<Map<string, number>> {
-  if (familyIds.length === 0) return new Map();
-  const rows = await prisma.$queryRaw<Array<{ familyId: string; count: number }>>`
-    SELECT g."gameFamilyId" AS "familyId", COUNT(DISTINCT t."userId")::int AS count
-    FROM "Trophy" t
-    JOIN "Game" g ON g.id = t."gameId"
-    WHERE g."gameFamilyId" IN (${Prisma.join(familyIds)})
-    GROUP BY g."gameFamilyId"
-  `;
-  return new Map(rows.map((row) => [row.familyId, row.count]));
+/**
+ * After a run row is deleted: Trophy.run cascades, so the trophy went with the
+ * run. Puts it back on the earliest remaining complete run, or leaves none.
+ */
+export async function settleAfterRunDeleted(db: Db, userId: string, releaseId: string): Promise<void> {
+  await settleTrophy(db, userId, releaseId);
 }

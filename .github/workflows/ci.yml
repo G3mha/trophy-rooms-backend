@@ -41,13 +41,17 @@ jobs:
       - name: Build
         run: npm run build
 
-      # The build rewrites tracked generated sources (src/generated/pothos-types.ts).
+      # Rewrites schema.graphql, which the check below then compares to the committed copy.
+      - name: Print GraphQL schema
+        run: npm run schema:print
+
+      # The build and schema:print rewrite tracked generated files (src/generated/pothos-types.ts, schema.graphql).
       # A dirty tree here means the committed copy is stale - typically a Prisma
       # schema change that was not regenerated.
       - name: Check generated files are up to date
         run: |
           if ! git diff --quiet; then
-            echo "::error::Build changed tracked files. Run 'npm run build' and commit the result."
+            echo "::error::Build changed tracked files. Run 'npm run build && npm run schema:print' and commit the result."
             git diff --stat
             git diff
             exit 1
@@ -65,7 +69,7 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: trophy_verify
+          POSTGRES_DB: trophy_test
         ports:
           - 5432:5432
         options: >-
@@ -75,8 +79,9 @@ jobs:
           --health-retries 10
 
     env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/trophy_verify
-      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/trophy_verify
+      # The verify scripts refuse a database whose name doesn't end in _test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/trophy_test
+      DIRECT_URL: postgresql://postgres:postgres@localhost:5432/trophy_test
 
     steps:
       - uses: actions/checkout@v4
@@ -94,8 +99,19 @@ jobs:
       - name: Generate Prisma client
         run: npx prisma generate
 
+      # The migrations, not a schema push: push can't create the generated search column
       - name: Create the schema
-        run: npx prisma db push --skip-generate
+        run: npx prisma migrate deploy
 
       - name: Run verify-trophy-progress
         run: npx tsx scripts/verify-trophy-progress.ts
+
+      # Each script empties the database first, so they share it
+      - name: Run verify-catalog
+        run: npx tsx scripts/verify-catalog.ts
+
+      - name: Run verify-products
+        run: npx tsx scripts/verify-products.ts
+
+      - name: Run verify-moderation
+        run: npx tsx scripts/verify-moderation.ts

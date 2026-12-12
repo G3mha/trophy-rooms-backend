@@ -1,151 +1,68 @@
-import { GameStatus } from "@prisma/client";
 import { builder, MutationErrorRef } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
+import { PlaySessionObject } from "../types/play-sessions.js";
+import { checkNotes, cleanNotes, fail, idOrNull, notFound, ok, type CatalogResult } from "./catalog.js";
 
-const PlaySessionMutationResult = builder.objectRef<{
-  success: boolean;
-  playSessionId: string | null;
-  error: { code: ErrorCode; message: string; field: string | null } | null;
-}>("PlaySessionMutationResult");
+// Play sessions are a journal of time on a run. They never tick achievements or
+// settle trophies; that stays with setRunAchievement.
+const PlaySessionMutationResult = builder.objectRef<CatalogResult>("PlaySessionMutationResult");
 
 PlaySessionMutationResult.implement({
   fields: (t) => ({
     success: t.exposeBoolean("success"),
-    playSession: t.prismaField({
-      type: "PlaySession",
+    // Not a prismaField: failures return null, which would leave its query unused
+    session: t.field({
+      type: PlaySessionObject,
       nullable: true,
-      resolve: async (query, result, _args, ctx) => {
-        if (!result.playSessionId) return null;
-        return ctx.prisma.playSession.findUnique({
-          ...query,
-          where: { id: result.playSessionId },
-        });
-      },
+      resolve: (result, _args, ctx) =>
+        result.id && ctx.user ? ctx.prisma.playSession.findFirst({ where: { id: result.id, run: { userId: ctx.user.id } } }) : null,
     }),
-    error: t.field({
-      type: MutationErrorRef,
-      nullable: true,
-      resolve: (result) => result.error,
-    }),
+    error: t.field({ type: MutationErrorRef, nullable: true, resolve: (result) => result.error }),
   }),
 });
 
 const LogPlaySessionInput = builder.inputType("LogPlaySessionInput", {
   fields: (t) => ({
-    gameId: t.id({ required: true }),
+    runId: t.id({ required: true }),
     playedOn: t.field({ type: "DateTime", required: true }),
     minutes: t.int({ required: true }),
-    notes: t.string({ required: false }),
-    // Bump the game's library status to PLAYING (never downgrading a
-    // COMPLETED/DROPPED entry); creates the library entry if missing.
-    updateLibraryStatus: t.boolean({ required: false, defaultValue: true }),
+    notes: t.string(),
   }),
 });
 
+// The run stays: another run is another session. null clears the notes.
 const UpdatePlaySessionInput = builder.inputType("UpdatePlaySessionInput", {
   fields: (t) => ({
-    playedOn: t.field({ type: "DateTime", required: false }),
-    minutes: t.int({ required: false }),
-    notes: t.string({ required: false }),
+    playedOn: t.field({ type: "DateTime" }),
+    minutes: t.int(),
+    notes: t.string(),
   }),
 });
 
-function validMinutes(minutes: number): boolean {
-  return minutes >= 1 && minutes <= 1440;
-}
+const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "You must be logged in to log play sessions");
+const MAX_MINUTES = 1440; // a day
+const checkMinutes = (minutes: number | null | undefined) =>
+  minutes != null && !(minutes >= 1 && minutes <= MAX_MINUTES)
+    ? fail(ErrorCode.VALIDATION_ERROR, `Minutes must be between 1 and ${MAX_MINUTES}`, "minutes")
+    : null;
 
+// Another user's run reads as missing
 builder.mutationField("logPlaySession", (t) =>
   t.field({
     type: PlaySessionMutationResult,
-    args: {
-      input: t.arg({ type: LogPlaySessionInput, required: true }),
-    },
-    resolve: async (_root, args, ctx) => {
-      if (!ctx.user) {
-        return {
-          success: false,
-          playSessionId: null,
-          error: {
-            code: ErrorCode.UNAUTHORIZED,
-            message: "You must be logged in to log play sessions",
-            field: null,
-          },
-        };
+    args: { input: t.arg({ type: LogPlaySessionInput, required: true }) },
+    resolve: async (_root, { input }, ctx) => {
+      if (!ctx.user) return signedOut();
+      const invalid = checkMinutes(input.minutes) ?? checkNotes(input.notes);
+      if (invalid) return invalid;
+      const runId = idOrNull(input.runId);
+      if (!runId || !(await ctx.prisma.run.findFirst({ where: { id: runId, userId: ctx.user.id }, select: { id: true } }))) {
+        return notFound("Run", "runId");
       }
-
-      const { gameId, playedOn, minutes, notes, updateLibraryStatus } = args.input;
-
-      if (!validMinutes(minutes)) {
-        return {
-          success: false,
-          playSessionId: null,
-          error: {
-            code: ErrorCode.VALIDATION_ERROR,
-            message: "Minutes must be between 1 and 1440",
-            field: "minutes",
-          },
-        };
-      }
-
-      const game = await ctx.prisma.game.findUnique({
-        where: { id: String(gameId) },
-        select: { id: true, platformId: true },
-      });
-
-      if (!game) {
-        return {
-          success: false,
-          playSessionId: null,
-          error: {
-            code: ErrorCode.NOT_FOUND,
-            message: `Game with id "${gameId}" not found`,
-            field: "gameId",
-          },
-        };
-      }
-
       const session = await ctx.prisma.playSession.create({
-        data: {
-          userId: ctx.user.id,
-          gameId: game.id,
-          playedOn,
-          minutes,
-          notes: notes ?? null,
-        },
+        data: { runId, playedOn: input.playedOn, minutes: input.minutes, notes: cleanNotes(input.notes) },
       });
-
-      if (updateLibraryStatus) {
-        const existing = await ctx.prisma.userGame.findUnique({
-          where: {
-            userId_gameId: { userId: ctx.user.id, gameId: game.id },
-          },
-        });
-
-        if (!existing) {
-          await ctx.prisma.userGame.create({
-            data: {
-              userId: ctx.user.id,
-              gameId: game.id,
-              platformId: game.platformId,
-              status: GameStatus.PLAYING,
-            },
-          });
-        } else if (
-          existing.status === GameStatus.BACKLOG ||
-          existing.status === GameStatus.PAUSED
-        ) {
-          await ctx.prisma.userGame.update({
-            where: { id: existing.id },
-            data: { status: GameStatus.PLAYING },
-          });
-        }
-      }
-
-      return {
-        success: true,
-        playSessionId: session.id,
-        error: null,
-      };
+      return ok(session.id);
     },
   })
 );
@@ -153,67 +70,20 @@ builder.mutationField("logPlaySession", (t) =>
 builder.mutationField("updatePlaySession", (t) =>
   t.field({
     type: PlaySessionMutationResult,
-    args: {
-      id: t.arg.id({ required: true }),
-      input: t.arg({ type: UpdatePlaySessionInput, required: true }),
-    },
-    resolve: async (_root, args, ctx) => {
-      if (!ctx.user) {
-        return {
-          success: false,
-          playSessionId: null,
-          error: {
-            code: ErrorCode.UNAUTHORIZED,
-            message: "You must be logged in to update play sessions",
-            field: null,
-          },
-        };
-      }
-
-      const existing = await ctx.prisma.playSession.findUnique({
-        where: { id: String(args.id) },
-      });
-
-      if (!existing || existing.userId !== ctx.user.id) {
-        return {
-          success: false,
-          playSessionId: null,
-          error: {
-            code: ErrorCode.NOT_FOUND,
-            message: "Play session not found",
-            field: null,
-          },
-        };
-      }
-
-      const { playedOn, minutes, notes } = args.input;
-
-      if (minutes !== null && minutes !== undefined && !validMinutes(minutes)) {
-        return {
-          success: false,
-          playSessionId: null,
-          error: {
-            code: ErrorCode.VALIDATION_ERROR,
-            message: "Minutes must be between 1 and 1440",
-            field: "minutes",
-          },
-        };
-      }
-
-      await ctx.prisma.playSession.update({
-        where: { id: existing.id },
+    args: { id: t.arg.id({ required: true }), input: t.arg({ type: UpdatePlaySessionInput, required: true }) },
+    resolve: async (_root, { id, input }, ctx) => {
+      if (!ctx.user) return signedOut();
+      const invalid = checkMinutes(input.minutes) ?? checkNotes(input.notes);
+      if (invalid) return invalid;
+      const { count } = await ctx.prisma.playSession.updateMany({
+        where: { id: String(id), run: { userId: ctx.user.id } },
         data: {
-          ...(playedOn ? { playedOn } : {}),
-          ...(minutes !== null && minutes !== undefined ? { minutes } : {}),
-          ...(notes !== undefined ? { notes } : {}),
+          playedOn: input.playedOn ?? undefined,
+          minutes: input.minutes ?? undefined,
+          notes: input.notes === undefined ? undefined : cleanNotes(input.notes),
         },
       });
-
-      return {
-        success: true,
-        playSessionId: existing.id,
-        error: null,
-      };
+      return count ? ok(String(id)) : notFound("Play session");
     },
   })
 );
@@ -221,45 +91,11 @@ builder.mutationField("updatePlaySession", (t) =>
 builder.mutationField("deletePlaySession", (t) =>
   t.field({
     type: PlaySessionMutationResult,
-    args: {
-      id: t.arg.id({ required: true }),
-    },
-    resolve: async (_root, args, ctx) => {
-      if (!ctx.user) {
-        return {
-          success: false,
-          playSessionId: null,
-          error: {
-            code: ErrorCode.UNAUTHORIZED,
-            message: "You must be logged in to delete play sessions",
-            field: null,
-          },
-        };
-      }
-
-      const existing = await ctx.prisma.playSession.findUnique({
-        where: { id: String(args.id) },
-      });
-
-      if (!existing || existing.userId !== ctx.user.id) {
-        return {
-          success: false,
-          playSessionId: null,
-          error: {
-            code: ErrorCode.NOT_FOUND,
-            message: "Play session not found",
-            field: null,
-          },
-        };
-      }
-
-      await ctx.prisma.playSession.delete({ where: { id: existing.id } });
-
-      return {
-        success: true,
-        playSessionId: existing.id,
-        error: null,
-      };
+    args: { id: t.arg.id({ required: true }) },
+    resolve: async (_root, { id }, ctx) => {
+      if (!ctx.user) return signedOut();
+      const { count } = await ctx.prisma.playSession.deleteMany({ where: { id: String(id), run: { userId: ctx.user.id } } });
+      return count ? { success: true, id: null, error: null } : notFound("Play session");
     },
   })
 );

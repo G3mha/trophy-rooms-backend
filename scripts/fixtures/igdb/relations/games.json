@@ -1,0 +1,30 @@
+[
+  { "id": 5001, "name": "Hero Quest", "slug": "hero-quest", "game_type": 0, "platforms": [48], "cover": { "id": 1, "image_id": "co5001" }, "rating_count": 10, "summary": "A quest.", "dlcs": [5050], "expansions": [5051], "standalone_expansions": [5052] },
+  { "id": 5002, "name": "Hero Quest: Game of the Year Edition", "slug": "hero-quest-game-of-the-year-edition", "game_type": 0, "version_parent": 5001, "version_title": "Game of the Year Edition", "platforms": [48, 6, 130, 167], "cover": { "id": 2, "image_id": "co5002" } },
+  { "id": 5003, "name": "Hero Quest: Collector's Edition", "slug": "hero-quest-collectors-edition", "game_type": 0, "version_parent": 5001, "version_title": "Collector's Edition", "platforms": [48], "cover": { "id": 3, "image_id": "co5003" } },
+  { "id": 5004, "name": "Hero Quest", "slug": "hero-quest--1", "game_type": 0, "version_parent": 5001, "platforms": [130] },
+  { "id": 5005, "name": "Hero Quest: Arcade Archives", "slug": "hero-quest-arcade-archives", "game_type": 0, "version_parent": 5001, "version_title": "Arcade Archives", "platforms": [130] },
+  { "id": 5050, "name": "Hero Quest: Dragon Pack", "slug": "hero-quest-dragon-pack", "game_type": 1, "platforms": [48], "summary": "Dragons.", "cover": { "id": 50, "image_id": "co5050" } },
+  { "id": 5051, "name": "Hero Quest: Lost Lands", "slug": "hero-quest-lost-lands", "game_type": 2, "platforms": [48, 6] },
+  { "id": 5052, "name": "Hero Quest Zero", "slug": "hero-quest-zero", "game_type": 4, "platforms": [48], "cover": { "id": 52, "image_id": "co5052" } },
+
+  { "id": 5010, "name": "Castle Night", "slug": "castle-night", "game_type": 0, "platforms": [48], "cover": { "id": 10, "image_id": "co5010" }, "remakes": [5011, 5012] },
+  { "id": 5011, "name": "Castle Night", "slug": "castle-night--1", "game_type": 8, "platforms": [167], "cover": { "id": 11, "image_id": "co5011" }, "rating_count": 5, "summary": "Rebuilt." },
+  { "id": 5012, "name": "Castle Night", "slug": "castle-night--2", "game_type": 8, "platforms": [167] },
+  { "id": 5014, "name": "Castle Night: Deluxe Edition", "slug": "castle-night-deluxe-edition", "game_type": 0, "version_parent": 5011, "version_title": "Deluxe Edition", "platforms": [167] },
+
+  { "id": 5020, "name": "Sky Saga", "slug": "sky-saga", "game_type": 0, "platforms": [48], "cover": { "id": 20, "image_id": "co5020" }, "remasters": [5021] },
+  { "id": 5021, "name": "Sky Saga Remastered", "slug": "sky-saga-remastered", "game_type": 0, "platforms": [130], "cover": { "id": 21, "image_id": "co5021" } },
+
+  { "id": 5030, "name": "Star Drift", "slug": "star-drift", "game_type": 0, "platforms": [48], "cover": { "id": 30, "image_id": "co5030" }, "remasters": [5031] },
+  { "id": 5031, "name": "Star Drift HD", "slug": "star-drift-hd", "game_type": 0, "platforms": [130], "cover": { "id": 31, "image_id": "co5031" } },
+
+  { "id": 5060, "name": "Moon Fall", "slug": "moon-fall", "game_type": 0, "platforms": [48], "cover": { "id": 60, "image_id": "co5060" } },
+  { "id": 5061, "name": "Moon Fall Ultimate", "slug": "moon-fall-ultimate", "game_type": 0, "platforms": [130], "cover": { "id": 61, "image_id": "co5061" }, "ports": [5060] },
+
+  { "id": 5040, "name": "Rail Rider", "slug": "rail-rider", "game_type": 0, "platforms": [48], "cover": { "id": 40, "image_id": "co5040" }, "ports": [5041, 5042, 5043, 5044] },
+  { "id": 5041, "name": "Rail Rider", "slug": "rail-rider--1", "game_type": 11, "platforms": [130], "cover": { "id": 41, "image_id": "co5041" }, "rating_count": 2 },
+  { "id": 5042, "name": "Rail Rider", "slug": "rail-rider--2", "game_type": 11, "platforms": [6], "cover": { "id": 42, "image_id": "co5042" }, "rating_count": 3 },
+  { "id": 5044, "name": "ACA Neo Geo: Rail Rider", "slug": "aca-neo-geo-rail-rider", "game_type": 11, "platforms": [130], "cover": { "id": 44, "image_id": "co5044" }, "rating_count": 2 },
+  { "id": 5043, "name": "Rail Rider: Express", "slug": "rail-rider-express", "game_type": 11, "platforms": [49], "cover": { "id": 43, "image_id": "co5043" } }
+]

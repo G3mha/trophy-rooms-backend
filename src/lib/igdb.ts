@@ -25,7 +25,6 @@ export interface IGDBGame {
   rating_count?: number;
   total_rating?: number;
   total_rating_count?: number;
-  category?: number; // 0 = main game, 1 = DLC, etc.
   game_type?: number;
   keywords?: { id: number; name: string }[];
   websites?: { id: number; url: string }[];
@@ -95,17 +94,13 @@ export const HIGH_SHOVELWARE_PLATFORM_SLUGS = [
   "ios",
   "linux",
   "macos",
-  "steam",
-  "epic",
-  "gog",
 ];
 export const MIN_RATING_COUNT_ON_HIGH_SHOVELWARE_PLATFORMS = 25;
 
 /**
- * The catalog's quality bar, shared by import-platform-region.ts (which skips
- * games below it) and cleanup-shovelware.ts (which removes them): on a
- * high-shovelware platform a game needs 25+ IGDB ratings; elsewhere it needs a
- * cover or at least one rating.
+ * The catalog's quality bar, which import-platform-games.ts skips games below:
+ * on a high-shovelware platform a game needs 25+ IGDB ratings; elsewhere it
+ * needs a cover or at least one rating.
  */
 export function meetsCatalogQualityBar(
   game: Pick<IGDBGame, "rating_count" | "cover">,
@@ -170,9 +165,6 @@ export const IGDB_PLATFORM_MAP: Record<string, number[]> = {
   "pc": [6],
   "macos": [14],
   "linux": [3],
-  "steam": [6],     // Steam games are PC games
-  "epic": [6],      // Epic games are PC games
-  "gog": [6],       // GOG games are PC games
 
   // Mobile & Other
   "ios": [39],
@@ -243,63 +235,11 @@ export enum IGDBGameCategory {
   Update = 14,
 }
 
-export interface QualityFilter {
-  minRating?: number;          // Minimum rating (0-100)
-  minRatingCount?: number;     // Minimum number of ratings
-  categoryInclude?: number[];  // Game categories to include
-}
-
-// Quality filter presets
-export const QUALITY_FILTERS = {
-  // Strict: Only well-rated games with sufficient reviews
-  strict: {
-    minRating: 65,
-    minRatingCount: 5,
-    categoryInclude: [
-      IGDBGameCategory.MainGame,
-      IGDBGameCategory.Remake,
-      IGDBGameCategory.Remaster,
-      IGDBGameCategory.StandaloneExpansion,
-    ],
-  } as QualityFilter,
-  // Moderate: Good games with some reviews
-  moderate: {
-    minRating: 50,
-    minRatingCount: 3,
-    categoryInclude: [
-      IGDBGameCategory.MainGame,
-      IGDBGameCategory.Remake,
-      IGDBGameCategory.Remaster,
-      IGDBGameCategory.StandaloneExpansion,
-      IGDBGameCategory.ExpandedGame,
-    ],
-  } as QualityFilter,
-  // Permissive: Any main game with at least one rating
-  permissive: {
-    minRatingCount: 1,
-    categoryInclude: [
-      IGDBGameCategory.MainGame,
-      IGDBGameCategory.Remake,
-      IGDBGameCategory.Remaster,
-      IGDBGameCategory.StandaloneExpansion,
-      IGDBGameCategory.ExpandedGame,
-      IGDBGameCategory.Port,
-    ],
-  } as QualityFilter,
-  // No filter: Just main games, no rating requirement
-  noFilter: {
-    categoryInclude: [
-      IGDBGameCategory.MainGame,
-      IGDBGameCategory.Remake,
-      IGDBGameCategory.Remaster,
-    ],
-  } as QualityFilter,
-};
-
+// Missing credentials won't appear on a retry
 function getTwitchClientId(): string {
   const clientId = process.env.TWITCH_CLIENT_ID;
   if (!clientId) {
-    throw new Error("TWITCH_CLIENT_ID is required");
+    throw new IgdbFatalError("TWITCH_CLIENT_ID is required");
   }
   return clientId;
 }
@@ -307,181 +247,329 @@ function getTwitchClientId(): string {
 function getTwitchClientSecret(): string {
   const clientSecret = process.env.TWITCH_CLIENT_SECRET;
   if (!clientSecret) {
-    throw new Error("TWITCH_CLIENT_SECRET is required");
+    throw new IgdbFatalError("TWITCH_CLIENT_SECRET is required");
   }
   return clientSecret;
 }
 
+// ---------------------------------------------------------------------------
+// Client: replaceable transport, token cache, 4 requests/second limiter, a
+// 30 s timeout per request and retries with exponential backoff. Every IGDB
+// call in the repo goes through igdb.request (igdbRequest is the old name for it).
+// ---------------------------------------------------------------------------
+
+export interface IgdbTransport {
+  /** Twitch client_credentials token. */
+  fetchToken(): Promise<{ access_token: string; expires_in: number }>;
+  /** POST a query to https://api.igdb.com/v4/<endpoint>. Throws only when no answer comes (network errors, the timeout). */
+  post(endpoint: string, body: string, token: string): Promise<{ status: number; text: string }>;
+}
+
+export interface IgdbClock {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+
+const IGDB_MIN_INTERVAL_MS = 250; // 4 requests per second
+const IGDB_MAX_TRIES = 3; // for a 429, 5xx or 401
+const IGDB_BACKOFF_MS = 1000; // waits 1 s, then 2 s between tries, doubling up to the cap
+const IGDB_MAX_BACKOFF_MS = 30_000;
+// No answer at all (DNS, a reset, a timeout): an outage that may pass, retried this long after its first failure
+const IGDB_OUTAGE_MS = 5 * 60_000;
+// Each request's own limit, so a silent server is a failed try, not the whole outage window (R49)
+const IGDB_REQUEST_TIMEOUT_MS = 30_000;
+
+const realClock: IgdbClock = {
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
+const defaultTransport: IgdbTransport = {
+  async fetchToken() {
+    const response = await fetch(
+      `https://id.twitch.tv/oauth2/token?client_id=${getTwitchClientId()}&client_secret=${getTwitchClientSecret()}&grant_type=client_credentials`,
+      { method: "POST", signal: AbortSignal.timeout(IGDB_REQUEST_TIMEOUT_MS) }
+    );
+    if (!response.ok) {
+      // Bad credentials won't get better with retries
+      const fatal = response.status >= 400 && response.status < 500 && response.status !== 429;
+      throw new (fatal ? IgdbFatalError : Error)(`Failed to get IGDB token: ${response.statusText}`);
+    }
+    return parseJson<IGDBToken>(await response.text(), "Twitch's token answer");
+  },
+  async post(endpoint, body, token) {
+    const response = await fetch(`https://api.igdb.com/v4/${endpoint}`, {
+      method: "POST",
+      headers: {
+        "Client-ID": getTwitchClientId(),
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "text/plain",
+      },
+      body,
+      signal: AbortSignal.timeout(IGDB_REQUEST_TIMEOUT_MS),
+    });
+    return { status: response.status, text: await response.text() };
+  },
+};
+
+let transport: IgdbTransport = defaultTransport;
+let clock: IgdbClock = realClock;
 let cachedToken: { token: string; expiresAt: number } | null = null;
+let nextSlotAt = 0;
+
+/** Swap the HTTP layer (tests). Pass null to restore the real one. Resets the token cache. */
+export function setIgdbTransport(next: IgdbTransport | null): void {
+  transport = next ?? defaultTransport;
+  cachedToken = null;
+  pendingToken = null;
+}
+
+/** Swap the clock and sleep (tests). Pass null to restore the real ones. Resets the limiter. */
+export function setIgdbClock(next: IgdbClock | null): void {
+  clock = next ?? realClock;
+  nextSlotAt = 0;
+}
+
+let pendingToken: Promise<string> | null = null;
 
 export async function getIGDBToken(): Promise<string> {
-  if (cachedToken && Date.now() < cachedToken.expiresAt) {
+  if (cachedToken && clock.now() < cachedToken.expiresAt) {
     return cachedToken.token;
   }
+  // Concurrent first callers share one fetch; a failed fetch is dropped so the next call retries.
+  pendingToken ??= transport
+    .fetchToken()
+    .then((data) => {
+      cachedToken = {
+        token: data.access_token,
+        expiresAt: clock.now() + (data.expires_in - 60) * 1000,
+      };
+      return cachedToken.token;
+    })
+    .finally(() => {
+      pendingToken = null;
+    });
+  return pendingToken;
+}
 
-  const clientId = getTwitchClientId();
-  const clientSecret = getTwitchClientSecret();
+// Reserves the next 250 ms slot synchronously, so concurrent callers queue up.
+async function waitForSlot(): Promise<void> {
+  const slot = Math.max(clock.now(), nextSlotAt);
+  nextSlotAt = slot + IGDB_MIN_INTERVAL_MS;
+  const wait = slot - clock.now();
+  if (wait > 0) await clock.sleep(wait);
+}
 
-  const response = await fetch(
-    `https://id.twitch.tv/oauth2/token?client_id=${clientId}&client_secret=${clientSecret}&grant_type=client_credentials`,
-    { method: "POST" }
+// A body that isn't JSON won't parse on a retry either
+function parseJson<T>(text: string, what: string): T {
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new IgdbFatalError(`${what} isn't JSON`);
+  }
+}
+
+async function request<T>(endpoint: string, body: string): Promise<T> {
+  let outageSince: number | null = null;
+  let lastProblem = "";
+  let answeredFailures = 0;
+  for (let attempt = 1; ; attempt++) {
+    if (attempt > 1) await clock.sleep(Math.min(IGDB_BACKOFF_MS * 2 ** (attempt - 2), IGDB_MAX_BACKOFF_MS));
+    await waitForSlot();
+    let answered = false;
+    try {
+      const token = await getIGDBToken();
+      const { status, text } = await transport.post(endpoint, body, token);
+      if (status >= 200 && status < 300) {
+        return parseJson<T>(text, `IGDB's answer to ${endpoint}`);
+      }
+      // An expired or revoked token: drop it and let the next try fetch a new one.
+      if (status === 401) cachedToken = null;
+      if (status !== 429 && status !== 401 && status < 500) {
+        throw new IgdbFatalError(`IGDB API error: ${status} - ${text}`);
+      }
+      lastProblem = `${status} - ${text}`;
+      answered = true;
+    } catch (error) {
+      if (error instanceof IgdbFatalError) throw error;
+      lastProblem = error instanceof Error ? error.message : String(error);
+    }
+    // A server that answers gets three tries. Anything else that reaches here is fetch's own failure (all else is fatal
+    // above): a network outage, which gets about five minutes from its first failure (R48, R49)
+    let giveUp: boolean;
+    if (answered) giveUp = ++answeredFailures >= IGDB_MAX_TRIES;
+    else {
+      outageSince ??= clock.now();
+      giveUp = clock.now() - outageSince >= IGDB_OUTAGE_MS;
+    }
+    if (giveUp) throw new Error(`IGDB request to ${endpoint} failed after ${attempt} tries: ${lastProblem}`);
+  }
+}
+
+class IgdbFatalError extends Error {}
+
+export const igdb = { request };
+
+/** The old name; same throttling and retries. */
+export function igdbRequest<T>(endpoint: string, query: string): Promise<T> {
+  return request<T>(endpoint, query);
+}
+
+// ---------------------------------------------------------------------------
+// Typed fetchers for the catalog import
+// ---------------------------------------------------------------------------
+
+const IGDB_PAGE = 500;
+
+function chunk<T>(items: T[], size = IGDB_PAGE): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+// Pages through an endpoint until a short page; `query(offset)` builds the body.
+async function pageAll<T>(endpoint: string, query: (offset: number) => string): Promise<T[]> {
+  const all: T[] = [];
+  for (let offset = 0; ; offset += IGDB_PAGE) {
+    const page = await request<T[]>(endpoint, query(offset));
+    all.push(...page);
+    if (page.length < IGDB_PAGE) return all;
+  }
+}
+
+export interface IgdbCandidateGame extends IGDBGame {
+  ports?: number[];
+  involved_companies?: { company: { id: number; name: string }; developer?: boolean; publisher?: boolean }[];
+}
+
+export const PLATFORM_GAME_FIELDS =
+  "id, name, slug, summary, cover.image_id, first_release_date, game_type, rating_count, keywords.name, websites.url, ports, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, genres.name";
+
+/** One page (500) of main games on a platform that are not editions of another game. */
+export function fetchPlatformGames(
+  platformIgdbId: number,
+  { offset = 0 }: { offset?: number } = {}
+): Promise<IgdbCandidateGame[]> {
+  return request<IgdbCandidateGame[]>(
+    "games",
+    `fields ${PLATFORM_GAME_FIELDS};
+where platforms = (${platformIgdbId}) & game_type = 0 & version_parent = null;
+sort name asc;
+offset ${offset};
+limit ${IGDB_PAGE};`
   );
+}
 
-  if (!response.ok) {
-    throw new Error(`Failed to get IGDB token: ${response.statusText}`);
+export async function fetchGamesByIds<T = IGDBGame>(ids: number[], fields: string): Promise<T[]> {
+  const out: T[] = [];
+  for (const part of chunk(ids)) {
+    out.push(...(await request<T[]>("games", `fields ${fields};\nwhere id = (${part.join(",")});\nlimit ${part.length};`)));
   }
-
-  const data: IGDBToken = await response.json();
-
-  cachedToken = {
-    token: data.access_token,
-    expiresAt: Date.now() + (data.expires_in - 60) * 1000,
-  };
-
-  return cachedToken.token;
+  return out;
 }
 
-export async function igdbRequest<T>(
-  endpoint: string,
-  query: string
-): Promise<T> {
-  const token = await getIGDBToken();
-  const clientId = getTwitchClientId();
+export interface IgdbReleaseDateRow {
+  game: number;
+  date?: number;
+  platform?: number;
+  release_region?: number;
+  status?: { name: string };
+}
 
-  const response = await fetch(`https://api.igdb.com/v4/${endpoint}`, {
-    method: "POST",
-    headers: {
-      "Client-ID": clientId,
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "text/plain",
-    },
-    body: query,
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`IGDB API error: ${response.status} - ${errorText}`);
+export async function fetchReleaseDates(gameIds: number[]): Promise<IgdbReleaseDateRow[]> {
+  const out: IgdbReleaseDateRow[] = [];
+  for (const part of chunk(gameIds)) {
+    out.push(
+      ...(await pageAll<IgdbReleaseDateRow>(
+        "release_dates",
+        (offset) => `fields game, date, platform, release_region, status.name;
+where game = (${part.join(",")});
+sort id asc;
+offset ${offset};
+limit ${IGDB_PAGE};`
+      ))
+    );
   }
-
-  return response.json();
+  return out;
 }
 
-/**
- * Fetch games for specific platform IDs with quality filtering
- */
-export async function fetchGamesForPlatform(
-  igdbPlatformIds: number[],
-  _filter: QualityFilter,
-  offset: number = 0,
-  limit: number = 500
-): Promise<IGDBGame[]> {
-  const platformFilter = igdbPlatformIds.join(", ");
-
-  // Build where conditions
-  const conditions: string[] = [
-    `platforms = (${platformFilter})`,
-  ];
-
-  // NOTE: Category filter disabled - most IGDB games don't have category set
-  // The field is null for most games, so category = 0 returns empty results
-  // if (filter.categoryInclude && filter.categoryInclude.length > 0) {
-  //   conditions.push(`category = (${filter.categoryInclude.join(", ")})`);
-  // }
-
-  // NOTE: Rating filters also disabled - most games don't have ratings
-  // This causes 0 results for most platforms
-  // if (filter.minRating !== undefined) {
-  //   conditions.push(`rating >= ${filter.minRating}`);
-  // }
-  // if (filter.minRatingCount !== undefined) {
-  //   conditions.push(`rating_count >= ${filter.minRatingCount}`);
-  // }
-
-  const query = `
-    fields id, name, slug, summary, cover.image_id, first_release_date, genres.name,
-           rating, rating_count, total_rating, total_rating_count, category, platforms.id, platforms.name;
-    where ${conditions.join(" & ")};
-    sort total_rating desc;
-    offset ${offset};
-    limit ${limit};
-  `;
-
-  return igdbRequest<IGDBGame[]>("games", query);
+export interface IgdbEditionRow {
+  id: number;
+  name: string;
+  slug?: string;
+  version_parent: number;
+  version_title?: string;
+  cover?: { id: number; image_id: string };
+  first_release_date?: number;
+  platforms?: number[];
 }
 
-/**
- * Fetch all games for a platform with quality filtering
- */
-export async function fetchAllGamesForPlatform(
-  igdbPlatformIds: number[],
-  filter: QualityFilter,
-  onProgress?: (fetched: number) => void
-): Promise<IGDBGame[]> {
-  const allGames: IGDBGame[] = [];
-  let offset = 0;
-  const limit = 500;
-  let hasMore = true;
-
-  while (hasMore) {
-    const games = await fetchGamesForPlatform(igdbPlatformIds, filter, offset, limit);
-    allGames.push(...games);
-
-    if (onProgress) {
-      onProgress(allGames.length);
-    }
-
-    if (games.length < limit) {
-      hasMore = false;
-    } else {
-      offset += limit;
-      // Rate limiting: wait 250ms between requests (4 req/sec limit)
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
+/** Games whose version_parent is one of parentIds (Deluxe, GOTY, Director's Cut ...). */
+export async function fetchEditionsOf(parentIds: number[]): Promise<IgdbEditionRow[]> {
+  const out: IgdbEditionRow[] = [];
+  for (const part of chunk(parentIds)) {
+    out.push(
+      ...(await pageAll<IgdbEditionRow>(
+        "games",
+        (offset) => `fields id, name, slug, version_parent, version_title, cover.image_id, first_release_date, platforms;
+where version_parent = (${part.join(",")});
+sort id asc;
+offset ${offset};
+limit ${IGDB_PAGE};`
+      ))
+    );
   }
-
-  return allGames;
+  return out;
 }
 
-/**
- * Count games for a platform with quality filtering
- */
-export async function countGamesForPlatform(
-  igdbPlatformIds: number[],
-  _filter: QualityFilter
-): Promise<number> {
-  const platformFilter = igdbPlatformIds.join(", ");
-
-  const conditions: string[] = [
-    `platforms = (${platformFilter})`,
-  ];
-
-  // NOTE: Filters disabled - see fetchGamesForPlatform for explanation
-
-  const query = `
-    fields id;
-    where ${conditions.join(" & ")};
-    limit 500;
-  `;
-
-  // IGDB doesn't have a true count endpoint, so we estimate
-  const games = await igdbRequest<{ id: number }[]>("games/count", query);
-  return (games as unknown as { count: number }).count || 0;
+export interface IgdbRelatedRow {
+  id: number;
+  remakes?: number[];
+  remasters?: number[];
+  ports?: number[];
+  dlcs?: number[];
+  expansions?: number[];
+  standalone_expansions?: number[];
 }
 
-// Legacy functions for backwards compatibility
-export async function fetchNintendoSwitchGames(
-  offset: number = 0,
-  limit: number = 500
-): Promise<IGDBGame[]> {
-  return fetchGamesForPlatform([130, 508], {}, offset, limit);
+export function fetchRelatedGames(ids: number[]): Promise<IgdbRelatedRow[]> {
+  return fetchGamesByIds<IgdbRelatedRow>(ids, "id, remakes, remasters, ports, dlcs, expansions, standalone_expansions");
 }
 
-export async function fetchAllNintendoSwitchGames(): Promise<IGDBGame[]> {
-  return fetchAllGamesForPlatform([130, 508], {});
+/** The game a cover image belongs to, or null when IGDB has no such cover. */
+export async function fetchGameByCoverImageId(imageId: string): Promise<number | null> {
+  if (!/^[A-Za-z0-9_-]+$/.test(imageId)) throw new Error(`Invalid IGDB image id: ${imageId}`);
+  const rows = await request<{ image_id: string; game?: number }[]>(
+    "covers",
+    `fields image_id, game;\nwhere image_id = "${imageId}";\nlimit 1;`
+  );
+  return rows[0]?.game ?? null;
 }
 
-export async function countNintendoSwitchGames(): Promise<number> {
-  return countGamesForPlatform([130, 508], {});
+export interface IgdbPlatformVersionRow {
+  id: number;
+  name: string;
+  slug?: string;
+  versions?: {
+    id: number;
+    name: string;
+    platform_version_release_dates?: { date?: number; release_region?: number; human?: string }[];
+  }[];
+}
+
+export async function fetchPlatformVersions(platformIgdbIds: number[]): Promise<IgdbPlatformVersionRow[]> {
+  const out: IgdbPlatformVersionRow[] = [];
+  for (const part of chunk(platformIgdbIds)) {
+    out.push(
+      ...(await request<IgdbPlatformVersionRow[]>(
+        "platforms",
+        `fields id, name, slug, versions.name, versions.platform_version_release_dates.date, versions.platform_version_release_dates.release_region, versions.platform_version_release_dates.human;
+where id = (${part.join(",")});
+limit ${part.length};`
+      ))
+    );
+  }
+  return out;
 }
 
 export function getCoverUrl(
@@ -509,7 +597,7 @@ export async function searchGameByTitle(
 
   const query = `
     fields id, name, slug, summary, cover.image_id, first_release_date, rating, rating_count,
-           total_rating, total_rating_count, category, platforms.id, platforms.name;
+           total_rating, total_rating_count, platforms.id, platforms.name;
     search "${escapedTitle}";
     where ${whereClause};
     limit 1;
@@ -565,7 +653,7 @@ export async function fetchGameBySlug(slug: string): Promise<IGDBGame | null> {
 
   const escapedSlug = normalizedSlug.replace(/"/g, '\\"');
   const query = `
-    fields id, name, slug, summary, cover.image_id, first_release_date, category, platforms.id, platforms.name;
+    fields id, name, slug, summary, cover.image_id, first_release_date, platforms.id, platforms.name;
     where slug = "${escapedSlug}";
     limit 1;
   `;

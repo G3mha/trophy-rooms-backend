@@ -1,455 +1,153 @@
-import { ItemCondition, SellListItemStatus, Prisma } from "@prisma/client";
-import { builder } from "../builder.js";
+import { SellListItemStatus } from "@prisma/client";
+import { builder, MutationErrorRef } from "../builder.js";
+import { SellListItemObject } from "../types/sell-list.js";
+import type { Context } from "../../context.js";
 import { ErrorCode } from "../../lib/errors.js";
-import { requireAuth } from "../../context.js";
-import {
-  SellListMutationResult,
-  AddToSellListInput,
-  UpdateSellListItemInput,
-  MarkAsSoldInput,
-} from "../types/sell-list.js";
+import { checkNotes, checkPrice, cleanNotes, fail, idOrNull, isUniqueViolation, notFound, ok, type CatalogResult } from "./catalog.js";
 
-// Add item to sell list
+// Sell list mutations answer with the item as it now is. Marking one SOLD or
+// REMOVED never touches the copy.
+const SellListMutationResult = builder.objectRef<CatalogResult>("SellListMutationResult");
+
+SellListMutationResult.implement({
+  fields: (t) => ({
+    success: t.exposeBoolean("success"),
+    // Not a prismaField: failures return null, which would leave its query unused
+    item: t.field({
+      type: SellListItemObject,
+      nullable: true,
+      resolve: (result, _args, ctx) =>
+        result.id && ctx.user ? ctx.prisma.sellListItem.findFirst({ where: { id: result.id, userId: ctx.user.id } }) : null,
+    }),
+    error: t.field({ type: MutationErrorRef, nullable: true, resolve: (result) => result.error }),
+  }),
+});
+
+const AddToSellListInput = builder.inputType("AddToSellListInput", {
+  fields: (t) => ({
+    copyId: t.id({ required: true }),
+    price: t.float(),
+    listingUrl: t.string(),
+    notes: t.string(),
+  }),
+});
+
+// The copy stays: another copy is another item. null clears a field.
+const UpdateSellListItemInput = builder.inputType("UpdateSellListItemInput", {
+  fields: (t) => ({
+    price: t.float(),
+    listingUrl: t.string(),
+    notes: t.string(),
+  }),
+});
+
+const MarkAsSoldInput = builder.inputType("MarkAsSoldInput", {
+  fields: (t) => ({
+    salePrice: t.float(),
+    soldAt: t.field({ type: "DateTime" }),
+  }),
+});
+
+const signedOut = () => fail(ErrorCode.UNAUTHORIZED, "You must be logged in to manage your sell list");
+const LISTING_URL_MAX_LENGTH = 2000;
+const checkUrl = (url: string | null | undefined) =>
+  url && url.length > LISTING_URL_MAX_LENGTH ? fail(ErrorCode.VALIDATION_ERROR, "That link is too long", "listingUrl") : null;
+
+/** A write that matched nothing: a sold item is history, a removed one is no longer listed, anything else isn't mine. */
+async function missed(ctx: Context, userId: string, id: string): Promise<CatalogResult> {
+  const row = await ctx.prisma.sellListItem.findFirst({ where: { id, userId }, select: { status: true } });
+  if (!row) return notFound("Sell list item");
+  return fail(ErrorCode.VALIDATION_ERROR, row.status === SellListItemStatus.SOLD ? "That item is already sold" : "That item is no longer listed");
+}
+
 builder.mutationField("addToSellList", (t) =>
   t.field({
     type: SellListMutationResult,
-    args: {
-      input: t.arg({ type: AddToSellListInput, required: true }),
-    },
+    args: { input: t.arg({ type: AddToSellListInput, required: true }) },
     resolve: async (_root, { input }, ctx) => {
-      let user;
-      try {
-        user = requireAuth(ctx);
-      } catch {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.UNAUTHORIZED,
-            message: "You must be logged in to add items to your sell list",
-            field: null,
-          },
-        };
+      const user = ctx.user;
+      if (!user) return signedOut();
+      const copyId = idOrNull(input.copyId);
+      const invalid = checkPrice(input.price, "price") ?? checkNotes(input.notes) ?? checkUrl(input.listingUrl);
+      if (invalid) return invalid;
+      // Only the user's own copy; another user's reads as missing
+      if (!copyId || !(await ctx.prisma.copy.findFirst({ where: { id: copyId, userId: user.id }, select: { id: true } }))) {
+        return notFound("Copy", "copyId");
       }
-
-      const { collectionItemId, askingPrice, condition, conditionNotes, listingUrl, notes } = input;
-
-      // Validate the collection item exists and belongs to the user
-      const collectionItem = await ctx.prisma.collectionItem.findUnique({
-        where: { id: collectionItemId },
-      });
-
-      if (!collectionItem) {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.NOT_FOUND,
-            message: `Collection item with id "${collectionItemId}" not found`,
-            field: "collectionItemId",
-          },
-        };
-      }
-
-      if (collectionItem.userId !== user.id) {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.FORBIDDEN,
-            message: "You can only add items from your own collection to the sell list",
-            field: "collectionItemId",
-          },
-        };
-      }
-
-      // Check if item already exists in sell list (active)
-      const existing = await ctx.prisma.sellListItem.findFirst({
-        where: {
-          userId: user.id,
-          collectionItemId,
-          status: SellListItemStatus.ACTIVE,
-        },
-      });
-
-      if (existing) {
-        // Return success with existing item (idempotent)
-        return {
-          success: true,
-          sellListItemId: existing.id,
-          error: null,
-        };
-      }
-
-      // Create the sell list item
-      const sellListItem = await ctx.prisma.sellListItem.create({
-        data: {
-          userId: user.id,
-          collectionItemId,
-          askingPrice: askingPrice ?? null,
-          condition: condition ?? ItemCondition.GOOD,
-          conditionNotes: conditionNotes ?? null,
-          listingUrl: listingUrl ?? null,
-          notes: notes ?? null,
-          status: SellListItemStatus.ACTIVE,
-        },
-      });
-
-      return {
-        success: true,
-        sellListItemId: sellListItem.id,
-        error: null,
+      const details = {
+        price: input.price ?? null,
+        listingUrl: input.listingUrl?.trim() || null,
+        notes: cleanNotes(input.notes),
       };
+      const existing = await ctx.prisma.sellListItem.findUnique({ where: { userId_copyId: { userId: user.id, copyId } } });
+      if (existing?.status === SellListItemStatus.ACTIVE) return ok(existing.id);
+      if (existing?.status === SellListItemStatus.SOLD) {
+        return fail(ErrorCode.ALREADY_EXISTS, "That copy is already sold", "copyId");
+      }
+      try {
+        // A removed listing comes back as the same row
+        const item = existing
+          ? await ctx.prisma.sellListItem.update({ where: { id: existing.id }, data: { ...details, status: SellListItemStatus.ACTIVE } })
+          : await ctx.prisma.sellListItem.create({ data: { userId: user.id, copyId, ...details } });
+        return ok(item.id);
+      } catch (error) {
+        if (isUniqueViolation(error)) return fail(ErrorCode.ALREADY_EXISTS, "That copy is already on your sell list", "copyId");
+        throw error;
+      }
     },
   })
 );
 
-// Update sell list item
 builder.mutationField("updateSellListItem", (t) =>
   t.field({
     type: SellListMutationResult,
-    args: {
-      id: t.arg.id({ required: true }),
-      input: t.arg({ type: UpdateSellListItemInput, required: true }),
-    },
+    args: { id: t.arg.id({ required: true }), input: t.arg({ type: UpdateSellListItemInput, required: true }) },
     resolve: async (_root, { id, input }, ctx) => {
-      let user;
-      try {
-        user = requireAuth(ctx);
-      } catch {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.UNAUTHORIZED,
-            message: "You must be logged in to update your sell list",
-            field: null,
-          },
-        };
-      }
-
-      // Find the item
-      const item = await ctx.prisma.sellListItem.findUnique({
-        where: { id },
+      if (!ctx.user) return signedOut();
+      const invalid = checkPrice(input.price, "price") ?? checkNotes(input.notes) ?? checkUrl(input.listingUrl);
+      if (invalid) return invalid;
+      const { count } = await ctx.prisma.sellListItem.updateMany({
+        where: { id: String(id), userId: ctx.user.id },
+        data: {
+          price: input.price,
+          listingUrl: input.listingUrl === undefined ? undefined : input.listingUrl?.trim() || null,
+          notes: input.notes === undefined ? undefined : cleanNotes(input.notes),
+        },
       });
-
-      if (!item) {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.NOT_FOUND,
-            message: "Sell list item not found",
-            field: "id",
-          },
-        };
-      }
-
-      // Verify ownership
-      if (item.userId !== user.id) {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.FORBIDDEN,
-            message: "You can only update items in your own sell list",
-            field: null,
-          },
-        };
-      }
-
-      // Can only update active items
-      if (item.status !== SellListItemStatus.ACTIVE) {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.VALIDATION_ERROR,
-            message: "You can only update active sell list items",
-            field: null,
-          },
-        };
-      }
-
-      const { askingPrice, condition, conditionNotes, listingUrl, notes } = input;
-
-      // Build update data
-      const updateData: Prisma.SellListItemUpdateInput = {};
-
-      if (askingPrice !== undefined) {
-        updateData.askingPrice = askingPrice;
-      }
-      if (condition !== undefined && condition !== null) {
-        updateData.condition = condition;
-      }
-      if (conditionNotes !== undefined) {
-        updateData.conditionNotes = conditionNotes;
-      }
-      if (listingUrl !== undefined) {
-        updateData.listingUrl = listingUrl;
-      }
-      if (notes !== undefined) {
-        updateData.notes = notes;
-      }
-
-      // Update the item
-      const updated = await ctx.prisma.sellListItem.update({
-        where: { id },
-        data: updateData,
-      });
-
-      return {
-        success: true,
-        sellListItemId: updated.id,
-        error: null,
-      };
+      return count ? ok(String(id)) : notFound("Sell list item");
     },
   })
 );
 
-// Remove from sell list (without selling)
-builder.mutationField("removeFromSellList", (t) =>
-  t.field({
-    type: SellListMutationResult,
-    args: {
-      id: t.arg.id({ required: true }),
-    },
-    resolve: async (_root, { id }, ctx) => {
-      let user;
-      try {
-        user = requireAuth(ctx);
-      } catch {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.UNAUTHORIZED,
-            message: "You must be logged in to remove items from your sell list",
-            field: null,
-          },
-        };
-      }
-
-      // Find the item
-      const item = await ctx.prisma.sellListItem.findUnique({
-        where: { id },
-      });
-
-      if (!item) {
-        return {
-          success: true,
-          sellListItemId: null,
-          error: null,
-        };
-      }
-
-      // Verify ownership
-      if (item.userId !== user.id) {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.FORBIDDEN,
-            message: "You can only remove items from your own sell list",
-            field: null,
-          },
-        };
-      }
-
-      // Mark as removed (keep history)
-      await ctx.prisma.sellListItem.update({
-        where: { id },
-        data: { status: SellListItemStatus.REMOVED },
-      });
-
-      return {
-        success: true,
-        sellListItemId: id,
-        error: null,
-      };
-    },
-  })
-);
-
-// Mark as sold
 builder.mutationField("markAsSold", (t) =>
   t.field({
     type: SellListMutationResult,
-    args: {
-      id: t.arg.id({ required: true }),
-      input: t.arg({ type: MarkAsSoldInput, required: true }),
-    },
+    args: { id: t.arg.id({ required: true }), input: t.arg({ type: MarkAsSoldInput, required: true }) },
     resolve: async (_root, { id, input }, ctx) => {
-      let user;
-      try {
-        user = requireAuth(ctx);
-      } catch {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.UNAUTHORIZED,
-            message: "You must be logged in to mark items as sold",
-            field: null,
-          },
-        };
-      }
-
-      // Find the item
-      const item = await ctx.prisma.sellListItem.findUnique({
-        where: { id },
+      if (!ctx.user) return signedOut();
+      const invalid = checkPrice(input.salePrice, "salePrice");
+      if (invalid) return invalid;
+      const { count } = await ctx.prisma.sellListItem.updateMany({
+        where: { id: String(id), userId: ctx.user.id, status: SellListItemStatus.ACTIVE },
+        data: { status: SellListItemStatus.SOLD, salePrice: input.salePrice ?? null, soldAt: input.soldAt ?? new Date() },
       });
-
-      if (!item) {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.NOT_FOUND,
-            message: "Sell list item not found",
-            field: "id",
-          },
-        };
-      }
-
-      // Verify ownership
-      if (item.userId !== user.id) {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.FORBIDDEN,
-            message: "You can only mark your own sell list items as sold",
-            field: null,
-          },
-        };
-      }
-
-      // Can only mark active items as sold
-      if (item.status !== SellListItemStatus.ACTIVE) {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.VALIDATION_ERROR,
-            message: "You can only mark active items as sold",
-            field: null,
-          },
-        };
-      }
-
-      const { salePrice, soldAt } = input;
-
-      // Mark as sold
-      await ctx.prisma.sellListItem.update({
-        where: { id },
-        data: {
-          status: SellListItemStatus.SOLD,
-          salePrice,
-          soldAt: soldAt ?? new Date(),
-        },
-      });
-
-      return {
-        success: true,
-        sellListItemId: id,
-        error: null,
-      };
+      return count ? ok(String(id)) : missed(ctx, ctx.user.id, String(id));
     },
   })
 );
 
-// Mark as sold AND remove from collection
-builder.mutationField("markAsSoldAndRemoveFromCollection", (t) =>
+// Keeps the row as history; sold items stay sold
+builder.mutationField("removeFromSellList", (t) =>
   t.field({
     type: SellListMutationResult,
-    args: {
-      id: t.arg.id({ required: true }),
-      input: t.arg({ type: MarkAsSoldInput, required: true }),
-    },
-    resolve: async (_root, { id, input }, ctx) => {
-      let user;
-      try {
-        user = requireAuth(ctx);
-      } catch {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.UNAUTHORIZED,
-            message: "You must be logged in to mark items as sold",
-            field: null,
-          },
-        };
-      }
-
-      // Find the item
-      const item = await ctx.prisma.sellListItem.findUnique({
-        where: { id },
+    args: { id: t.arg.id({ required: true }) },
+    resolve: async (_root, { id }, ctx) => {
+      if (!ctx.user) return signedOut();
+      const { count } = await ctx.prisma.sellListItem.updateMany({
+        where: { id: String(id), userId: ctx.user.id, status: { not: SellListItemStatus.SOLD } },
+        data: { status: SellListItemStatus.REMOVED },
       });
-
-      if (!item) {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.NOT_FOUND,
-            message: "Sell list item not found",
-            field: "id",
-          },
-        };
-      }
-
-      // Verify ownership
-      if (item.userId !== user.id) {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.FORBIDDEN,
-            message: "You can only mark your own sell list items as sold",
-            field: null,
-          },
-        };
-      }
-
-      // Can only mark active items as sold
-      if (item.status !== SellListItemStatus.ACTIVE) {
-        return {
-          success: false,
-          sellListItemId: null,
-          error: {
-            code: ErrorCode.VALIDATION_ERROR,
-            message: "You can only mark active items as sold",
-            field: null,
-          },
-        };
-      }
-
-      const { salePrice, soldAt } = input;
-
-      // Use a transaction to update sell list item and delete collection item
-      await ctx.prisma.$transaction([
-        // Mark as sold
-        ctx.prisma.sellListItem.update({
-          where: { id },
-          data: {
-            status: SellListItemStatus.SOLD,
-            salePrice,
-            soldAt: soldAt ?? new Date(),
-          },
-        }),
-        // Delete the collection item
-        ctx.prisma.collectionItem.delete({
-          where: { id: item.collectionItemId },
-        }),
-      ]);
-
-      return {
-        success: true,
-        sellListItemId: id,
-        error: null,
-      };
+      return count ? ok(String(id)) : missed(ctx, ctx.user.id, String(id));
     },
   })
 );

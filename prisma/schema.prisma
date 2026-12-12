@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
 }
 
 generator pothos {
@@ -9,9 +10,10 @@ generator pothos {
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  directUrl  = env("DIRECT_URL")
+  extensions = [pg_trgm]
 }
 
 enum AchievementSetType {
@@ -38,7 +40,7 @@ enum AchievementTier {
   PLATINUM
 }
 
-enum GameStatus {
+enum RunStatus {
   BACKLOG
   PLAYING
   PAUSED
@@ -46,10 +48,16 @@ enum GameStatus {
   DROPPED
 }
 
-enum GameRegion {
-  NTSC_U // North America
-  PAL // Europe/Australia
-  NTSC_J // Japan
+// The UI may say NTSC-U, PAL and NTSC-J where collectors do
+enum Region {
+  NORTH_AMERICA
+  EUROPE
+  JAPAN
+  KOREA
+  ASIA
+  AUSTRALIA
+  BRAZIL
+  WORLDWIDE
   OTHER
 }
 
@@ -59,20 +67,50 @@ enum DLCType {
   FREE_UPDATE
 }
 
-enum BundleType {
-  BUNDLE
-  SEASON_PASS
-  COLLECTION
-  SUBSCRIPTION
-}
-
 enum GameType {
   BASE_GAME
   FANGAME
   ROM_HACK
   MOD
-  DLC
-  EXPANSION
+}
+
+enum GameRelationKind {
+  REMAKE_OF // rebuilt from scratch; ports and remasters are Releases instead
+  BASED_ON // fan games, ROM hacks and mods
+}
+
+enum PlatformKind {
+  CONSOLE
+  HANDHELD
+  HYBRID
+  PC
+  MOBILE
+  OTHER
+}
+
+enum PlayMethod {
+  NATIVE
+  BACKWARD_COMPATIBLE
+  OFFICIAL_EMULATION // Virtual Console, NSO, PS Plus Classics, Xbox backward compatibility
+  FPGA
+  EMULATOR
+  STREAMING
+}
+
+enum Subscription {
+  NINTENDO_SWITCH_ONLINE
+  PLAYSTATION_PLUS
+  XBOX_GAME_PASS
+  APPLE_ARCADE
+  OTHER
+}
+
+enum ProductFormat {
+  DISC
+  CARTRIDGE
+  CARD
+  DOWNLOAD_CODE
+  DIGITAL
 }
 
 enum BuylistPriority {
@@ -92,9 +130,9 @@ enum ItemCondition {
 
 // The lists a user can pin to their public profile, ten games each
 enum ShowcaseList {
-  ALL_TIME   // favorite games of all time, any game in the catalog
-  PLATINUMS  // games the user holds a trophy (Platinum) for
-  COLLECTION // games in the user's collection, standalone or in a bundle
+  ALL_TIME // favorite games of all time, any game in the catalog
+  PLATINUMS // games the user holds a trophy for, on any release
+  COLLECTION // games with a copy of a product holding one of their releases
 }
 
 enum SocialNetwork {
@@ -117,96 +155,45 @@ enum SellListItemStatus {
   REMOVED
 }
 
-model User {
-  id              String            @id @default(cuid())
-  supabaseId      String            @unique
-  email           String            @unique
-  name            String?
-  bio             String?
-  // Object key in the private "avatars" Supabase Storage bucket, always
-  // "<supabaseId>/<file>"; served through short-lived signed URLs
-  avatarPath      String?
-  role            UserRole          @default(USER)
-  socialLinks     UserSocialLink[]
-  showcaseEntries ProfileShowcaseEntry[]
-  achievements    UserAchievement[]
-  trophies        Trophy[]
-  userGames       UserGame[]
-  collectionItems CollectionItem[]
-  playSessions    PlaySession[]
-  achievementSets AchievementSet[]  @relation("AchievementSetCreator")
-  ownedDlcs       UserDLC[]
-  buylistItems    BuylistItem[]
-  sellListItems   SellListItem[]
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @updatedAt
-
-  @@index([supabaseId])
+enum ReportReason {
+  SPAM
+  OFFENSIVE
+  WRONG_INFO
+  OTHER
 }
 
-model Platform {
-  id                  String            @id @default(cuid())
-  name                String            @unique
-  slug                String            @unique
-  description         String?
-  consolePictureUrl   String?
-  promotionalPictures String[]
-
-  // Relations
-  games               Game[]
-  bundles             Bundle[]          @relation("BundlePlatforms")
-  dlcs                DLC[]             @relation("DLCPlatforms")
-  collectionItems     CollectionItem[]
-  userGames           UserGame[]
-  releases            PlatformRelease[]
-
-  createdAt           DateTime          @default(now())
-  updatedAt           DateTime          @updatedAt
+enum ReportStatus {
+  OPEN
+  DISMISSED
+  ACTIONED
 }
 
-model PlatformRelease {
-  id          String   @id @default(cuid())
-  platform    Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
-  platformId  String
-  region      String   // "NA", "EU", "JP", "AU", "WW" (worldwide, one date everywhere), "OTHER"
-  releaseDate DateTime
+// ---------------------------------------------------------------------------
+// Catalog: shared, curated by TRUSTED and ADMIN users. Catalog rows never
+// cascade from users, and personal rows block deleting the catalog rows they
+// point at (achievements aside: deleting one drops its ticks, then settles).
+// ---------------------------------------------------------------------------
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+// The creative work
+model Game {
+  id               String    @id @default(cuid())
+  title            String
+  slug             String    @unique
+  searchTitle      String? // normalizeForSearch(title): lowercase, no spaces, no accents
+  igdbId           Int?      @unique
+  description      String?
+  coverUrl         String?
+  developer        String?
+  publisher        String?
+  genre            String?
+  firstReleaseDate DateTime?
+  type             GameType  @default(BASE_GAME)
 
-  @@unique([platformId, region])
-  @@index([platformId])
-}
-
-model GameFamily {
-  id          String    @id @default(cuid())
-  title       String
-  slug        String    @unique
-  // The IGDB game this family is (the original, when remakes or ports of it
-  // are kept in the family). Importers match on it before falling back to
-  // the title, which can't tell same-named games apart.
-  igdbId      Int?      @unique
-  searchTitle String?   // Normalized title for search (lowercase, no spaces, no accents)
-  description String?
-  coverUrl    String?
-  developer   String?
-  publisher   String?
-  genre       String?
-  esrbRating  String?
-  screenshots String[]
-  releaseDate DateTime?
-  type        GameType  @default(BASE_GAME)
-
-  // Self-referencing for derivatives (fangames, ROM hacks based on other games)
-  baseGameFamilies    GameFamily[] @relation("GameFamilyBaseGames")
-  derivedGameFamilies GameFamily[] @relation("GameFamilyBaseGames")
-
-  // Relations
-  games           Game[]
-  achievementSets AchievementSet[]
+  editions        Edition[]
   dlcs            DLC[]
-  bundles         Bundle[]         @relation("BundleGameFamilies")
-  buylistItems    BuylistItem[]
+  achievementSets AchievementSet[]
+  relationsFrom   GameRelation[]         @relation("GameRelationFrom")
+  relationsTo     GameRelation[]         @relation("GameRelationTo")
   showcaseEntries ProfileShowcaseEntry[]
 
   createdAt DateTime @default(now())
@@ -214,151 +201,453 @@ model GameFamily {
 
   @@index([type])
   @@index([searchTitle])
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin)
 }
 
-model Game {
-  id String @id @default(cuid())
+// fromGame is a REMAKE_OF, or BASED_ON, toGame
+model GameRelation {
+  id         String           @id @default(cuid())
+  fromGame   Game             @relation("GameRelationFrom", fields: [fromGameId], references: [id], onDelete: Cascade)
+  fromGameId String
+  toGame     Game             @relation("GameRelationTo", fields: [toGameId], references: [id], onDelete: Cascade)
+  toGameId   String
+  kind       GameRelationKind
 
-  // Link to GameFamily (canonical game metadata)
-  gameFamily   GameFamily? @relation(fields: [gameFamilyId], references: [id], onDelete: Cascade)
-  gameFamilyId String? // Nullable during migration, will be required after
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  platform    Platform? @relation(fields: [platformId], references: [id])
-  platformId  String?
-  releaseDate DateTime? // Platform-specific release date
-  coverUrl    String? // Platform-specific cover override
-  description String? // Platform-specific description override (e.g. a remake's own text)
+  @@unique([fromGameId, toGameId, kind])
+  @@index([toGameId])
+}
 
-  trophies            Trophy[]
-  userGames           UserGame[]
-  collectionItems     CollectionItem[]
-  versions            GameVersion[]            @relation("GameVersionGames")
-  versionReleaseDates GameVersionReleaseDate[]
-  buylistItems        BuylistItem[]
-  playSessions        PlaySession[]
-  // The IGDB game this edition is. Usually the family's, but a remake or port
-  // kept in the family (Link's Awakening on Switch) is its own IGDB game.
-  igdbId              Int?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+// A content variant of one game (Standard, GOTY, Master Quest, Switch 2
+// Edition). Every game has one default edition.
+model Edition {
+  id           String    @id @default(cuid())
+  game         Game      @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  gameId       String
+  name         String
+  slug         String
+  description  String?
+  isDefault    Boolean   @default(false)
+  // DLC lists gate this edition's releases only for DLC listed here
+  includedDlcs DLC[]     @relation("EditionDLCs")
+  releases     Release[]
 
-  @@unique([gameFamilyId, platformId])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([gameId, slug])
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+// An edition on the platform it was made for. Backward compatibility is a
+// run's method, never a release.
+model Release {
+  id          String   @id @default(cuid())
+  edition     Edition  @relation(fields: [editionId], references: [id], onDelete: Cascade)
+  editionId   String
+  platform    Platform @relation(fields: [platformId], references: [id], onDelete: Restrict)
+  platformId  String
+  igdbId      Int?
+  coverUrl    String? // over the game's cover
+  description String? // over the game's description, e.g. a port's own text
+
+  releaseDates    ReleaseDate[]
+  dlcs            DLC[]            @relation("DLCReleases")
+  products        Product[]        @relation("ProductReleases")
+  achievementSets AchievementSet[] @relation("AchievementSetReleases")
+  runs            Run[]
+  trophies        Trophy[]
+  buylistItems    BuylistItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([editionId, platformId])
   @@index([platformId])
-  @@index([gameFamilyId])
   @@index([igdbId])
 }
 
-model GameVersion {
-  id          String    @id @default(cuid())
-  name        String // "Standard", "Deluxe Edition"
-  slug        String    @unique // "standard", "deluxe" - now globally unique
+model ReleaseDate {
+  id        String   @id @default(cuid())
+  release   Release  @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  releaseId String
+  region    Region
+  date      DateTime
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([releaseId, region])
+}
+
+// Add-on content for a game. Owning DLC means owning a Product that includes it.
+model DLC {
+  id          String  @id @default(cuid())
+  game        Game    @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  gameId      String
+  name        String
+  slug        String
+  type        DLCType @default(DLC)
   description String?
-  coverUrl    String? // Fallback to first game's coverUrl if null
-  releaseDate DateTime? // Canonical (first) release; per-platform overrides below
-  isDefault   Boolean   @default(false)
-  digitalOnly Boolean   @default(false) // If true, only digital copies can be added to collection
+  coverUrl    String?
 
-  games               Game[]                   @relation("GameVersionGames")
-  versionReleaseDates GameVersionReleaseDate[]
-
-  dlcs            DLC[]            @relation("GameVersionDLCs")
+  releases        Release[]        @relation("DLCReleases")
+  editions        Edition[]        @relation("EditionDLCs")
+  products        Product[]        @relation("ProductDLCs")
   achievementSets AchievementSet[]
-  userGames       UserGame[]
-  collectionItems CollectionItem[]
-  buylistItems    BuylistItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([gameId, slug])
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+// What releases are made for, and what runs are played on
+model Platform {
+  id                  String       @id @default(cuid())
+  name                String       @unique
+  slug                String       @unique
+  kind                PlatformKind @default(CONSOLE)
+  // False for devices that only play other platforms' releases (Steam Deck,
+  // Analogue Pocket, MiSTer)
+  hasReleases         Boolean      @default(true)
+  description         String?
+  consolePictureUrl   String?
+  promotionalPictures String[]
+
+  launchDates PlatformRelease[]
+  releases    Release[]
+  products    Product[]
+  runs        Run[]
+  plays       PlatformCompatibility[] @relation("CompatibilityDevice")
+  playedOn    PlatformCompatibility[] @relation("CompatibilityPlays")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
 
-// Per-platform release date override for a shared GameVersion: a retail
-// edition can ship on different dates per platform (e.g. Sifu Vengeance
-// Edition: PS5 2022-05-03, Switch 2022-11-08). Follows the same override
-// pattern as Game.coverUrl over GameFamily.coverUrl.
-model GameVersionReleaseDate {
-  game          Game        @relation(fields: [gameId], references: [id], onDelete: Cascade)
-  gameId        String
-  gameVersion   GameVersion @relation(fields: [gameVersionId], references: [id], onDelete: Cascade)
-  gameVersionId String
-  releaseDate   DateTime
+// When a platform launched in a region
+model PlatformRelease {
+  id          String   @id @default(cuid())
+  platform    Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  platformId  String
+  region      String // "NA", "EU", "JP", "AU", "WW" (worldwide, one date everywhere), "OTHER"
+  releaseDate DateTime
 
-  @@id([gameId, gameVersionId])
-  @@index([gameVersionId])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([platformId, region])
+  @@index([platformId])
 }
 
+// What a device can play, and how. Only suggests devices and methods in
+// pickers: nothing rejects a run because of it.
+model PlatformCompatibility {
+  id       String     @id @default(cuid())
+  device   Platform   @relation("CompatibilityDevice", fields: [deviceId], references: [id], onDelete: Cascade)
+  deviceId String
+  plays    Platform   @relation("CompatibilityPlays", fields: [playsId], references: [id], onDelete: Cascade)
+  playsId  String
+  method   PlayMethod
+  note     String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([deviceId, playsId, method])
+  @@index([playsId])
+}
+
+// Something that was sold: one per region, format and variant. No unique
+// rule; admins merge duplicates. Its platform may differ from its releases'
+// (Virtual Console, PS one Classics, compilations on newer hardware).
+model Product {
+  id             String        @id @default(cuid())
+  name           String // as printed
+  platform       Platform      @relation(fields: [platformId], references: [id], onDelete: Restrict)
+  platformId     String
+  format         ProductFormat
+  storefront     String? // DIGITAL only: PlayStation Store, eShop, Steam, GOG...
+  region         Region
+  variant        String? // Original, Greatest Hits, Collector's Edition...
+  serial         String?
+  barcode        String?
+  releaseDate    DateTime?
+  mediaCount     Int           @default(1)
+  contents       String[] // manual, artbook...
+  // Object keys in the private "product-images" Supabase Storage bucket,
+  // "<productId>/<file>"; served through short-lived signed URLs
+  frontImagePath String?
+  backImagePath  String?
+
+  releases        Release[]     @relation("ProductReleases")
+  includedDlcs    DLC[]         @relation("ProductDLCs")
+  createdBy       User?         @relation("ProductCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdByUserId String?
+  copies          Copy[]
+  buylistItems    BuylistItem[]
+  reports         Report[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([platformId])
+  @@index([barcode])
+  @@index([createdByUserId])
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+// A checklist for one game, linked to the releases it applies to (one PSN
+// list can serve vanilla and GOTY). Every linked release must be the game's.
 model AchievementSet {
   id         String                   @id @default(cuid())
   title      String
   type       AchievementSetType       @default(OFFICIAL)
   visibility AchievementSetVisibility @default(PRIVATE)
 
-  // Whether finishing this set is required for the game family's trophy. A
-  // game can ship two real lists that restate each other (a console trophy
-  // list and an in-game challenge list), and requiring both would make the
-  // trophy need two ticks per accomplishment. See lib/trophies.ts.
+  // Whether finishing this set is required for a release's trophy. A game
+  // can ship two real lists that restate each other (a console trophy list
+  // and an in-game challenge list), and requiring both would make the trophy
+  // need two ticks per accomplishment. Set by scripts only. See lib/trophies.ts.
   countsTowardTrophy Boolean @default(true)
 
-  // Link to GameFamily (achievements are shared across platforms)
-  gameFamily   GameFamily? @relation(fields: [gameFamilyId], references: [id], onDelete: Cascade)
-  gameFamilyId String? // Nullable during migration, will be required after
-
-  gameVersion     GameVersion?  @relation(fields: [gameVersionId], references: [id], onDelete: SetNull)
-  gameVersionId   String?
-  dlc             DLC?          @relation(fields: [dlcId], references: [id], onDelete: SetNull)
+  game            Game          @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  gameId          String
+  // A DLC's list gates a release only if the release's edition includes the
+  // DLC. Restrict: with the DLC gone the list would gate every release.
+  dlc             DLC?          @relation(fields: [dlcId], references: [id], onDelete: Restrict)
   dlcId           String?
-  createdBy       User?         @relation("AchievementSetCreator", fields: [createdByUserId], references: [id])
+  releases        Release[]     @relation("AchievementSetReleases")
+  createdBy       User?         @relation("AchievementSetCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
   createdByUserId String?
   achievements    Achievement[]
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  reports         Report[]
 
-  @@unique([gameFamilyId, title, type, createdByUserId])
-  @@index([gameFamilyId])
-  @@index([gameVersionId])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([gameId, title, type, createdByUserId])
   @@index([dlcId])
   @@index([createdByUserId])
 }
 
 model Achievement {
-  id               String            @id @default(cuid())
+  id               String                   @id @default(cuid())
   title            String
   description      String?
   iconUrl          String?
-  tier             AchievementTier   @default(BRONZE)
-  achievementSet   AchievementSet    @relation(fields: [achievementSetId], references: [id], onDelete: Cascade)
+  tier             AchievementTier          @default(BRONZE)
+  achievementSet   AchievementSet           @relation(fields: [achievementSetId], references: [id], onDelete: Cascade)
   achievementSetId String
-  users            UserAchievement[]
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
+  // A GENERATED ALWAYS column (the baseline migration); Prisma reads its
+  // expression as a default, so it's declared here in Postgres's own spelling
+  // to keep `prisma migrate diff` clean
+  searchVector     Unsupported("tsvector")? @default(dbgenerated("to_tsvector('english'::regconfig, ((COALESCE(title, ''::text) || ' '::text) || COALESCE(description, ''::text)))")) @map("search_vector")
+  runs             RunAchievement[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@unique([achievementSetId, title])
-  @@index([achievementSetId])
+  @@index([searchVector], type: Gin)
 }
 
-model UserAchievement {
-  id            String      @id @default(cuid())
-  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+// ---------------------------------------------------------------------------
+// Personal: every row cascades with its user.
+// ---------------------------------------------------------------------------
+
+model User {
+  id               String                 @id @default(cuid())
+  supabaseId       String                 @unique
+  // Steam never shares an email, so Steam-only accounts have none
+  email            String?                @unique
+  name             String?
+  bio              String?
+  // Object key in the private "avatars" Supabase Storage bucket, always
+  // "<supabaseId>/<file>"; served through short-lived signed URLs
+  avatarPath       String?
+  role             UserRole               @default(USER)
+  // Set by an admin. Hides the person from everyone but admins and refuses
+  // their writes, except deleting their account
+  suspendedAt      DateTime?
+  suspensionReason String?
+  socialLinks      UserSocialLink[]
+  showcaseEntries  ProfileShowcaseEntry[]
+  copies           Copy[]
+  runs             Run[]
+  trophies         Trophy[]
+  buylistItems     BuylistItem[]
+  sellListItems    SellListItem[]
+  achievementSets  AchievementSet[]       @relation("AchievementSetCreator")
+  products         Product[]              @relation("ProductCreator")
+  blocking         Block[]                @relation("BlockBlocker")
+  blockedBy        Block[]                @relation("BlockBlocked")
+  reportsFiled     Report[]               @relation("ReportReporter")
+  reports          Report[]               @relation("ReportUser")
+  reportsResolved  Report[]               @relation("ReportResolver")
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  @@index([supabaseId])
+}
+
+// A product the user owns
+model Copy {
+  id            String         @id @default(cuid())
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId        String
+  product       Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productId     String
+  hasDisc       Boolean        @default(false)
+  hasBox        Boolean        @default(false)
+  hasManual     Boolean        @default(false)
+  hasExtras     Boolean        @default(false)
+  isSealed      Boolean        @default(false)
+  condition     ItemCondition?
+  purchasePrice Float?
+  purchasedAt   DateTime?
+  notes         String?
+
+  runs          Run[]
+  sellListItems SellListItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([productId])
+}
+
+// One time a user plays a release. A user can have many runs of one release.
+model Run {
+  id           String        @id @default(cuid())
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  release      Release       @relation(fields: [releaseId], references: [id], onDelete: Restrict)
+  releaseId    String
+  // Null while planned
+  device       Platform?     @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  deviceId     String?
+  method       PlayMethod?
+  // Must be a copy of a product holding the release. Selling the copy keeps
+  // the run: play history outlives ownership.
+  copy         Copy?         @relation(fields: [copyId], references: [id], onDelete: SetNull)
+  copyId       String?
+  subscription Subscription?
+  // COMPLETED means the game was finished; it never creates or removes a trophy
+  status       RunStatus
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  // Set when the run's gating lists are all ticked (lib/trophies.ts)
+  completedAt  DateTime?
+  notes        String?
+
+  achievements RunAchievement[]
+  playSessions PlaySession[]
+  trophies     Trophy[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, releaseId])
+  @@index([userId, status])
+  @@index([releaseId])
+  @@index([deviceId])
+  @@index([copyId])
+}
+
+// An achievement ticked in a run
+model RunAchievement {
+  id            String      @id @default(cuid())
+  run           Run         @relation(fields: [runId], references: [id], onDelete: Cascade)
+  runId         String
   achievement   Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
   achievementId String
-  createdAt     DateTime    @default(now())
+  earnedAt      DateTime    @default(now())
 
-  @@unique([userId, achievementId])
-  @@index([userId])
+  @@unique([runId, achievementId])
   @@index([achievementId])
 }
 
+// The 100% award for a release, one per user. Its history is the user's runs
+// of the release with completedAt set. Deleting the earning run deletes the
+// trophy; settling moves it to the earliest other complete run.
 model Trophy {
   id        String   @id @default(cuid())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId    String
-  game      Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
-  gameId    String
-  createdAt DateTime @default(now())
+  release   Release  @relation(fields: [releaseId], references: [id], onDelete: Restrict)
+  releaseId String
+  run       Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  runId     String
+  earnedAt  DateTime @default(now())
 
-  @@unique([userId, gameId])
-  @@index([userId])
-  @@index([gameId])
+  @@unique([userId, releaseId])
+  @@index([releaseId])
+  @@index([runId])
+}
+
+model PlaySession {
+  id       String   @id @default(cuid())
+  run      Run      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  runId    String
+  playedOn DateTime @db.Date // Day the session happened
+  minutes  Int // Time played in minutes
+  notes    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([runId, playedOn])
+}
+
+// Something the user is hunting: exactly one of a product or a release (a
+// CHECK constraint in the baseline migration)
+model BuylistItem {
+  id          String          @id @default(cuid())
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  product     Product?        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  productId   String?
+  release     Release?        @relation(fields: [releaseId], references: [id], onDelete: Restrict)
+  releaseId   String?
+  priority    BuylistPriority @default(MEDIUM)
+  targetPrice Float?
+  notes       String? // Gift notes, links, etc.
+
+  addedAt   DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, productId])
+  @@unique([userId, releaseId])
+  @@index([productId])
+  @@index([releaseId])
+}
+
+// A copy the user is selling. Marking it SOLD keeps the copy.
+model SellListItem {
+  id         String             @id @default(cuid())
+  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId     String
+  copy       Copy               @relation(fields: [copyId], references: [id], onDelete: Cascade)
+  copyId     String
+  price      Float? // asking price
+  status     SellListItemStatus @default(ACTIVE)
+  listingUrl String?
+  notes      String?
+  salePrice  Float?
+  soldAt     DateTime?
+
+  addedAt   DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, copyId])
+  @@index([userId, status])
+  @@index([copyId])
 }
 
 model UserSocialLink {
@@ -375,234 +664,60 @@ model UserSocialLink {
 // checked on write and filtered again on read, so a game drops off once the
 // trophy or the copy is gone.
 model ProfileShowcaseEntry {
-  id           String       @id @default(cuid())
-  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId       String
-  list         ShowcaseList
-  gameFamily   GameFamily   @relation(fields: [gameFamilyId], references: [id], onDelete: Cascade)
-  gameFamilyId String
-  position     Int
+  id       String       @id @default(cuid())
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   String
+  list     ShowcaseList
+  game     Game         @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  gameId   String
+  position Int
 
-  @@unique([userId, list, gameFamilyId])
-  @@index([gameFamilyId])
-}
-
-model PlaySession {
-  id     String @id @default(cuid())
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId String
-  game   Game   @relation(fields: [gameId], references: [id], onDelete: Cascade)
-  gameId String
-
-  playedOn DateTime @db.Date // Day the session happened
-  minutes  Int // Time played in minutes
-  notes    String?
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([userId, playedOn])
-  @@index([userId, gameId])
+  @@unique([userId, list, gameId])
   @@index([gameId])
 }
 
-model UserGame {
-  id            String       @id @default(cuid())
-  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId        String
-  game          Game         @relation(fields: [gameId], references: [id], onDelete: Cascade)
-  gameId        String
-  platform      Platform?    @relation(fields: [platformId], references: [id])
-  platformId    String?
-  gameVersion   GameVersion? @relation(fields: [gameVersionId], references: [id], onDelete: SetNull)
-  gameVersionId String?
-  status        GameStatus
-  purchasePrice Float? // Actual purchase price
-  purchasedAt   DateTime? // When the item was purchased
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+// ---------------------------------------------------------------------------
+// Moderation
+// ---------------------------------------------------------------------------
 
-  @@unique([userId, gameId])
-  @@index([userId])
-  @@index([gameId])
-  @@index([platformId])
-  @@index([gameVersionId])
-  @@index([userId, status])
-}
-
-model CollectionItem {
-  id     String @id @default(cuid())
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId String
-
-  // Item type - exactly one of gameId/bundleId must be set (like BuylistItem)
-  game     Game?   @relation(fields: [gameId], references: [id], onDelete: Cascade)
-  gameId   String?
-  bundle   Bundle? @relation(fields: [bundleId], references: [id], onDelete: Cascade)
-  bundleId String?
-
-  platform      Platform?    @relation(fields: [platformId], references: [id])
-  platformId    String?
-  gameVersion   GameVersion? @relation(fields: [gameVersionId], references: [id], onDelete: SetNull)
-  gameVersionId String?
-
-  // Physical components
-  hasDisc   Boolean @default(false)
-  hasBox    Boolean @default(false)
-  hasManual Boolean @default(false)
-  hasExtras Boolean @default(false)
-
-  // Status
-  isDigital Boolean    @default(false) // Digital copy (no physical components)
-  isSealed  Boolean    @default(false)
-  region    GameRegion @default(NTSC_U)
-  notes     String?
-
-  // Purchase info (carried over from the retired UserBundle model)
-  purchasePrice Float?
-  purchasedAt   DateTime?
-
-  // Relations
-  sellListItems SellListItem[]
-
+// One person blocking another. A block hides each of them from the other, so
+// either direction is enough; each person's own row is theirs to remove.
+model Block {
+  blocker   User     @relation("BlockBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockerId String
+  blocked   User     @relation("BlockBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  blockedId String
   createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
 
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+// A report about exactly one item: a profile, a product or a custom list
+// (the Report_one_target check in the migration). Deleted with its item;
+// kept without the reporter when they delete their account.
+model Report {
+  id               String          @id @default(cuid())
+  reporter         User?           @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  reporterId       String?
+  user             User?           @relation("ReportUser", fields: [userId], references: [id], onDelete: Cascade)
+  userId           String?
+  product          Product?        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId        String?
+  achievementSet   AchievementSet? @relation(fields: [achievementSetId], references: [id], onDelete: Cascade)
+  achievementSetId String?
+  reason           ReportReason
+  details          String?
+  status           ReportStatus    @default(OPEN)
+  createdAt        DateTime        @default(now())
+  // Set when an admin closes it: who, when, and what they did
+  resolvedAt       DateTime?
+  resolvedBy       User?           @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolvedById     String?
+  resolution       String?
+
+  @@index([status])
   @@index([userId])
-  @@index([gameId])
-  @@index([bundleId])
-  @@index([gameVersionId])
-  @@index([userId, gameId])
-}
-
-model DLC {
-  id          String    @id @default(cuid())
-  name        String // "Shadow of the Erdtree"
-  slug        String // "shadow-of-the-erdtree"
-  type        DLCType   @default(DLC)
-  description String?
-  coverUrl    String? // Fallback to gameFamily.coverUrl if null
-  releaseDate DateTime?
-  price       Float? // null for free updates
-
-  // Link to GameFamily (DLCs are shared across platforms)
-  gameFamily   GameFamily? @relation(fields: [gameFamilyId], references: [id], onDelete: Cascade)
-  gameFamilyId String? // Nullable during migration, will be required after
-
-  // Platforms this DLC is available on
-  platforms Platform[] @relation("DLCPlatforms")
-
-  achievementSets AchievementSet[]
-  gameVersions    GameVersion[]    @relation("GameVersionDLCs")
-  bundles         Bundle[]         @relation("BundleDLCs")
-  userDlcs        UserDLC[]
-  buylistItems    BuylistItem[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([gameFamilyId, slug])
-  @@index([gameFamilyId])
-}
-
-model UserDLC {
-  id String @id @default(cuid())
-
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId String
-
-  dlc   DLC    @relation(fields: [dlcId], references: [id], onDelete: Cascade)
-  dlcId String
-
-  purchasePrice Float? // Actual purchase price
-  purchasedAt   DateTime? // When the item was purchased
-
-  ownedAt DateTime @default(now())
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@unique([userId, dlcId])
-  @@index([userId])
-  @@index([dlcId])
-}
-
-model Bundle {
-  id          String     @id @default(cuid())
-  name        String // "Elden Ring + Shadow of the Erdtree Bundle"
-  slug        String     @unique
-  type        BundleType @default(BUNDLE)
-  description String?
-  coverUrl    String?
-  releaseDate DateTime?
-  price       Float?
-
-  // Platforms this bundle is available on (many-to-many)
-  platforms Platform[] @relation("BundlePlatforms")
-
-  // Many-to-many with game families and DLCs
-  gameFamilies    GameFamily[]     @relation("BundleGameFamilies")
-  dlcs            DLC[]            @relation("BundleDLCs")
-  buylistItems    BuylistItem[]
-  collectionItems CollectionItem[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  @@index([type])
-}
-
-model BuylistItem {
-  id     String @id @default(cuid())
-  userId String
-
-  // Item type - one of these must be set
-  gameFamilyId  String? // For game family (any platform)
-  gameId        String? // For specific platform game
-  gameVersionId String? // Specific edition (Standard, Deluxe, etc.)
-  dlcId         String? // Standalone DLC
-  bundleId      String? // Bundle/Season Pass
-
-  // Metadata
-  priority       BuylistPriority @default(MEDIUM)
-  notes          String? // Gift notes, links, etc.
-  estimatedPrice Float? // Expected price in user's currency
-
-  // Timestamps
-  addedAt   DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  // Relations
-  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  gameFamily  GameFamily?  @relation(fields: [gameFamilyId], references: [id], onDelete: Cascade)
-  game        Game?        @relation(fields: [gameId], references: [id], onDelete: Cascade)
-  gameVersion GameVersion? @relation(fields: [gameVersionId], references: [id], onDelete: SetNull)
-  dlc         DLC?         @relation(fields: [dlcId], references: [id], onDelete: Cascade)
-  bundle      Bundle?      @relation(fields: [bundleId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, gameFamilyId, gameId, gameVersionId, dlcId, bundleId])
-  @@index([userId])
-}
-
-model SellListItem {
-  id               String             @id @default(cuid())
-  userId           String
-  collectionItemId String
-  askingPrice      Float?
-  condition        ItemCondition      @default(GOOD)
-  conditionNotes   String?
-  listingUrl       String?
-  notes            String?
-  status           SellListItemStatus @default(ACTIVE)
-  salePrice        Float?
-  soldAt           DateTime?
-  addedAt          DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
-
-  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  collectionItem CollectionItem @relation(fields: [collectionItemId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, collectionItemId])
-  @@index([userId])
-  @@index([userId, status])
+  @@index([productId])
+  @@index([achievementSetId])
 }

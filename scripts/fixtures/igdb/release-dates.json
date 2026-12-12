@@ -1,0 +1,5 @@
+[
+  { "game": 1001, "date": 1000000000, "platform": 130, "release_region": 2, "status": { "name": "Full Release" } },
+  { "game": 1001, "date": 1000000000, "platform": 130, "release_region": 1 },
+  { "game": 1003, "date": 1100000000, "platform": 130, "release_region": 8, "status": { "name": "Beta" } }
+]

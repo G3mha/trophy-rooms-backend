@@ -2,6 +2,7 @@ import type { SocialNetwork } from "@prisma/client";
 import { builder, MutationErrorRef } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
 import { pruneAvatars } from "../../lib/supabase.js";
+import { OFFENSIVE_MESSAGE, offensiveField } from "../../lib/word-filter.js";
 import {
   BIO_MAX_LENGTH,
   NAME_MAX_LENGTH,
@@ -76,6 +77,14 @@ builder.mutationField("updateMyProfile", (t) =>
       if (!ctx.user) return unauthorized();
       const { id: userId, supabaseId } = ctx.user;
 
+      const links = await ctx.prisma.userSocialLink.findMany({ where: { userId }, select: { handle: true } });
+      const offensive = offensiveField(
+        ctx.user,
+        { name: input.name, bio: input.bio, socialLinks: input.socialLinks?.map((link) => link.handle) },
+        { name: ctx.user.name, bio: ctx.user.bio, socialLinks: links.map((link) => link.handle) }
+      );
+      if (offensive) return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, offensive);
+
       const data: { name?: string | null; bio?: string | null; avatarPath?: string | null } = {};
 
       if (input.name !== undefined) {
@@ -106,29 +115,29 @@ builder.mutationField("updateMyProfile", (t) =>
         data.avatarPath = input.avatarPath;
       }
 
-      let links: { network: SocialNetwork; handle: string }[] | null = null;
+      let newLinks: { network: SocialNetwork; handle: string }[] | null = null;
       if (input.socialLinks) {
-        links = [];
+        newLinks = [];
         for (const link of input.socialLinks) {
           if (!link.handle.trim()) continue;
           const handle = normalizeHandle(link.handle);
           if (!handle) {
             return fail(ErrorCode.VALIDATION_ERROR, `That ${link.network} handle isn't valid`, "socialLinks");
           }
-          if (links.some((existing) => existing.network === link.network)) {
+          if (newLinks.some((existing) => existing.network === link.network)) {
             return fail(ErrorCode.VALIDATION_ERROR, `Add ${link.network} only once`, "socialLinks");
           }
-          links.push({ network: link.network, handle });
+          newLinks.push({ network: link.network, handle });
         }
       }
 
       await ctx.prisma.$transaction([
         ctx.prisma.user.update({ where: { id: userId }, data }),
-        ...(links
+        ...(newLinks
           ? [
               ctx.prisma.userSocialLink.deleteMany({ where: { userId } }),
               ctx.prisma.userSocialLink.createMany({
-                data: links.map((link) => ({ ...link, userId })),
+                data: newLinks.map((link) => ({ ...link, userId })),
               }),
             ]
           : []),
@@ -145,31 +154,31 @@ builder.mutationField("setProfileShowcase", (t) =>
     type: ProfileMutationResult,
     args: {
       list: t.arg({ type: ShowcaseListEnum, required: true }),
-      gameFamilyIds: t.arg.idList({ required: true }),
+      gameIds: t.arg.idList({ required: true }),
     },
-    resolve: async (_root, { list, gameFamilyIds }, ctx) => {
+    resolve: async (_root, { list, gameIds }, ctx) => {
       if (!ctx.user) return unauthorized();
       const userId = ctx.user.id;
-      const ids = gameFamilyIds.map(String);
+      const ids = gameIds.map(String);
 
       if (ids.length > SHOWCASE_MAX_GAMES) {
-        return fail(ErrorCode.VALIDATION_ERROR, `Pick at most ${SHOWCASE_MAX_GAMES} games`, "gameFamilyIds");
+        return fail(ErrorCode.VALIDATION_ERROR, `Pick at most ${SHOWCASE_MAX_GAMES} games`, "gameIds");
       }
       if (new Set(ids).size !== ids.length) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Each game can appear once", "gameFamilyIds");
+        return fail(ErrorCode.VALIDATION_ERROR, "Each game can appear once", "gameIds");
       }
 
-      const eligible = await ctx.prisma.gameFamily.count({
+      const eligible = await ctx.prisma.game.count({
         where: { id: { in: ids }, ...showcaseEligibleWhere(list, userId) },
       });
       if (eligible !== ids.length) {
-        return fail(ErrorCode.VALIDATION_ERROR, "Some of those games can't go in this list", "gameFamilyIds");
+        return fail(ErrorCode.VALIDATION_ERROR, "Some of those games can't go in this list", "gameIds");
       }
 
       await ctx.prisma.$transaction([
         ctx.prisma.profileShowcaseEntry.deleteMany({ where: { userId, list } }),
         ctx.prisma.profileShowcaseEntry.createMany({
-          data: ids.map((gameFamilyId, position) => ({ userId, list, gameFamilyId, position })),
+          data: ids.map((gameId, position) => ({ userId, list, gameId, position })),
         }),
       ]);
 

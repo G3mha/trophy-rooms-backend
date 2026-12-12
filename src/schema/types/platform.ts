@@ -1,76 +1,41 @@
-import { builder, MutationErrorRef } from "../builder.js";
-import { ErrorCode } from "../../lib/errors.js";
+import { PlatformKind, PlayMethod } from "@prisma/client";
+import { builder } from "../builder.js";
 
-builder.prismaObject("Platform", {
+export const PlatformKindEnum = builder.enumType(PlatformKind, { name: "PlatformKind" });
+export const PlayMethodEnum = builder.enumType(PlayMethod, { name: "PlayMethod" });
+
+// What a device can play, and how: the other platform is the one it plays
+builder.prismaObject("PlatformCompatibility", {
+  fields: (t) => ({
+    platform: t.relation("plays"),
+    method: t.expose("method", { type: PlayMethodEnum }),
+    note: t.exposeString("note", { nullable: true }),
+  }),
+});
+
+// When a platform launched in a region ("NA", "EU", "JP", "AU", "WW", "OTHER")
+builder.prismaObject("PlatformRelease", {
   fields: (t) => ({
     id: t.exposeID("id"),
-    name: t.exposeString("name"),
+    region: t.exposeString("region"),
+    date: t.expose("releaseDate", { type: "DateTime" }),
+  }),
+});
+
+export const PlatformObject = builder.prismaObject("Platform", {
+  fields: (t) => ({
+    id: t.exposeID("id"),
     slug: t.exposeString("slug"),
+    name: t.exposeString("name"),
+    kind: t.expose("kind", { type: PlatformKindEnum }),
+    // False for devices that only play other platforms' releases
+    hasReleases: t.exposeBoolean("hasReleases"),
     description: t.exposeString("description", { nullable: true }),
     consolePictureUrl: t.exposeString("consolePictureUrl", { nullable: true }),
     promotionalPictures: t.exposeStringList("promotionalPictures"),
-    releases: t.relation("releases", {
-      query: {
-        orderBy: { releaseDate: "asc" },
-      },
+    launchDates: t.relation("launchDates", { query: { orderBy: [{ releaseDate: "asc" }, { region: "asc" }] } }),
+    compatibleWith: t.relation("plays", {
+      query: { orderBy: [{ plays: { name: "asc" } }, { method: "asc" }] },
     }),
-    games: t.relation("games", {
-      query: {
-        orderBy: { gameFamily: { title: "asc" } },
-      },
-    }),
-    gameCount: t.relationCount("games"),
-    createdAt: t.expose("createdAt", { type: "DateTime" }),
-    updatedAt: t.expose("updatedAt", { type: "DateTime" }),
   }),
-});
-
-// Basic input for creating a platform (for admin usage mostly)
-export const CreatePlatformInput = builder.inputType("CreatePlatformInput", {
-  fields: (t) => ({
-    name: t.string({ required: true }),
-    slug: t.string({ required: true }),
-    description: t.string(),
-    consolePictureUrl: t.string(),
-    promotionalPictures: t.stringList(),
-  }),
-});
-
-export const UpdatePlatformInput = builder.inputType("UpdatePlatformInput", {
-  fields: (t) => ({
-    name: t.string(),
-    slug: t.string(),
-    description: t.string(),
-    consolePictureUrl: t.string(),
-    promotionalPictures: t.stringList(),
-  }),
-});
-
-// Mutation Result
-export const PlatformMutationResult = builder.objectRef<{
-  success: boolean;
-  platform: { id: string } | null;
-  error: { code: ErrorCode; message: string; field: string | null } | null;
-}>("PlatformMutationResult");
-
-PlatformMutationResult.implement({
-    fields: (t) => ({
-        success: t.exposeBoolean("success"),
-        platform: t.prismaField({
-            type: "Platform",
-            nullable: true,
-            resolve: async (query, result, _args, ctx) => {
-                if (!result.platform) return null;
-                return ctx.prisma.platform.findUnique({
-                    ...query,
-                    where: { id: result.platform.id },
-                });
-            }
-        }),
-        error: t.field({
-            type: MutationErrorRef,
-            nullable: true,
-            resolve: (result) => result.error,
-        })
-    })
 });

@@ -1,358 +1,152 @@
+import { RunStatus, type Prisma, type PrismaClient } from "@prisma/client";
 import { builder } from "../builder.js";
-import { USER_EMAIL_DEPRECATION } from "../deprecations.js";
-import { visibleSetWhere } from "../../lib/achievement-visibility.js";
-import type { Prisma, PrismaClient } from "@prisma/client";
-import { notPlatinum } from "../../lib/trophies.js";
+import { hiddenUserIds, notHidden } from "../../lib/moderation.js";
+import { RunStatusEnum } from "../types/run.js";
 
-/**
- * Leaves bulk-written completions out of the achievement feed.
- *
- * Imports write many completions with the same createdAt, so one import of a
- * 135-achievement game would fill the whole feed with one player. A player's
- * own ticks never share a timestamp, which is what tells the two apart without
- * a schema change.
- *
- * The Platinum is left out of the feed for the same reason (notPlatinum): it
- * is completed together with the trophy, which already has its own entry.
- *
- * Only the 100 most recent groups are excluded, which covers any feed page:
- * an older group could only surface behind 100 newer ones.
- */
-async function withoutBulkMarked(prisma: PrismaClient): Promise<Prisma.UserAchievementWhereInput> {
-  const groups = await prisma.userAchievement.groupBy({
-    by: ["userId", "createdAt"],
-    having: { achievementId: { _count: { gt: 1 } } },
-    orderBy: { createdAt: "desc" },
-    take: 100,
-  });
-  if (groups.length === 0) return {};
-  return { NOT: groups.map((group) => ({ userId: group.userId, createdAt: group.createdAt })) };
-}
-
-// Activity feed entry type
-const ActivityFeedEntry = builder.objectRef<{
+// One line of the public feed. Deliberately narrow: no run notes, copy or
+// device, so nothing owner-only can reach it.
+type Entry = {
   id: string;
-  userId: string;
-  userName: string | null;
-  achievementId: string;
-  achievementTitle: string;
-  achievementTier: string;
-  gameFamilyId: string;
-  gameTitle: string;
-  earnedAt: Date;
-}>("ActivityFeedEntry");
-
-ActivityFeedEntry.implement({
-  fields: (t) => ({
-    id: t.exposeString("id"),
-    userId: t.exposeString("userId"),
-    userName: t.exposeString("userName", { nullable: true }),
-    // Compatibility shim for shipped clients - see ../deprecations.js
-    userEmail: t.string({
-      deprecationReason: USER_EMAIL_DEPRECATION,
-      resolve: () => "",
-    }),
-    achievementId: t.exposeString("achievementId"),
-    achievementTitle: t.exposeString("achievementTitle"),
-    achievementTier: t.exposeString("achievementTier"),
-    gameFamilyId: t.exposeString("gameFamilyId"),
-    gameTitle: t.exposeString("gameTitle"),
-    earnedAt: t.expose("earnedAt", { type: "DateTime" }),
-  }),
-});
-
-// Trophy earned activity entry
-const TrophyActivityEntry = builder.objectRef<{
-  id: string;
+  type: "RUN" | "TROPHY";
   userId: string;
   userName: string | null;
   gameId: string;
-  gameFamilyId: string;
+  gameSlug: string;
   gameTitle: string;
-  earnedAt: Date;
-}>("TrophyActivityEntry");
+  releaseId: string;
+  platformName: string;
+  platformSlug: string;
+  runStatus: RunStatus | null;
+  happenedAt: Date;
+};
 
-TrophyActivityEntry.implement({
+const ActivityEntryType = builder.enumType("ActivityEntryType", { values: ["RUN", "TROPHY"] as const });
+
+const ActivityEntry = builder.objectRef<Entry>("ActivityEntry");
+ActivityEntry.implement({
   fields: (t) => ({
     id: t.exposeString("id"),
+    type: t.expose("type", { type: ActivityEntryType }),
     userId: t.exposeString("userId"),
     userName: t.exposeString("userName", { nullable: true }),
-    // Compatibility shim for shipped clients - see ../deprecations.js
-    userEmail: t.string({
-      deprecationReason: USER_EMAIL_DEPRECATION,
-      resolve: () => "",
-    }),
     gameId: t.exposeString("gameId"),
-    gameFamilyId: t.exposeString("gameFamilyId"),
+    gameSlug: t.exposeString("gameSlug"),
     gameTitle: t.exposeString("gameTitle"),
-    earnedAt: t.expose("earnedAt", { type: "DateTime" }),
+    releaseId: t.exposeString("releaseId"),
+    platformName: t.exposeString("platformName"),
+    platformSlug: t.exposeString("platformSlug"),
+    runStatus: t.expose("runStatus", { type: RunStatusEnum, nullable: true }),
+    happenedAt: t.expose("happenedAt", { type: "DateTime" }),
   }),
 });
 
-// Combined activity feed (achievements + trophies)
-const CombinedActivityEntry = builder.objectRef<{
-  id: string;
-  type: "achievement" | "trophy";
-  userId: string;
-  userName: string | null;
-  achievementId?: string;
-  achievementTitle?: string;
-  achievementTier?: string;
-  gameId?: string;
-  gameFamilyId: string;
-  gameTitle: string;
-  platformName?: string;
-  platformSlug?: string;
-  earnedAt: Date;
-}>("CombinedActivityEntry");
+const releaseSelect = {
+  id: true,
+  platform: { select: { name: true, slug: true } },
+  edition: { select: { game: { select: { id: true, slug: true, title: true } } } },
+} satisfies Prisma.ReleaseSelect;
 
-CombinedActivityEntry.implement({
-  fields: (t) => ({
-    id: t.exposeString("id"),
-    type: t.exposeString("type"),
-    userId: t.exposeString("userId"),
-    userName: t.exposeString("userName", { nullable: true }),
-    // Compatibility shim for shipped clients - see ../deprecations.js
-    userEmail: t.string({
-      deprecationReason: USER_EMAIL_DEPRECATION,
-      resolve: () => "",
-    }),
-    achievementId: t.exposeString("achievementId", { nullable: true }),
-    achievementTitle: t.exposeString("achievementTitle", { nullable: true }),
-    achievementTier: t.exposeString("achievementTier", { nullable: true }),
-    gameId: t.exposeString("gameId", { nullable: true }),
-    gameFamilyId: t.exposeString("gameFamilyId"),
-    gameTitle: t.exposeString("gameTitle"),
-    platformName: t.exposeString("platformName", { nullable: true }),
-    platformSlug: t.exposeString("platformSlug", { nullable: true }),
-    earnedAt: t.expose("earnedAt", { type: "DateTime" }),
-  }),
-});
+const cleanLimit = (limit: number | null | undefined, fallback: number, max: number) =>
+  Math.min(Math.max(limit ?? fallback, 1), max);
 
-// Recent community activity - achievements
-builder.queryField("recentAchievementActivity", (t) =>
-  t.field({
-    type: [ActivityFeedEntry],
-    args: {
-      limit: t.arg.int({ required: false, defaultValue: 20 }),
-    },
-    resolve: async (_root, args, ctx) => {
-      const limit = Math.min(args.limit || 20, 50);
+const newestFirst = (a: Entry, b: Entry) => b.happenedAt.getTime() - a.happenedAt.getTime() || (a.id < b.id ? -1 : 1);
 
-      const recentAchievements = await ctx.prisma.userAchievement.findMany({
-        // Hide completions of achievements in sets this viewer can't see
-        where: {
-          achievement: { ...notPlatinum, achievementSet: visibleSetWhere(ctx.user) },
-          ...(await withoutBulkMarked(ctx.prisma)),
-        },
-        take: limit,
-        orderBy: { createdAt: "desc" },
-        include: {
-          user: {
-            select: { id: true, name: true },
-          },
-          achievement: {
-            select: {
-              id: true,
-              title: true,
-              tier: true,
-              achievementSet: {
-                select: {
-                  gameFamily: {
-                    select: {
-                      id: true,
-                      title: true,
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-      });
+// `hidden` are the people the viewer can't see, left out before the limit
+async function trophyEntries(prisma: PrismaClient, limit: number, hidden: string[]): Promise<Entry[]> {
+  const rows = await prisma.trophy.findMany({
+    where: notHidden(hidden),
+    take: limit,
+    orderBy: [{ earnedAt: "desc" }, { id: "asc" }],
+    select: { id: true, earnedAt: true, user: { select: { id: true, name: true } }, release: { select: releaseSelect } },
+  });
+  return rows.map((row) => ({
+    id: `trophy-${row.id}`,
+    type: "TROPHY",
+    userId: row.user.id,
+    userName: row.user.name,
+    gameId: row.release.edition.game.id,
+    gameSlug: row.release.edition.game.slug,
+    gameTitle: row.release.edition.game.title,
+    releaseId: row.release.id,
+    platformName: row.release.platform.name,
+    platformSlug: row.release.platform.slug,
+    runStatus: null,
+    happenedAt: row.earnedAt,
+  }));
+}
 
-      return recentAchievements.map((ua) => ({
-        id: ua.id,
-        userId: ua.user.id,
-        userName: ua.user.name,
-        achievementId: ua.achievement.id,
-        achievementTitle: ua.achievement.title,
-        achievementTier: ua.achievement.tier,
-        gameFamilyId: ua.achievement.achievementSet.gameFamily?.id ?? "",
-        gameTitle: ua.achievement.achievementSet.gameFamily?.title ?? "Unknown",
-        earnedAt: ua.createdAt,
-      }));
-    },
-  })
-);
+// A run yields up to two events, each dated by when it happened: "started"
+// (createdAt, any run past the backlog) and "completed" (completedAt, else
+// finishedAt, for COMPLETED runs). Never updatedAt: editing a private field
+// like notes bumps it and would resurface an old run with a fresh time.
+// PAUSED and DROPPED aren't events. Ids are run-<id>-started / -completed.
+async function runEntries(prisma: PrismaClient, limit: number, hidden: string[]): Promise<Entry[]> {
+  const select = {
+    id: true,
+    createdAt: true,
+    completedAt: true,
+    finishedAt: true,
+    user: { select: { id: true, name: true } },
+    release: { select: releaseSelect },
+  } satisfies Prisma.RunSelect;
+  type Row = Prisma.RunGetPayload<{ select: typeof select }>;
+  const done = { status: RunStatus.COMPLETED, ...notHidden(hidden) };
+  // The completed time is completedAt or, when that's null, finishedAt, so
+  // each source is queried on its own and merged below.
+  const [started, byCompletedAt, byFinishedAt] = await Promise.all([
+    prisma.run.findMany({ where: { status: { not: RunStatus.BACKLOG }, ...notHidden(hidden) }, take: limit, orderBy: [{ createdAt: "desc" }, { id: "asc" }], select }),
+    prisma.run.findMany({ where: { ...done, completedAt: { not: null } }, take: limit, orderBy: [{ completedAt: "desc" }, { id: "asc" }], select }),
+    prisma.run.findMany({ where: { ...done, completedAt: null, finishedAt: { not: null } }, take: limit, orderBy: [{ finishedAt: "desc" }, { id: "asc" }], select }),
+  ]);
+  const entry = (row: Row, suffix: string, runStatus: RunStatus, happenedAt: Date): Entry => ({
+    id: `run-${row.id}-${suffix}`,
+    type: "RUN",
+    userId: row.user.id,
+    userName: row.user.name,
+    gameId: row.release.edition.game.id,
+    gameSlug: row.release.edition.game.slug,
+    gameTitle: row.release.edition.game.title,
+    releaseId: row.release.id,
+    platformName: row.release.platform.name,
+    platformSlug: row.release.platform.slug,
+    runStatus,
+    happenedAt,
+  });
+  return [
+    ...started.map((r) => entry(r, "started", RunStatus.PLAYING, r.createdAt)),
+    ...byCompletedAt.map((r) => entry(r, "completed", RunStatus.COMPLETED, r.completedAt!)),
+    ...byFinishedAt.map((r) => entry(r, "completed", RunStatus.COMPLETED, r.finishedAt!)),
+  ]
+    .sort(newestFirst)
+    .slice(0, limit);
+}
 
-// Recent trophy activity
 builder.queryField("recentTrophyActivity", (t) =>
   t.field({
-    type: [TrophyActivityEntry],
-    args: {
-      limit: t.arg.int({ required: false, defaultValue: 10 }),
-    },
-    resolve: async (_root, args, ctx) => {
-      const limit = Math.min(args.limit || 10, 50);
-
-      const recentTrophies = await ctx.prisma.trophy.findMany({
-        take: limit,
-        orderBy: { createdAt: "desc" },
-        include: {
-          user: {
-            select: { id: true, name: true },
-          },
-          game: {
-            select: {
-              id: true,
-              gameFamilyId: true,
-              gameFamily: {
-                select: { id: true, title: true },
-              },
-            },
-          },
-        },
-      });
-
-      return recentTrophies.map((t) => ({
-        id: t.id,
-        userId: t.user.id,
-        userName: t.user.name,
-        gameId: t.game.id,
-        gameFamilyId: t.game.gameFamily?.id ?? t.game.gameFamilyId ?? "",
-        gameTitle: t.game.gameFamily?.title ?? "Unknown",
-        earnedAt: t.createdAt,
-      }));
-    },
+    type: [ActivityEntry],
+    args: { limit: t.arg.int({ defaultValue: 10 }) },
+    resolve: async (_root, args, ctx) => trophyEntries(ctx.prisma, cleanLimit(args.limit, 10, 50), await hiddenUserIds(ctx)),
   })
 );
 
-// Combined activity feed (achievements + trophies merged and sorted)
+builder.queryField("recentRunActivity", (t) =>
+  t.field({
+    type: [ActivityEntry],
+    args: { limit: t.arg.int({ defaultValue: 20 }) },
+    resolve: async (_root, args, ctx) => runEntries(ctx.prisma, cleanLimit(args.limit, 20, 50), await hiddenUserIds(ctx)),
+  })
+);
+
+// Trophies and runs merged, newest first
 builder.queryField("activityFeed", (t) =>
   t.field({
-    type: [CombinedActivityEntry],
-    args: {
-      limit: t.arg.int({ required: false, defaultValue: 30 }),
-    },
+    type: [ActivityEntry],
+    args: { limit: t.arg.int({ defaultValue: 30 }) },
     resolve: async (_root, args, ctx) => {
-      const limit = Math.min(args.limit || 30, 100);
-
-      const notBulkMarked = await withoutBulkMarked(ctx.prisma);
-
-      // Fetch both achievements and trophies
-      const [achievements, trophies] = await Promise.all([
-        ctx.prisma.userAchievement.findMany({
-          where: { achievement: { ...notPlatinum, achievementSet: visibleSetWhere(ctx.user) }, ...notBulkMarked },
-          take: limit,
-          orderBy: { createdAt: "desc" },
-          include: {
-            user: {
-              select: { id: true, name: true },
-            },
-            achievement: {
-              select: {
-                id: true,
-                title: true,
-                tier: true,
-                achievementSet: {
-                  select: {
-                    gameFamily: {
-                      select: {
-                        id: true,
-                        title: true,
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        }),
-        ctx.prisma.trophy.findMany({
-          take: limit,
-          orderBy: { createdAt: "desc" },
-          include: {
-            user: {
-              select: { id: true, name: true },
-            },
-            game: {
-              select: {
-                id: true,
-                gameFamilyId: true,
-                gameFamily: {
-                  select: { id: true, title: true },
-                },
-                platform: {
-                  select: { name: true, slug: true },
-                },
-              },
-            },
-          },
-        }),
-      ]);
-
-      // Convert to combined format
-      const achievementEntries: Array<{
-        id: string;
-        type: "achievement" | "trophy";
-        userId: string;
-        userName: string | null;
-        achievementId?: string;
-        achievementTitle?: string;
-        achievementTier?: string;
-        gameId?: string;
-        gameFamilyId: string;
-        gameTitle: string;
-        platformName?: string;
-        platformSlug?: string;
-        earnedAt: Date;
-      }> = achievements.map((ua) => ({
-        id: `achievement-${ua.id}`,
-        type: "achievement" as const,
-        userId: ua.user.id,
-        userName: ua.user.name,
-        achievementId: ua.achievement.id,
-        achievementTitle: ua.achievement.title,
-        achievementTier: ua.achievement.tier,
-        gameFamilyId: ua.achievement.achievementSet.gameFamily?.id ?? "",
-        gameTitle: ua.achievement.achievementSet.gameFamily?.title ?? "Unknown",
-        earnedAt: ua.createdAt,
-      }));
-
-      const trophyEntries: Array<{
-        id: string;
-        type: "achievement" | "trophy";
-        userId: string;
-        userName: string | null;
-        achievementId?: string;
-        achievementTitle?: string;
-        achievementTier?: string;
-        gameId?: string;
-        gameFamilyId: string;
-        gameTitle: string;
-        platformName?: string;
-        platformSlug?: string;
-        earnedAt: Date;
-      }> = trophies.map((t) => ({
-        id: `trophy-${t.id}`,
-        type: "trophy" as const,
-        userId: t.user.id,
-        userName: t.user.name,
-        gameId: t.game.id,
-        gameFamilyId: t.game.gameFamily?.id ?? t.game.gameFamilyId ?? "",
-        gameTitle: t.game.gameFamily?.title ?? "Unknown",
-        platformName: t.game.platform?.name,
-        platformSlug: t.game.platform?.slug,
-        earnedAt: t.createdAt,
-      }));
-
-      // Merge and sort by date
-      const combined = [...achievementEntries, ...trophyEntries]
-        .sort((a, b) => b.earnedAt.getTime() - a.earnedAt.getTime())
-        .slice(0, limit);
-
-      return combined;
+      const limit = cleanLimit(args.limit, 30, 100);
+      const hidden = await hiddenUserIds(ctx);
+      const [trophies, runs] = await Promise.all([trophyEntries(ctx.prisma, limit, hidden), runEntries(ctx.prisma, limit, hidden)]);
+      return [...trophies, ...runs].sort(newestFirst).slice(0, limit);
     },
   })
 );

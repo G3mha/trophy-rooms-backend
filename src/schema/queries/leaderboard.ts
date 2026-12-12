@@ -1,14 +1,13 @@
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { builder } from "../builder.js";
-import { USER_EMAIL_DEPRECATION } from "../deprecations.js";
-import { countFinishedGames, topUsersByFinishedGames } from "../../lib/trophies.js";
+import { hiddenUserIds } from "../../lib/moderation.js";
 
-// Leaderboard entry type
 const LeaderboardEntry = builder.objectRef<{
   rank: number;
   userId: string;
   userName: string | null;
   value: number;
-  secondaryValue?: number;
+  secondaryValue: number;
 }>("LeaderboardEntry");
 
 LeaderboardEntry.implement({
@@ -16,23 +15,119 @@ LeaderboardEntry.implement({
     rank: t.exposeInt("rank"),
     userId: t.exposeString("userId"),
     userName: t.exposeString("userName", { nullable: true }),
-    // Compatibility shim for shipped clients - see ../deprecations.js
-    userEmail: t.string({
-      deprecationReason: USER_EMAIL_DEPRECATION,
-      resolve: () => "",
-    }),
     value: t.exposeInt("value"),
-    secondaryValue: t.exposeInt("secondaryValue", { nullable: true }),
+    secondaryValue: t.exposeInt("secondaryValue"),
   }),
 });
 
-// Fastest completion entry (includes game info)
+type Db = PrismaClient;
+type Row = { userId: string; value: number };
+
+const cleanLimit = (limit: number | null | undefined) => Math.min(Math.max(limit ?? 10, 1), 100);
+
+// Leaves out the people the viewer can't see. In the SQL, before the LIMIT, so
+// a top 10 still has 10 rows; ranks number what's left.
+const notHiddenSql = (column: string, hidden: string[]) =>
+  hidden.length ? Prisma.sql`AND ${Prisma.raw(column)} NOT IN (${Prisma.join(hidden)})` : Prisma.empty;
+
+// Ties break on user id so a page never reshuffles between requests
+const TROPHIES = (limit: number, hidden: string[]) => Prisma.sql`
+  SELECT "userId", count(*)::int AS value
+  FROM "Trophy" WHERE true ${notHiddenSql(`"userId"`, hidden)}
+  GROUP BY "userId" ORDER BY value DESC, "userId" LIMIT ${limit}`;
+
+// Distinct achievements, so replaying a game doesn't count its ticks twice.
+// Private custom lists stay out: the board is public. So does the derived
+// Platinum, as in User.achievementCount.
+const ACHIEVEMENTS = (limit: number, hidden: string[], userIds?: string[]) => Prisma.sql`
+  SELECT r."userId", count(DISTINCT ra."achievementId")::int AS value
+  FROM "RunAchievement" ra
+  JOIN "Run" r ON r.id = ra."runId"
+  JOIN "Achievement" a ON a.id = ra."achievementId"
+  JOIN "AchievementSet" s ON s.id = a."achievementSetId"
+  WHERE (s.type <> 'CUSTOM' OR s.visibility = 'PUBLIC') AND a.tier <> 'PLATINUM'
+    ${userIds ? Prisma.sql`AND r."userId" IN (${Prisma.join(userIds)})` : Prisma.empty}
+    ${notHiddenSql(`r."userId"`, hidden)}
+  GROUP BY r."userId" ORDER BY value DESC, r."userId" LIMIT ${limit}`;
+
+// Games with at least one run past the backlog
+const GAMES_PLAYED = (limit: number, hidden: string[]) => Prisma.sql`
+  SELECT r."userId", count(DISTINCT e."gameId")::int AS value
+  FROM "Run" r
+  JOIN "Release" rel ON rel.id = r."releaseId"
+  JOIN "Edition" e ON e.id = rel."editionId"
+  WHERE r.status <> 'BACKLOG' ${notHiddenSql(`r."userId"`, hidden)}
+  GROUP BY r."userId" ORDER BY value DESC, r."userId" LIMIT ${limit}`;
+
+async function board(
+  prisma: Db,
+  rows: Row[],
+  secondary: (userIds: string[]) => Promise<Map<string, number>>
+) {
+  const userIds = rows.map((row) => row.userId);
+  const [users, extra] = await Promise.all([
+    prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }),
+    secondary(userIds),
+  ]);
+  const names = new Map(users.map((user) => [user.id, user.name]));
+  return rows.map((row, index) => ({
+    rank: index + 1,
+    userId: row.userId,
+    userName: names.get(row.userId) ?? null,
+    value: row.value,
+    secondaryValue: extra.get(row.userId) ?? 0,
+  }));
+}
+
+const trophyCounts = (prisma: Db) => async (userIds: string[]) =>
+  new Map(
+    (await prisma.trophy.groupBy({ by: ["userId"], where: { userId: { in: userIds } }, _count: { _all: true } })).map(
+      (row) => [row.userId, row._count._all]
+    )
+  );
+
+// Top users by Trophies; the second value is the achievements they ticked
+builder.queryField("leaderboardByTrophies", (t) =>
+  t.field({
+    type: [LeaderboardEntry],
+    args: { limit: t.arg.int({ defaultValue: 10 }) },
+    resolve: async (_root, a, ctx) =>
+      board(ctx.prisma, await ctx.prisma.$queryRaw<Row[]>(TROPHIES(cleanLimit(a.limit), await hiddenUserIds(ctx))), async (ids) => {
+        if (ids.length === 0) return new Map();
+        const rows = await ctx.prisma.$queryRaw<Row[]>(ACHIEVEMENTS(ids.length, [], ids));
+        return new Map(rows.map((row) => [row.userId, row.value]));
+      }),
+  })
+);
+
+builder.queryField("leaderboardByAchievements", (t) =>
+  t.field({
+    type: [LeaderboardEntry],
+    args: { limit: t.arg.int({ defaultValue: 10 }) },
+    resolve: async (_root, a, ctx) =>
+      board(ctx.prisma, await ctx.prisma.$queryRaw<Row[]>(ACHIEVEMENTS(cleanLimit(a.limit), await hiddenUserIds(ctx))), trophyCounts(ctx.prisma)),
+  })
+);
+
+builder.queryField("leaderboardByGamesPlayed", (t) =>
+  t.field({
+    type: [LeaderboardEntry],
+    args: { limit: t.arg.int({ defaultValue: 10 }) },
+    resolve: async (_root, a, ctx) =>
+      board(ctx.prisma, await ctx.prisma.$queryRaw<Row[]>(GAMES_PLAYED(cleanLimit(a.limit), await hiddenUserIds(ctx))), trophyCounts(ctx.prisma)),
+  })
+);
+
 const FastestCompletionEntry = builder.objectRef<{
   rank: number;
   userId: string;
   userName: string | null;
   gameId: string;
+  gameSlug: string;
   gameTitle: string;
+  releaseId: string;
+  platformName: string;
+  platformSlug: string;
   completionTimeHours: number;
   completedAt: Date;
 }>("FastestCompletionEntry");
@@ -42,255 +137,67 @@ FastestCompletionEntry.implement({
     rank: t.exposeInt("rank"),
     userId: t.exposeString("userId"),
     userName: t.exposeString("userName", { nullable: true }),
-    // Compatibility shim for shipped clients - see ../deprecations.js
-    userEmail: t.string({
-      deprecationReason: USER_EMAIL_DEPRECATION,
-      resolve: () => "",
-    }),
     gameId: t.exposeString("gameId"),
+    gameSlug: t.exposeString("gameSlug"),
     gameTitle: t.exposeString("gameTitle"),
+    releaseId: t.exposeString("releaseId"),
+    platformName: t.exposeString("platformName"),
+    platformSlug: t.exposeString("platformSlug"),
     completionTimeHours: t.exposeFloat("completionTimeHours"),
     completedAt: t.expose("completedAt", { type: "DateTime" }),
   }),
 });
 
-// Top users by trophies (Platinum Trophy holders)
-builder.queryField("leaderboardByTrophies", (t) =>
-  t.field({
-    type: [LeaderboardEntry],
-    args: {
-      limit: t.arg.int({ required: false, defaultValue: 10 }),
-    },
-    resolve: async (_root, args, ctx) => {
-      const limit = Math.min(args.limit || 10, 100);
-
-      // Finished games, not Trophy rows: a game owned on two editions carries
-      // a trophy on each (see ../../lib/trophies.js)
-      const results = (await topUsersByFinishedGames(ctx.prisma, limit)).map((row) => ({
-        userId: row.userId,
-        _count: { id: row.count },
-      }));
-
-      const userIds = results.map((r) => r.userId);
-      const users = await ctx.prisma.user.findMany({
-        where: { id: { in: userIds } },
-        select: { id: true, name: true },
-      });
-
-      const userMap = new Map(users.map((u) => [u.id, u]));
-
-      // Also get achievement counts for secondary value
-      const achievementCounts = await ctx.prisma.userAchievement.groupBy({
-        by: ["userId"],
-        where: { userId: { in: userIds } },
-        _count: { id: true },
-      });
-      const achievementMap = new Map(
-        achievementCounts.map((a) => [a.userId, a._count.id])
-      );
-
-      return results.map((r, index) => {
-        const user = userMap.get(r.userId);
-        return {
-          rank: index + 1,
-          userId: r.userId,
-          userName: user?.name || null,
-          value: r._count.id,
-          secondaryValue: achievementMap.get(r.userId) || 0,
-        };
-      });
-    },
-  })
-);
-
-// Top users by achievements
-builder.queryField("leaderboardByAchievements", (t) =>
-  t.field({
-    type: [LeaderboardEntry],
-    args: {
-      limit: t.arg.int({ required: false, defaultValue: 10 }),
-    },
-    resolve: async (_root, args, ctx) => {
-      const limit = Math.min(args.limit || 10, 100);
-
-      const results = await ctx.prisma.userAchievement.groupBy({
-        by: ["userId"],
-        _count: { id: true },
-        orderBy: { _count: { id: "desc" } },
-        take: limit,
-      });
-
-      const userIds = results.map((r) => r.userId);
-      const users = await ctx.prisma.user.findMany({
-        where: { id: { in: userIds } },
-        select: { id: true, name: true },
-      });
-
-      const userMap = new Map(users.map((u) => [u.id, u]));
-
-      // Finished games for the secondary value
-      const trophyMap = await countFinishedGames(ctx.prisma, userIds);
-
-      return results.map((r, index) => {
-        const user = userMap.get(r.userId);
-        return {
-          rank: index + 1,
-          userId: r.userId,
-          userName: user?.name || null,
-          value: r._count.id,
-          secondaryValue: trophyMap.get(r.userId) || 0,
-        };
-      });
-    },
-  })
-);
-
-// Fastest completions (users who got 100% fastest)
+// Hours from the first tick in the earning run to the Trophy. Trophies whose
+// run has no ticks are skipped, and so is anything under a minute, which is a
+// bulk write rather than play.
 builder.queryField("fastestCompletions", (t) =>
   t.field({
     type: [FastestCompletionEntry],
-    args: {
-      limit: t.arg.int({ required: false, defaultValue: 10 }),
-    },
+    args: { limit: t.arg.int({ defaultValue: 10 }) },
     resolve: async (_root, args, ctx) => {
-      const limit = Math.min(args.limit || 10, 100);
-
-      // Get all trophies with their game info
+      const limit = cleanLimit(args.limit);
+      const hidden = await hiddenUserIds(ctx);
+      const rows = await ctx.prisma.$queryRaw<{ id: string; hours: number }[]>`
+        SELECT t.id, EXTRACT(EPOCH FROM (t."earnedAt" - min(ra."earnedAt"))) / 3600 AS hours
+        FROM "Trophy" t
+        JOIN "RunAchievement" ra ON ra."runId" = t."runId"
+        WHERE true ${notHiddenSql(`t."userId"`, hidden)}
+        GROUP BY t.id
+        HAVING t."earnedAt" - min(ra."earnedAt") >= interval '1 minute'
+        ORDER BY hours, t.id
+        LIMIT ${limit}`;
       const trophies = await ctx.prisma.trophy.findMany({
-        include: {
+        where: { id: { in: rows.map((row) => row.id) } },
+        select: {
+          id: true,
+          earnedAt: true,
           user: { select: { id: true, name: true } },
-          game: {
+          release: {
             select: {
               id: true,
-              gameFamilyId: true,
-              gameFamily: { select: { id: true, title: true } },
-            },
-          },
-        },
-        orderBy: { createdAt: "desc" },
-      });
-
-      // For each trophy, calculate time from first achievement to trophy
-      const completionData: Array<{
-        rank: number;
-        userId: string;
-        userName: string | null;
-        gameId: string;
-        gameTitle: string;
-        completionTimeHours: number;
-        completedAt: Date;
-      }> = [];
-
-      for (const trophy of trophies) {
-        const gameFamilyId = trophy.game.gameFamilyId;
-        if (!gameFamilyId) continue;
-
-        // Find the first achievement for this user in this game family
-        const firstAchievement = await ctx.prisma.userAchievement.findFirst({
-          where: {
-            userId: trophy.userId,
-            achievement: {
-              achievementSet: {
-                gameFamilyId,
-              },
-            },
-          },
-          orderBy: { createdAt: "asc" },
-          select: { createdAt: true },
-        });
-
-        if (firstAchievement) {
-          const completionTimeMs =
-            trophy.createdAt.getTime() - firstAchievement.createdAt.getTime();
-          const completionTimeHours = completionTimeMs / (1000 * 60 * 60);
-
-          // Only include if completion took at least 1 minute (to filter out data issues)
-          if (completionTimeHours >= 1 / 60) {
-            completionData.push({
-              rank: 0,
-              userId: trophy.user.id,
-              userName: trophy.user.name,
-              gameId: trophy.game.id,
-              gameTitle: trophy.game.gameFamily?.title ?? "Unknown",
-              completionTimeHours: Math.round(completionTimeHours * 10) / 10,
-              completedAt: trophy.createdAt,
-            });
-          }
-        }
-      }
-
-      // Sort by completion time (fastest first)
-      completionData.sort((a, b) => a.completionTimeHours - b.completionTimeHours);
-
-      // Take top N and assign ranks
-      return completionData.slice(0, limit).map((entry, index) => ({
-        ...entry,
-        rank: index + 1,
-      }));
-    },
-  })
-);
-
-// Top users by games played (unique games with at least one achievement)
-builder.queryField("leaderboardByGamesPlayed", (t) =>
-  t.field({
-    type: [LeaderboardEntry],
-    args: {
-      limit: t.arg.int({ required: false, defaultValue: 10 }),
-    },
-    resolve: async (_root, args, ctx) => {
-      const limit = Math.min(args.limit || 10, 100);
-
-      // Get all user achievements with game family info
-      const userAchievements = await ctx.prisma.userAchievement.findMany({
-        select: {
-          userId: true,
-          achievement: {
-            select: {
-              achievementSet: {
-                select: { gameFamilyId: true },
-              },
+              platform: { select: { name: true, slug: true } },
+              edition: { select: { game: { select: { id: true, slug: true, title: true } } } },
             },
           },
         },
       });
-
-      // Count unique game families per user
-      const userGamesMap = new Map<string, Set<string>>();
-      for (const ua of userAchievements) {
-        const familyId = ua.achievement.achievementSet.gameFamilyId;
-        if (!familyId) continue;
-        if (!userGamesMap.has(ua.userId)) {
-          userGamesMap.set(ua.userId, new Set());
-        }
-        userGamesMap.get(ua.userId)!.add(familyId);
-      }
-
-      // Sort and limit
-      const sortedUsers = Array.from(userGamesMap.entries())
-        .map(([userId, games]) => ({ userId, gamesCount: games.size }))
-        .sort((a, b) => b.gamesCount - a.gamesCount)
-        .slice(0, limit);
-
-      const userIds = sortedUsers.map((u) => u.userId);
-      const users = await ctx.prisma.user.findMany({
-        where: { id: { in: userIds } },
-        select: { id: true, name: true },
-      });
-
-      const userMap = new Map(users.map((u) => [u.id, u]));
-
-      // Finished games for the secondary value
-      const trophyMap = await countFinishedGames(ctx.prisma, userIds);
-
-      return sortedUsers.map((u, index) => {
-        const user = userMap.get(u.userId);
+      const byId = new Map(trophies.map((trophy) => [trophy.id, trophy]));
+      return rows.flatMap((row, index) => {
+        const trophy = byId.get(row.id);
+        if (!trophy) return [];
         return {
           rank: index + 1,
-          userId: u.userId,
-          userName: user?.name || null,
-          value: u.gamesCount,
-          secondaryValue: trophyMap.get(u.userId) || 0,
+          userId: trophy.user.id,
+          userName: trophy.user.name,
+          gameId: trophy.release.edition.game.id,
+          gameSlug: trophy.release.edition.game.slug,
+          gameTitle: trophy.release.edition.game.title,
+          releaseId: trophy.release.id,
+          platformName: trophy.release.platform.name,
+          platformSlug: trophy.release.platform.slug,
+          completionTimeHours: Math.round(Number(row.hours) * 10) / 10,
+          completedAt: trophy.earnedAt,
         };
       });
     },

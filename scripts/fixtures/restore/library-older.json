@@ -1,0 +1,5 @@
+{
+  "myGamesByStatus": [
+    { "id": "lib-old", "gameId": "old-only", "gameTitle": "Old Only", "gameCoverUrl": "https://images.igdb.com/igdb/image/upload/t_cover_big/coold.jpg", "gameDescription": "Fixture.", "achievementCount": 0, "platformId": "p-nds", "platformName": "Nintendo DS", "platformSlug": "nds", "gameVersionId": null, "gameVersionName": null, "status": "BACKLOG", "bundles": [], "addedAt": "2025-12-01T10:00:00.000Z", "updatedAt": "2025-12-01T10:00:00.000Z" }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "game": {
+    "id": "old-boulder", "title": "Boulder Dash", "type": "BASE_GAME", "description": "Fixture.", "coverUrl": null, "releaseDate": "2005-01-01T00:00:00.000Z",
+    "platform": { "id": "p-gba", "name": "Game Boy Advance", "slug": "gba" },
+    "trophyCount": 0, "versionCount": 1, "dlcCount": 0, "derivedGameFamilyCount": 0,
+    "versions": [{ "id": "v-boulder", "name": "Standard", "slug": "standard", "isDefault": true, "dlcCount": 0 }],
+    "defaultVersion": { "id": "v-boulder", "name": "Standard", "slug": "standard", "isDefault": true, "dlcCount": 0 },
+    "dlcs": [], "bundles": [], "screenshots": [], "baseGameFamilies": [], "derivedGameFamilies": [],
+    "achievementSets": [
+      {
+        "id": "s-boulder", "title": "Old list name", "type": "COMPLETIONIST", "visibility": "PUBLIC", "countsTowardTrophy": true,
+        "achievements": [
+          { "id": "b1", "achievementSetId": "s-boulder", "title": "Rock One", "description": "Fixture.", "tier": "BRONZE", "iconUrl": null, "isCompleted": true },
+          { "id": "b2", "achievementSetId": "s-boulder", "title": "Rock Two", "description": "Fixture.", "tier": "BRONZE", "iconUrl": null, "isCompleted": false }
+        ]
+      }
+    ]
+  }
+}

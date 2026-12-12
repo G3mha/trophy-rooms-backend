@@ -1,34 +1,72 @@
+import type { PrismaClient, User } from "@prisma/client";
 import { builder } from "../builder.js";
-import {
-  CachePrefix,
-  CacheTTL,
-  cacheKey,
-  getCachedOrCompute,
-} from "../../lib/cache.js";
-import {
-  searchAchievementsFullText,
-  searchGames,
-} from "../../lib/fulltext-search.js";
+import { CachePrefix, CacheTTL, cacheKey, getCachedOrCompute } from "../../lib/cache.js";
+import { visibleSetWhere } from "../../lib/achievement-visibility.js";
+import { searchAchievementsFullText, searchGames } from "../../lib/fulltext-search.js";
 
 function sortByIdOrder<T extends { id: string }>(items: T[], ids: string[]): T[] {
-  const positions = new Map(ids.map((id, index) => [id, index]));
-
-  return [...items].sort(
-    (left, right) =>
-      (positions.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
-      (positions.get(right.id) ?? Number.MAX_SAFE_INTEGER)
-  );
+  const byId = new Map(items.map((item) => [item.id, item]));
+  return ids.flatMap((id) => byId.get(id) ?? []);
 }
 
-// ============================================
-// AUTOCOMPLETE RESULT TYPES
-// ============================================
+const cleanLimit = (limit: number | null | undefined) => Math.min(Math.max(limit ?? 10, 1), 20);
+
+type GameHit = { id: string; slug: string; title: string; platformNames: string[]; coverUrl: string | null };
+
+// Cached by the id search; the rows are cheap to load per request
+async function gameHits(prisma: PrismaClient, query: string, limit: number): Promise<GameHit[]> {
+  const ids = await searchGames(prisma, query, limit);
+  if (ids.length === 0) return [];
+  const games = await prisma.game.findMany({
+    where: { id: { in: ids } },
+    select: {
+      id: true,
+      slug: true,
+      title: true,
+      coverUrl: true,
+      editions: { select: { releases: { select: { platform: { select: { name: true } } } } } },
+    },
+  });
+  return sortByIdOrder(games, ids).map((game) => ({
+    id: game.id,
+    slug: game.slug,
+    title: game.title,
+    coverUrl: game.coverUrl,
+    platformNames: [...new Set(game.editions.flatMap((e) => e.releases.map((r) => r.platform.name)))].sort(),
+  }));
+}
+
+// The viewer's own visibility is applied on load: the cached ids only hold
+// public lists, but a list can turn private inside the cache window
+async function achievementHits(
+  ctx: { prisma: PrismaClient; user: User | null },
+  query: string,
+  limit: number
+) {
+  const ids = await searchAchievementsFullText(ctx.prisma, query, limit);
+  if (ids.length === 0) return [];
+  const rows = await ctx.prisma.achievement.findMany({
+    where: { id: { in: ids }, achievementSet: visibleSetWhere(ctx.user) },
+    select: { id: true, title: true, iconUrl: true, achievementSet: { select: { game: { select: { slug: true, title: true } } } } },
+  });
+  return sortByIdOrder(rows, ids).map((row) => ({
+    id: row.id,
+    title: row.title,
+    iconUrl: row.iconUrl,
+    gameTitle: row.achievementSet.game.title,
+    gameSlug: row.achievementSet.game.slug,
+  }));
+}
+
+const AutocompleteItemType = builder.enumType("AutocompleteItemType", { values: ["GAME", "ACHIEVEMENT"] as const });
 
 const AutocompleteItem = builder.objectRef<{
   id: string;
   title: string;
   subtitle: string | null;
-  type: "game" | "achievement";
+  type: "GAME" | "ACHIEVEMENT";
+  // The game itself, or the achievement's game
+  gameSlug: string;
 }>("AutocompleteItem");
 
 AutocompleteItem.implement({
@@ -36,26 +74,25 @@ AutocompleteItem.implement({
     id: t.exposeString("id"),
     title: t.exposeString("title"),
     subtitle: t.exposeString("subtitle", { nullable: true }),
-    type: t.exposeString("type"),
+    type: t.expose("type", { type: AutocompleteItemType }),
+    gameSlug: t.exposeString("gameSlug"),
   }),
 });
 
-// ============================================
-// GAME AUTOCOMPLETE
-// ============================================
-
 const GameAutocompleteItem = builder.objectRef<{
   id: string;
+  slug: string;
   title: string;
-  platformName: string | null;
+  platformNames: string[];
   coverUrl: string | null;
 }>("GameAutocompleteItem");
 
 GameAutocompleteItem.implement({
   fields: (t) => ({
     id: t.exposeString("id"),
+    slug: t.exposeString("slug"),
     title: t.exposeString("title"),
-    platformName: t.exposeString("platformName", { nullable: true }),
+    platformNames: t.exposeStringList("platformNames"),
     coverUrl: t.exposeString("coverUrl", { nullable: true }),
   }),
 });
@@ -65,51 +102,23 @@ builder.queryField("autocompleteGames", (t) =>
     type: [GameAutocompleteItem],
     args: {
       query: t.arg.string({ required: true }),
-      limit: t.arg.int({ required: false, defaultValue: 10 }),
+      limit: t.arg.int({ defaultValue: 10 }),
     },
-    resolve: async (_root, args, ctx) => {
+    resolve: (_root, args, ctx) => {
       const query = args.query.trim();
-      if (query.length < 2) return []; // Require at least 2 characters
-
-      const limit = Math.min(args.limit ?? 10, 20); // Cap at 20
-      const key = cacheKey(CachePrefix.AUTOCOMPLETE_GAMES, {
-        query: query.toLowerCase(),
-        limit,
-      });
-
-      return getCachedOrCompute(key, CacheTTL.AUTOCOMPLETE, async () => {
-        const matchingIds = await searchGames(ctx.prisma, query, limit);
-        if (matchingIds.length === 0) {
-          return [];
-        }
-
-        const games = await ctx.prisma.game.findMany({
-          where: { id: { in: matchingIds } },
-          include: {
-            gameFamily: true,
-            platform: true,
-          },
-        });
-
-        return sortByIdOrder(games, matchingIds).map((game) => ({
-          id: game.id,
-          title: game.gameFamily?.title ?? "Unknown Game",
-          platformName: game.platform?.name ?? null,
-          coverUrl: game.coverUrl ?? game.gameFamily?.coverUrl ?? null,
-        }));
-      });
+      if (query.length < 2) return [];
+      const limit = cleanLimit(args.limit);
+      const key = cacheKey(CachePrefix.AUTOCOMPLETE_GAMES, { query: query.toLowerCase(), limit });
+      return getCachedOrCompute(key, CacheTTL.AUTOCOMPLETE, () => gameHits(ctx.prisma, query, limit));
     },
   })
 );
-
-// ============================================
-// ACHIEVEMENT AUTOCOMPLETE
-// ============================================
 
 const AchievementAutocompleteItem = builder.objectRef<{
   id: string;
   title: string;
   gameTitle: string | null;
+  gameSlug: string;
   iconUrl: string | null;
 }>("AchievementAutocompleteItem");
 
@@ -118,6 +127,7 @@ AchievementAutocompleteItem.implement({
     id: t.exposeString("id"),
     title: t.exposeString("title"),
     gameTitle: t.exposeString("gameTitle", { nullable: true }),
+    gameSlug: t.exposeString("gameSlug"),
     iconUrl: t.exposeString("iconUrl", { nullable: true }),
   }),
 });
@@ -127,117 +137,51 @@ builder.queryField("autocompleteAchievements", (t) =>
     type: [AchievementAutocompleteItem],
     args: {
       query: t.arg.string({ required: true }),
-      limit: t.arg.int({ required: false, defaultValue: 10 }),
+      limit: t.arg.int({ defaultValue: 10 }),
     },
-    resolve: async (_root, args, ctx) => {
+    resolve: (_root, args, ctx) => {
       const query = args.query.trim();
       if (query.length < 2) return [];
-
-      const limit = Math.min(args.limit ?? 10, 20);
-      const key = cacheKey(CachePrefix.AUTOCOMPLETE_ACHIEVEMENTS, {
-        query: query.toLowerCase(),
-        limit,
-      });
-
-      return getCachedOrCompute(key, CacheTTL.AUTOCOMPLETE, async () => {
-        const matchingIds = await searchAchievementsFullText(ctx.prisma, query, limit);
-        if (matchingIds.length === 0) {
-          return [];
-        }
-
-        const achievements = await ctx.prisma.achievement.findMany({
-          where: { id: { in: matchingIds } },
-          include: {
-            achievementSet: {
-              include: {
-                gameFamily: true,
-              },
-            },
-          },
-        });
-
-        return sortByIdOrder(achievements, matchingIds).map((achievement) => ({
-          id: achievement.id,
-          title: achievement.title,
-          gameTitle: achievement.achievementSet.gameFamily?.title ?? null,
-          iconUrl: achievement.iconUrl,
-        }));
-      });
+      return achievementHits(ctx, query, cleanLimit(args.limit));
     },
   })
 );
 
-// ============================================
-// UNIVERSAL AUTOCOMPLETE (Games + Achievements)
-// ============================================
-
+// Games and achievements in one list
 builder.queryField("autocomplete", (t) =>
   t.field({
     type: [AutocompleteItem],
     args: {
       query: t.arg.string({ required: true }),
-      limit: t.arg.int({ required: false, defaultValue: 10 }),
+      limit: t.arg.int({ defaultValue: 10 }),
     },
     resolve: async (_root, args, ctx) => {
       const query = args.query.trim();
       if (query.length < 2) return [];
-
-      const limit = Math.min(args.limit ?? 10, 20);
-      const halfLimit = Math.ceil(limit / 2);
-
-      // Fetch games and achievements in parallel
-      const [gameIds, achievementIds] = await Promise.all([
-        searchGames(ctx.prisma, query, halfLimit),
-        searchAchievementsFullText(ctx.prisma, query, halfLimit),
-      ]);
+      const limit = cleanLimit(args.limit);
+      const half = Math.ceil(limit / 2);
 
       const [games, achievements] = await Promise.all([
-        gameIds.length === 0
-          ? []
-          : ctx.prisma.game.findMany({
-              where: { id: { in: gameIds } },
-              include: {
-                gameFamily: true,
-                platform: true,
-              },
-            }),
-        achievementIds.length === 0
-          ? []
-          : ctx.prisma.achievement.findMany({
-              where: { id: { in: achievementIds } },
-              include: {
-                achievementSet: {
-                  include: {
-                    gameFamily: true,
-                  },
-                },
-              },
-            }),
+        gameHits(ctx.prisma, query, half),
+        achievementHits(ctx, query, half),
       ]);
 
-      const results: { id: string; title: string; subtitle: string | null; type: "game" | "achievement" }[] = [];
-
-      // Add games
-      for (const game of sortByIdOrder(games, gameIds)) {
-        results.push({
+      return [
+        ...games.map((game) => ({
           id: game.id,
-          title: game.gameFamily?.title ?? "Unknown Game",
-          subtitle: game.platform?.name ?? null,
-          type: "game",
-        });
-      }
-
-      // Add achievements
-      for (const achievement of sortByIdOrder(achievements, achievementIds)) {
-        results.push({
+          title: game.title,
+          subtitle: game.platformNames.join(", ") || null,
+          type: "GAME" as const,
+          gameSlug: game.slug,
+        })),
+        ...achievements.map((achievement) => ({
           id: achievement.id,
           title: achievement.title,
-          subtitle: achievement.achievementSet.gameFamily?.title ?? null,
-          type: "achievement",
-        });
-      }
-
-      return results.slice(0, limit);
+          subtitle: achievement.gameTitle,
+          type: "ACHIEVEMENT" as const,
+          gameSlug: achievement.gameSlug,
+        })),
+      ].slice(0, limit);
     },
   })
 );

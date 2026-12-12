@@ -1,0 +1,3 @@
+[
+  { "id": 2001, "name": "Alpha Quest Deluxe", "slug": "alpha-quest-deluxe", "version_parent": 1001, "version_title": "Deluxe Edition", "cover": { "id": 2, "image_id": "co2bbb" }, "first_release_date": 1010000000, "platforms": [130] }
+]

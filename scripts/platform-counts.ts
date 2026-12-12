@@ -1,35 +1,38 @@
+/**
+ * Count the catalog per platform: Games with a Release there, Releases, and
+ * Products sold for it. Read-only.
+ *
+ * Usage:
+ *   npx tsx scripts/platform-counts.ts <database-url>
+ */
+
 import { PrismaClient } from "@prisma/client";
-const prisma = new PrismaClient();
 
-async function main() {
-  const platforms = await prisma.platform.findMany({
-    select: { id: true, name: true, slug: true },
-    orderBy: { name: "asc" }
-  });
+const url = process.argv[2];
+if (!url?.startsWith("postgres")) {
+  console.error("Usage: npx tsx scripts/platform-counts.ts <database-url>");
+  process.exit(2);
+}
+const prisma = new PrismaClient({ datasourceUrl: url });
 
-  console.log("\n=== Games by Platform ===\n");
-
-  const results: { name: string; count: number }[] = [];
-
-  for (const p of platforms) {
-    const count = await prisma.game.count({ where: { platformId: p.id } });
-    if (count > 0) {
-      results.push({ name: p.name, count });
-    }
+try {
+  console.log(`Database: ${new URL(url).host}${new URL(url).pathname}\n`);
+  const platforms = await prisma.platform.findMany({ select: { id: true, slug: true }, orderBy: { slug: "asc" } });
+  const releases = new Map((await prisma.release.groupBy({ by: ["platformId"], _count: true })).map((row) => [row.platformId, row._count]));
+  const products = new Map((await prisma.product.groupBy({ by: ["platformId"], _count: true })).map((row) => [row.platformId, row._count]));
+  const rows: Array<[string, number, number, number]> = [];
+  for (const platform of platforms) {
+    const games = await prisma.game.count({ where: { editions: { some: { releases: { some: { platformId: platform.id } } } } } });
+    const row: [string, number, number, number] = [platform.slug, games, releases.get(platform.id) ?? 0, products.get(platform.id) ?? 0];
+    if (row[1] + row[2] + row[3] > 0) rows.push(row);
   }
+  rows.sort((a, b) => b[2] - a[2] || a[0].localeCompare(b[0]));
 
-  // Sort by count descending
-  results.sort((a, b) => b.count - a.count);
-
-  let total = 0;
-  for (const r of results) {
-    console.log(`${r.name.padEnd(25)} ${r.count.toString().padStart(7)}`);
-    total += r.count;
-  }
-
-  console.log("─".repeat(33));
-  console.log(`${"TOTAL".padEnd(25)} ${total.toString().padStart(7)}`);
-
+  const line = (cells: Array<string | number>) => console.log(`${String(cells[0]).padEnd(22)}${cells.slice(1).map((cell) => String(cell).padStart(10)).join("")}`);
+  line(["platform", "games", "releases", "products"]);
+  for (const row of rows) line(row);
+  // A Game with Releases on several platforms counts once in the total
+  line(["total", await prisma.game.count(), await prisma.release.count(), await prisma.product.count()]);
+} finally {
   await prisma.$disconnect();
 }
-main();

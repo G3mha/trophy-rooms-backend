@@ -1,265 +1,103 @@
-import { BuylistPriority as PrismaBuylistPriority } from "@prisma/client";
+import { BuylistPriority, type Prisma } from "@prisma/client";
 import { builder } from "../builder.js";
-import {
-  BuylistFilterInput,
-  BuylistOrderBy,
-  BuylistStats,
-} from "../types/buylist.js";
+import { hiddenUserIds } from "../../lib/moderation.js";
+import { idOrNull } from "../mutations/catalog.js";
+import { BuylistFilterInput, BuylistOrderBy, BuylistStats } from "../types/buylist.js";
 
-// Helper function to build order by from enum
-function getOrderByFromEnum(orderBy: string | undefined | null) {
-  switch (orderBy) {
+type Order = typeof BuylistOrderBy.$inferType;
+type Filter = typeof BuylistFilterInput.$inferInput;
+
+// BuylistPriority is declared HIGH, MEDIUM, LOW, so ascending puts HIGH first
+const orderBy = (order: Order | null | undefined): Prisma.BuylistItemOrderByWithRelationInput[] => {
+  switch (order) {
     case "ADDED_AT_ASC":
-      return { addedAt: "asc" as const };
+      return [{ addedAt: "asc" }, { id: "asc" }];
     case "ADDED_AT_DESC":
-      return { addedAt: "desc" as const };
+      return [{ addedAt: "desc" }, { id: "asc" }];
     case "PRIORITY_ASC":
-      return { priority: "asc" as const };
-    case "PRIORITY_DESC":
-      return { priority: "desc" as const };
+      return [{ priority: "desc" }, { addedAt: "desc" }, { id: "asc" }];
     case "PRICE_ASC":
-      return { estimatedPrice: "asc" as const };
+      return [{ targetPrice: { sort: "asc", nulls: "last" } }, { id: "asc" }];
     case "PRICE_DESC":
-      return { estimatedPrice: "desc" as const };
+      return [{ targetPrice: { sort: "desc", nulls: "last" } }, { id: "asc" }];
     default:
-      // Default to priority descending (HIGH first)
-      return { priority: "desc" as const };
+      return [{ priority: "asc" }, { addedAt: "desc" }, { id: "asc" }];
   }
-}
+};
 
-// Get the current user's buylist
+const where = (userId: string, filter: Filter | null | undefined): Prisma.BuylistItemWhereInput => ({
+  userId,
+  priority: filter?.priority ?? undefined,
+  ...(filter?.kind === "PRODUCT" ? { productId: { not: null } } : {}),
+  ...(filter?.kind === "RELEASE" ? { releaseId: { not: null } } : {}),
+});
+
 builder.queryField("myBuylist", (t) =>
   t.prismaField({
     type: ["BuylistItem"],
-    args: {
-      filter: t.arg({ type: BuylistFilterInput, required: false }),
-      orderBy: t.arg({ type: BuylistOrderBy, required: false }),
-    },
-    resolve: async (query, _root, args, ctx) => {
-      if (!ctx.user) {
-        return [];
-      }
-
-      const { filter, orderBy } = args;
-
-      // Build where clause
-      const where: {
-        userId: string;
-        priority?: PrismaBuylistPriority;
-        gameId?: { not: null } | null;
-        dlcId?: { not: null } | null;
-        bundleId?: { not: null } | null;
-      } = {
-        userId: ctx.user.id,
-      };
-
-      if (filter?.priority) {
-        where.priority = filter.priority;
-      }
-
-      if (filter?.itemType) {
-        switch (filter.itemType) {
-          case "GAME":
-            where.gameId = { not: null };
-            where.dlcId = null;
-            where.bundleId = null;
-            break;
-          case "DLC":
-            where.dlcId = { not: null };
-            break;
-          case "BUNDLE":
-            where.bundleId = { not: null };
-            break;
-        }
-      }
-
-      return ctx.prisma.buylistItem.findMany({
-        ...query,
-        where,
-        orderBy: getOrderByFromEnum(orderBy),
-      });
-    },
+    args: { filter: t.arg({ type: BuylistFilterInput }), orderBy: t.arg({ type: BuylistOrderBy }) },
+    resolve: (query, _root, args, ctx) =>
+      ctx.user ? ctx.prisma.buylistItem.findMany({ ...query, where: where(ctx.user.id, args.filter), orderBy: orderBy(args.orderBy) }) : [],
   })
 );
 
-// Get a user's buylist (public, for sharing)
+// Public, for sharing. Notes stay hidden from everyone but the owner (BuylistItem.notes).
 builder.queryField("userBuylist", (t) =>
   t.prismaField({
     type: ["BuylistItem"],
-    args: {
-      userId: t.arg.id({ required: true }),
-      filter: t.arg({ type: BuylistFilterInput, required: false }),
-      orderBy: t.arg({ type: BuylistOrderBy, required: false }),
-    },
-    resolve: async (query, _root, args, ctx) => {
-      const { userId, filter, orderBy } = args;
-
-      // Build where clause
-      const where: {
-        userId: string;
-        priority?: PrismaBuylistPriority;
-        gameId?: { not: null } | null;
-        dlcId?: { not: null } | null;
-        bundleId?: { not: null } | null;
-      } = {
-        userId,
-      };
-
-      if (filter?.priority) {
-        where.priority = filter.priority;
-      }
-
-      if (filter?.itemType) {
-        switch (filter.itemType) {
-          case "GAME":
-            where.gameId = { not: null };
-            where.dlcId = null;
-            where.bundleId = null;
-            break;
-          case "DLC":
-            where.dlcId = { not: null };
-            break;
-          case "BUNDLE":
-            where.bundleId = { not: null };
-            break;
-        }
-      }
-
-      return ctx.prisma.buylistItem.findMany({
-        ...query,
-        where,
-        orderBy: getOrderByFromEnum(orderBy),
-      });
-    },
+    args: { userId: t.arg.id({ required: true }), filter: t.arg({ type: BuylistFilterInput }), orderBy: t.arg({ type: BuylistOrderBy }) },
+    resolve: async (query, _root, args, ctx) =>
+      (await hiddenUserIds(ctx)).includes(String(args.userId))
+        ? []
+        : ctx.prisma.buylistItem.findMany({ ...query, where: where(String(args.userId), args.filter), orderBy: orderBy(args.orderBy) }),
   })
 );
 
-// Get buylist stats for the current user
 builder.queryField("buylistStats", (t) =>
   t.field({
     type: BuylistStats,
     resolve: async (_root, _args, ctx) => {
-      if (!ctx.user) {
-        return {
-          totalItems: 0,
-          totalEstimatedCost: 0,
-          highPriorityCount: 0,
-          mediumPriorityCount: 0,
-          lowPriorityCount: 0,
-          gameCount: 0,
-          dlcCount: 0,
-          bundleCount: 0,
-        };
-      }
-
-      const items = await ctx.prisma.buylistItem.findMany({
-        where: { userId: ctx.user.id },
-        select: {
-          priority: true,
-          estimatedPrice: true,
-          gameId: true,
-          dlcId: true,
-          bundleId: true,
-        },
-      });
-
-      let totalEstimatedCost = 0;
-      let highPriorityCount = 0;
-      let mediumPriorityCount = 0;
-      let lowPriorityCount = 0;
-      let gameCount = 0;
-      let dlcCount = 0;
-      let bundleCount = 0;
-
-      for (const item of items) {
-        if (item.estimatedPrice) {
-          totalEstimatedCost += item.estimatedPrice;
-        }
-
-        switch (item.priority) {
-          case PrismaBuylistPriority.HIGH:
-            highPriorityCount++;
-            break;
-          case PrismaBuylistPriority.MEDIUM:
-            mediumPriorityCount++;
-            break;
-          case PrismaBuylistPriority.LOW:
-            lowPriorityCount++;
-            break;
-        }
-
-        if (item.bundleId) {
-          bundleCount++;
-        } else if (item.dlcId) {
-          dlcCount++;
-        } else if (item.gameId) {
-          gameCount++;
-        }
-      }
-
+      const items = ctx.user
+        ? await ctx.prisma.buylistItem.findMany({
+            where: { userId: ctx.user.id },
+            select: { priority: true, targetPrice: true, productId: true },
+          })
+        : [];
+      const priority = (level: BuylistPriority) => items.filter((item) => item.priority === level).length;
+      const products = items.filter((item) => item.productId).length;
       return {
         totalItems: items.length,
-        totalEstimatedCost,
-        highPriorityCount,
-        mediumPriorityCount,
-        lowPriorityCount,
-        gameCount,
-        dlcCount,
-        bundleCount,
+        totalTargetCost: items.reduce((sum, item) => sum + (item.targetPrice ?? 0), 0),
+        highPriorityCount: priority(BuylistPriority.HIGH),
+        mediumPriorityCount: priority(BuylistPriority.MEDIUM),
+        lowPriorityCount: priority(BuylistPriority.LOW),
+        productCount: products,
+        releaseCount: items.length - products,
       };
     },
   })
 );
 
-// Check if an item is in the current user's buylist
+// Is this product (or release) on my buylist? Pass exactly one.
 builder.queryField("isInBuylist", (t) =>
-  t.field({
-    type: "Boolean",
-    args: {
-      gameId: t.arg.id({ required: false }),
-      dlcId: t.arg.id({ required: false }),
-      bundleId: t.arg.id({ required: false }),
-    },
+  t.boolean({
+    args: { productId: t.arg.id(), releaseId: t.arg.id() },
     resolve: async (_root, args, ctx) => {
-      if (!ctx.user) {
-        return false;
-      }
-
-      const { gameId, dlcId, bundleId } = args;
-
-      // Must provide exactly one
-      const items = [gameId, dlcId, bundleId].filter(Boolean);
-      if (items.length !== 1) {
-        return false;
-      }
-
-      const count = await ctx.prisma.buylistItem.count({
-        where: {
-          userId: ctx.user.id,
-          ...(gameId && { gameId, dlcId: null, bundleId: null }),
-          ...(dlcId && { dlcId }),
-          ...(bundleId && { bundleId }),
-        },
-      });
-
-      return count > 0;
+      const productId = idOrNull(args.productId);
+      const releaseId = idOrNull(args.releaseId);
+      if (!ctx.user || Boolean(productId) === Boolean(releaseId)) return false;
+      return (await ctx.prisma.buylistItem.count({ where: { userId: ctx.user.id, ...(productId ? { productId } : { releaseId }) } })) > 0;
     },
   })
 );
 
-// Get a single buylist item by ID
+// Mine only; anyone else's id reads as missing
 builder.queryField("buylistItem", (t) =>
   t.prismaField({
     type: "BuylistItem",
     nullable: true,
-    args: {
-      id: t.arg.id({ required: true }),
-    },
-    resolve: async (query, _root, args, ctx) => {
-      return ctx.prisma.buylistItem.findUnique({
-        ...query,
-        where: { id: args.id },
-      });
-    },
+    args: { id: t.arg.id({ required: true }) },
+    resolve: (query, _root, args, ctx) =>
+      ctx.user ? ctx.prisma.buylistItem.findFirst({ ...query, where: { id: String(args.id), userId: ctx.user.id } }) : null,
   })
 );

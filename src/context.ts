@@ -31,6 +31,20 @@ export async function createContext(request: Request): Promise<Context> {
         where: { supabaseId: identity.id },
       });
 
+      // The catalog restore makes a row with only the Supabase id: its first sign-in
+      // fills the email and a missing name. Keyed on the email, so a name the user
+      // clears later is never refilled
+      if (user && !user.email && identity.email) {
+        const found = user;
+        user = await prisma.user
+          .update({
+            where: { id: found.id },
+            data: { email: identity.email, name: found.name ?? identity.name },
+          })
+          // Another row holds the email (it's unique): keep this one as it is
+          .catch(() => found);
+      }
+
       // Migration adoption: a Supabase identity whose (verified) email matches
       // an account still keyed to its old Clerk id claims that account, so
       // returning users keep their data without any manual remapping.
@@ -56,7 +70,8 @@ export async function createContext(request: Request): Promise<Context> {
           user = await prisma.user.create({
             data: {
               supabaseId: identity.id,
-              email: identity.email,
+              // Steam sign-ins have no email; "" would collide on the unique index
+              email: identity.email || null,
               name: identity.name,
             },
           });

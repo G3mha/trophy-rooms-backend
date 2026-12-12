@@ -113,87 +113,107 @@ export async function deleteSupabaseUser(supabaseId: string): Promise<boolean> {
   }
 }
 
-// Profile pictures live in a private bucket: clients upload into their own
-// "<supabaseId>/" folder (storage RLS enforces it), and everyone reads them
-// through signed URLs the API hands out.
+// Profile pictures and box art live in private buckets: clients upload into a
+// folder named for the owner, and everyone reads through signed URLs the API
+// hands out.
 export const AVATAR_BUCKET = "avatars";
-const AVATAR_URL_TTL_SECONDS = 60 * 60;
+export const PRODUCT_IMAGE_BUCKET = "product-images";
+const STORAGE_URL_TTL_SECONDS = 60 * 60;
 // Shorter than the signature, so a cached URL still has 10+ minutes left when
 // a client loads it. Each upload gets a new path, so keying on it never serves
 // an old picture.
-const AVATAR_URL_CACHE_SECONDS = 50 * 60;
+const STORAGE_URL_CACHE_SECONDS = 50 * 60;
 
-/// A signed URL for an avatar, or null when the object is missing or
-/// Supabase can't be reached. The same path gets the same URL for a while, so
-/// browsers and Kingfisher can cache the image.
-export function signAvatarUrl(path: string): Promise<string | null> {
+/// A signed URL for a stored object, or null when it is missing or Supabase
+/// can't be reached. The same path gets the same URL for a while, so browsers
+/// and Kingfisher can cache the image.
+export function signStorageUrl(bucket: string, path: string): Promise<string | null> {
   return getCachedOrCompute(
-    `${CachePrefix.AVATAR_URL}${path}`,
-    AVATAR_URL_CACHE_SECONDS,
-    () => createSignedAvatarUrl(path)
+    `${CachePrefix.STORAGE_URL}${bucket}/${path}`,
+    STORAGE_URL_CACHE_SECONDS,
+    () => createSignedUrl(bucket, path)
   );
 }
 
-async function createSignedAvatarUrl(path: string): Promise<string | null> {
+export const signAvatarUrl = (path: string) => signStorageUrl(AVATAR_BUCKET, path);
+
+async function createSignedUrl(bucket: string, path: string): Promise<string | null> {
   try {
     const response = await fetch(
-      `${SUPABASE_URL}/storage/v1/object/sign/${AVATAR_BUCKET}/${path}`,
+      `${SUPABASE_URL}/storage/v1/object/sign/${bucket}/${path}`,
       {
         method: "POST",
         headers: { ...adminHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ expiresIn: AVATAR_URL_TTL_SECONDS }),
+        body: JSON.stringify({ expiresIn: STORAGE_URL_TTL_SECONDS }),
       }
     );
     if (!response.ok) return null;
     const { signedURL } = (await response.json()) as { signedURL?: string };
     return signedURL ? `${SUPABASE_URL}/storage/v1${signedURL}` : null;
   } catch (error) {
-    logger.warn({ error, path }, "Could not sign avatar URL");
+    logger.warn({ error, bucket, path }, "Could not sign storage URL");
     return null;
   }
 }
 
-/// Deletes every file in the user's avatar folder except `keepPath`, which
-/// also clears uploads that were never saved to the profile. False when
-/// Supabase didn't confirm, so callers can refuse to drop the reference.
-export async function pruneAvatars(
-  supabaseId: string,
-  keepPath: string | null
-): Promise<boolean> {
+/// Deletes objects by full path. False when Supabase didn't confirm, so
+/// callers can refuse to drop the reference.
+export async function deleteStorageObjects(bucket: string, paths: string[]): Promise<boolean> {
+  if (paths.length === 0) return true;
   try {
-    const listed = await fetch(
-      `${SUPABASE_URL}/storage/v1/object/list/${AVATAR_BUCKET}`,
-      {
-        method: "POST",
-        headers: { ...adminHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ prefix: supabaseId, limit: 1000 }),
-      }
-    );
-    if (!listed.ok) {
-      logger.error({ status: listed.status, supabaseId }, "Could not list avatars");
-      return false;
-    }
-    const objects = (await listed.json()) as { name: string }[];
-    const stale = objects
-      .map((object) => `${supabaseId}/${object.name}`)
-      .filter((path) => path !== keepPath);
-    if (stale.length === 0) return true;
-
-    const deleted = await fetch(
-      `${SUPABASE_URL}/storage/v1/object/${AVATAR_BUCKET}`,
-      {
-        method: "DELETE",
-        headers: { ...adminHeaders, "Content-Type": "application/json" },
-        body: JSON.stringify({ prefixes: stale }),
-      }
-    );
+    const deleted = await fetch(`${SUPABASE_URL}/storage/v1/object/${bucket}`, {
+      method: "DELETE",
+      headers: { ...adminHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({ prefixes: paths }),
+    });
     if (!deleted.ok) {
-      logger.error({ status: deleted.status, supabaseId }, "Could not delete avatars");
+      logger.error({ status: deleted.status, bucket }, "Could not delete storage objects");
       return false;
     }
     return true;
   } catch (error) {
-    logger.error({ error, supabaseId }, "Could not prune avatars");
+    logger.error({ error, bucket }, "Could not delete storage objects");
     return false;
   }
 }
+
+/// Full paths of the files in a folder, or null when Supabase didn't answer.
+async function listStorageFolder(bucket: string, folder: string): Promise<string[] | null> {
+  try {
+    const listed = await fetch(`${SUPABASE_URL}/storage/v1/object/list/${bucket}`, {
+      method: "POST",
+      headers: { ...adminHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({ prefix: folder, limit: 1000 }),
+    });
+    if (!listed.ok) {
+      logger.error({ status: listed.status, bucket, folder }, "Could not list storage folder");
+      return null;
+    }
+    return ((await listed.json()) as { name: string }[]).map((object) => `${folder}/${object.name}`);
+  } catch (error) {
+    logger.error({ error, bucket, folder }, "Could not list storage folder");
+    return null;
+  }
+}
+
+/// The calls the API makes to Storage, behind one object so a check can swap
+/// them and watch what gets deleted without Supabase.
+export const storage = {
+  deleteObjects: deleteStorageObjects,
+  listFolder: listStorageFolder,
+};
+
+/// Deletes every file in a folder except `keepPaths`, which also clears
+/// uploads that were never saved. False when Supabase didn't confirm.
+export async function pruneStorageFolder(
+  bucket: string,
+  folder: string,
+  keepPaths: (string | null)[]
+): Promise<boolean> {
+  const files = await storage.listFolder(bucket, folder);
+  if (!files) return false;
+  return storage.deleteObjects(bucket, files.filter((path) => !keepPaths.includes(path)));
+}
+
+export const pruneAvatars = (supabaseId: string, keepPath: string | null) =>
+  pruneStorageFolder(AVATAR_BUCKET, supabaseId, [keepPath]);

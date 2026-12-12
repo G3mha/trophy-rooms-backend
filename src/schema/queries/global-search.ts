@@ -1,54 +1,25 @@
+import type { Prisma } from "@prisma/client";
 import { builder } from "../builder.js";
-import {
-  searchGameFamilies,
-  searchBundles,
-  searchDLCsFullText,
-} from "../../lib/fulltext-search.js";
+import { searchGames } from "../../lib/fulltext-search.js";
 
-// Search result type enum
 const SearchResultType = builder.enumType("SearchResultType", {
-  values: ["GAME", "BUNDLE", "DLC"] as const,
+  values: ["GAME", "RELEASE", "DLC", "PRODUCT"] as const,
 });
 
-// findMany({ where: { id: { in: ids } } }) returns rows in arbitrary order;
-// restore the search ranking the id list carries.
-function orderByIds<T extends { id: string }>(rows: T[], ids: string[]): T[] {
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  return ids
-    .map((id) => byId.get(id))
-    .filter((row): row is T => row !== undefined);
-}
-
-// Human-readable labels for subtitle display. BASE_GAME is omitted (it is the
-// default; platforms and year are more useful there).
-const GAME_TYPE_LABELS: Record<string, string | null> = {
-  BASE_GAME: null,
-  FANGAME: "Fangame",
-  ROM_HACK: "ROM Hack",
-  MOD: "Mod",
-  DLC: "DLC",
-  EXPANSION: "Expansion",
-};
-
-const BUNDLE_TYPE_LABELS: Record<string, string> = {
-  BUNDLE: "Bundle",
-  SEASON_PASS: "Season Pass",
-  COLLECTION: "Collection",
-  SUBSCRIPTION: "Subscription",
-};
-
-// Unified search result item
-const GlobalSearchItem = builder.objectRef<{
+type SearchItem = {
   id: string;
-  type: "GAME" | "BUNDLE" | "DLC";
+  type: "GAME" | "RELEASE" | "DLC" | "PRODUCT";
   title: string;
   coverUrl: string | null;
   subtitle: string | null;
-  typeLabel: string | null;
-  platformSlugs: string[];
-  releaseYear: number | null;
-}>("GlobalSearchItem");
+  // The game a GAME, RELEASE or DLC hit belongs to, for routing by slug
+  gameSlug: string | null;
+  // Filled for GAME and RELEASE hits: the game's first release year and the platforms it's on (the release's own for RELEASE)
+  releaseYear?: number | null;
+  platformSlugs?: string[];
+};
 
+const GlobalSearchItem = builder.objectRef<SearchItem>("GlobalSearchItem");
 GlobalSearchItem.implement({
   fields: (t) => ({
     id: t.exposeID("id"),
@@ -56,197 +27,156 @@ GlobalSearchItem.implement({
     title: t.exposeString("title"),
     coverUrl: t.exposeString("coverUrl", { nullable: true }),
     subtitle: t.exposeString("subtitle", { nullable: true }),
-    typeLabel: t.exposeString("typeLabel", { nullable: true }),
-    platformSlugs: t.exposeStringList("platformSlugs"),
-    releaseYear: t.exposeInt("releaseYear", { nullable: true }),
+    gameSlug: t.exposeString("gameSlug", { nullable: true }),
+    releaseYear: t.int({ nullable: true, resolve: (item) => item.releaseYear ?? null }),
+    platformSlugs: t.stringList({ resolve: (item) => item.platformSlugs ?? [] }),
   }),
 });
 
-// Global search results with counts
-const GlobalSearchResults = builder.objectRef<{
-  items: Array<{
-    id: string;
-    type: "GAME" | "BUNDLE" | "DLC";
-    title: string;
-    coverUrl: string | null;
-    subtitle: string | null;
-    typeLabel: string | null;
-    platformSlugs: string[];
-    releaseYear: number | null;
-  }>;
-  gameCount: number;
-  bundleCount: number;
-  dlcCount: number;
-  totalCount: number;
-}>("GlobalSearchResults");
-
+const GlobalSearchResults = builder.objectRef<{ items: SearchItem[]; totalCount: number }>("GlobalSearchResults");
 GlobalSearchResults.implement({
   fields: (t) => ({
-    items: t.field({
-      type: [GlobalSearchItem],
-      resolve: (parent) => parent.items,
-    }),
-    gameCount: t.exposeInt("gameCount"),
-    bundleCount: t.exposeInt("bundleCount"),
-    dlcCount: t.exposeInt("dlcCount"),
+    items: t.field({ type: [GlobalSearchItem], resolve: (parent) => parent.items }),
     totalCount: t.exposeInt("totalCount"),
   }),
 });
 
-// Global search query
+const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ") || null;
+
+// findMany({ id: { in } }) returns rows in any order; restore the ranking
+function inOrder<T extends { id: string }>(rows: T[], ids: string[]): T[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return ids.flatMap((id) => byId.get(id) ?? []);
+}
+
+// Exact serial or barcode hits first, then games, releases of named editions,
+// DLC and products. Each type gets a fair share of the limit, because the game
+// search is fuzzy and could fill the whole page, and a type that falls short
+// hands its unused share on.
+const productSelect = {
+  id: true,
+  name: true,
+  variant: true,
+  platform: { select: { name: true } },
+  releases: { take: 1, select: { coverUrl: true, edition: { select: { game: { select: { coverUrl: true } } } } } },
+} satisfies Prisma.ProductSelect;
+
+// Takes up to `quota` from each group in turn, then fills what's left of the
+// limit from whatever the groups still hold
+function shareOut<T>(groups: T[][], limit: number): T[] {
+  const quota = Math.ceil(limit / groups.length);
+  let room = limit - groups.reduce((sum, group) => sum + Math.min(group.length, quota), 0);
+  return groups.flatMap((group) => {
+    const extra = group.slice(quota, quota + Math.max(room, 0));
+    room -= extra.length;
+    return [...group.slice(0, quota), ...extra];
+  });
+}
+
 builder.queryField("globalSearch", (t) =>
   t.field({
     type: GlobalSearchResults,
     args: {
       query: t.arg.string({ required: true }),
-      limit: t.arg.int({ required: false, defaultValue: 20 }),
+      limit: t.arg.int({ defaultValue: 20 }),
     },
-    resolve: async (_root, { query, limit }, ctx) => {
-      const searchQuery = query.trim();
-      if (searchQuery.length < 2) {
-        return {
-          items: [],
-          gameCount: 0,
-          bundleCount: 0,
-          dlcCount: 0,
-          totalCount: 0,
-        };
-      }
+    resolve: async (_root, args, ctx) => {
+      const q = args.query.trim();
+      if (q.length < 2) return { items: [], totalCount: 0 };
+      const limit = Math.min(Math.max(args.limit ?? 20, 1), 50);
+      const contains = { contains: q, mode: "insensitive" as const };
 
-      const searchLimit = Math.min(limit ?? 20, 50);
-      // Each type gets the full budget - games dominate results and an even
-      // three-way split starves franchise searches (e.g. "Metroid" has 17
-      // game families). The combined slice below still bounds the total.
-      const perTypeLimit = searchLimit;
-
-      // Search all types in parallel
-      const [gameFamilyIds, bundleIds, dlcIds] = await Promise.all([
-        searchGameFamilies(ctx.prisma, searchQuery, perTypeLimit),
-        searchBundles(ctx.prisma, searchQuery, perTypeLimit),
-        searchDLCsFullText(ctx.prisma, searchQuery, perTypeLimit),
+      const gameIds = await searchGames(ctx.prisma, q, limit);
+      const [games, releases, dlcs, products, exactProducts] = await Promise.all([
+        ctx.prisma.game.findMany({
+          where: { id: { in: gameIds } },
+          select: { id: true, slug: true, title: true, coverUrl: true, firstReleaseDate: true, type: true },
+        }),
+        // A default edition is the game itself, so only named editions match
+        ctx.prisma.release.findMany({
+          where: { edition: { isDefault: false, name: contains } },
+          take: limit,
+          orderBy: [{ edition: { game: { title: "asc" } } }, { id: "asc" }],
+          select: {
+            id: true,
+            coverUrl: true,
+            platform: { select: { name: true, slug: true } },
+            edition: { select: { name: true, game: { select: { slug: true, title: true, coverUrl: true, firstReleaseDate: true } } } },
+          },
+        }),
+        ctx.prisma.dLC.findMany({
+          where: { name: contains },
+          take: limit,
+          orderBy: [{ name: "asc" }, { id: "asc" }],
+          select: { id: true, name: true, coverUrl: true, game: { select: { slug: true, title: true } } },
+        }),
+        ctx.prisma.product.findMany({
+          where: { OR: [{ name: contains }, { serial: contains }, { barcode: contains }] },
+          take: limit,
+          orderBy: [{ name: "asc" }, { id: "asc" }],
+          select: productSelect,
+        }),
+        ctx.prisma.product.findMany({
+          where: { OR: [{ serial: { equals: q, mode: "insensitive" } }, { barcode: { equals: q, mode: "insensitive" } }] },
+          take: limit,
+          orderBy: { id: "asc" },
+          select: productSelect,
+        }),
       ]);
 
-      // Fetch full data for each type in parallel
-      const [gameFamilies, bundles, dlcs] = await Promise.all([
-        gameFamilyIds.length > 0
-          ? ctx.prisma.gameFamily.findMany({
-              where: { id: { in: gameFamilyIds } },
-              select: {
-                id: true,
-                title: true,
-                coverUrl: true,
-                type: true,
-                games: {
-                  select: {
-                    releaseDate: true,
-                    platform: { select: { name: true, slug: true } },
-                  },
-                  orderBy: { releaseDate: "asc" },
-                },
-              },
-            })
-          : [],
-        bundleIds.length > 0
-          ? ctx.prisma.bundle.findMany({
-              where: { id: { in: bundleIds } },
-              select: {
-                id: true,
-                name: true,
-                coverUrl: true,
-                type: true,
-                releaseDate: true,
-                platforms: { select: { name: true, slug: true } },
-              },
-            })
-          : [],
-        dlcIds.length > 0
-          ? ctx.prisma.dLC.findMany({
-              where: { id: { in: dlcIds } },
-              include: {
-                gameFamily: { select: { title: true } },
-              },
-            })
-          : [],
-      ]);
-
-      // Transform to unified format, with subtitles like
-      // "Wii U · Nintendo Switch · 2013" or "Collection · Nintendo Switch · 2021"
-      const gameItems = orderByIds(gameFamilies, gameFamilyIds).map((gf) => {
-        const platforms = gf.games
-          .map((g) => g.platform)
-          .filter(
-            (platform): platform is { name: string; slug: string } =>
-              Boolean(platform)
-          );
-        const platformNames = [...new Set(platforms.map((p) => p.name))];
-        const platformSlugs = [...new Set(platforms.map((p) => p.slug))];
-        const year = gf.games
-          .find((g) => g.releaseDate)
-          ?.releaseDate?.getFullYear();
-        const typeLabel = GAME_TYPE_LABELS[gf.type] ?? null;
-        const parts = [
-          typeLabel,
-          ...platformNames,
-          year?.toString(),
-        ].filter((part): part is string => Boolean(part));
-
-        return {
-          id: gf.id,
-          type: "GAME" as const,
-          title: gf.title,
-          coverUrl: gf.coverUrl,
-          subtitle: parts.length > 0 ? parts.join(" · ") : null,
-          typeLabel,
-          platformSlugs,
-          releaseYear: year ?? null,
-        };
+      const gamePlatforms = await ctx.prisma.release.findMany({
+        where: { edition: { gameId: { in: gameIds } } },
+        distinct: ["editionId", "platformId"],
+        select: { platform: { select: { slug: true } }, edition: { select: { gameId: true } } },
       });
+      const platformsOf = (gameId: string) => [...new Set(gamePlatforms.filter((r) => r.edition.gameId === gameId).map((r) => r.platform.slug))].sort();
 
-      const bundleItems = orderByIds(bundles, bundleIds).map((b) => {
-        const typeLabel = BUNDLE_TYPE_LABELS[b.type] ?? "Bundle";
-        const year = b.releaseDate?.getFullYear();
-        const parts = [
-          typeLabel,
-          ...b.platforms.map((p) => p.name),
-          year?.toString(),
-        ].filter((part): part is string => Boolean(part));
-
-        return {
-          id: b.id,
-          type: "BUNDLE" as const,
-          title: b.name,
-          coverUrl: b.coverUrl,
-          subtitle: parts.join(" · "),
-          typeLabel,
-          platformSlugs: b.platforms.map((p) => p.slug),
-          releaseYear: year ?? null,
-        };
-      });
-
-      const dlcItems = orderByIds(dlcs, dlcIds).map((d) => ({
-        id: d.id,
-        type: "DLC" as const,
-        title: d.name,
-        coverUrl: d.coverUrl,
-        subtitle: d.gameFamily ? `DLC for ${d.gameFamily.title}` : "DLC",
-        typeLabel: null,
-        platformSlugs: [],
-        releaseYear: null,
+      const gameItems = inOrder(games, gameIds).map((game) => ({
+        id: game.id,
+        type: "GAME" as const,
+        title: game.title,
+        coverUrl: game.coverUrl,
+        subtitle: join(game.firstReleaseDate?.getFullYear().toString()),
+        gameSlug: game.slug,
+        releaseYear: game.firstReleaseDate?.getFullYear() ?? null,
+        platformSlugs: platformsOf(game.id),
       }));
+      const releaseItems = releases.map((release) => ({
+        id: release.id,
+        type: "RELEASE" as const,
+        title: `${release.edition.game.title} (${release.edition.name})`,
+        coverUrl: release.coverUrl ?? release.edition.game.coverUrl,
+        subtitle: release.platform.name,
+        gameSlug: release.edition.game.slug,
+        releaseYear: release.edition.game.firstReleaseDate?.getFullYear() ?? null,
+        platformSlugs: [release.platform.slug],
+      }));
+      const dlcItems = dlcs.map((dlc) => ({
+        id: dlc.id,
+        type: "DLC" as const,
+        title: dlc.name,
+        coverUrl: dlc.coverUrl,
+        subtitle: `DLC for ${dlc.game.title}`,
+        gameSlug: dlc.game.slug,
+      }));
+      const productItem = (product: (typeof products)[number]) => ({
+        id: product.id,
+        type: "PRODUCT" as const,
+        title: product.name,
+        coverUrl: product.releases[0]?.coverUrl ?? product.releases[0]?.edition.game.coverUrl ?? null,
+        subtitle: join(product.variant, product.platform.name),
+        gameSlug: null,
+      });
+      const exactIds = new Set(exactProducts.map((product) => product.id));
+      const exact = exactProducts.slice(0, limit).map(productItem);
+      const otherProducts = products.filter((product) => !exactIds.has(product.id)).map(productItem);
 
-      // Combine and limit results
-      const allItems = [...gameItems, ...bundleItems, ...dlcItems].slice(
-        0,
-        searchLimit
-      );
-
-      return {
-        items: allItems,
-        gameCount: gameFamilies.length,
-        bundleCount: bundles.length,
-        dlcCount: dlcs.length,
-        totalCount: allItems.length,
-      };
+      // Each group's quota rounds up, so the shares can add up past the limit
+      const items: SearchItem[] = [
+        ...exact,
+        ...shareOut<SearchItem>([gameItems, releaseItems, dlcItems, otherProducts], limit - exact.length),
+      ].slice(0, limit);
+      return { items, totalCount: items.length };
     },
   })
 );

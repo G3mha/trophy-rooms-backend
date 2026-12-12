@@ -45,18 +45,17 @@ export function isOwnAvatarPath(path: string, supabaseId: string): boolean {
 export function showcaseEligibleWhere(
   list: ShowcaseList,
   userId: string
-): Prisma.GameFamilyWhereInput {
+): Prisma.GameWhereInput {
   switch (list) {
     case ShowcaseList.ALL_TIME:
       return {};
     case ShowcaseList.PLATINUMS:
-      return { games: { some: { trophies: { some: { userId } } } } };
+      return { editions: { some: { releases: { some: { trophies: { some: { userId } } } } } } };
     case ShowcaseList.COLLECTION:
       return {
-        OR: [
-          { games: { some: { collectionItems: { some: { userId } } } } },
-          { bundles: { some: { collectionItems: { some: { userId } } } } },
-        ],
+        editions: {
+          some: { releases: { some: { products: { some: { copies: { some: { userId } } } } } } },
+        },
       };
   }
 }

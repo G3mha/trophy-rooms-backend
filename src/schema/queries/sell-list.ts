@@ -1,191 +1,91 @@
-import {
-  SellListItemStatus as PrismaSellListItemStatus,
-  ItemCondition as PrismaItemCondition,
-} from "@prisma/client";
+import { SellListItemStatus, type Prisma } from "@prisma/client";
 import { builder } from "../builder.js";
-import {
-  SellListFilterInput,
-  SellListOrderBy,
-  SellListStats,
-} from "../types/sell-list.js";
+import { idOrNull } from "../mutations/catalog.js";
+import { SellListFilterInput, SellListOrderBy, SellListStats } from "../types/sell-list.js";
 
-// Helper function to build order by from enum
-function getOrderByFromEnum(orderBy: string | undefined | null) {
-  switch (orderBy) {
+const orderBy = (order: typeof SellListOrderBy.$inferType | null | undefined): Prisma.SellListItemOrderByWithRelationInput[] => {
+  switch (order) {
     case "ADDED_AT_ASC":
-      return { addedAt: "asc" as const };
-    case "ADDED_AT_DESC":
-      return { addedAt: "desc" as const };
+      return [{ addedAt: "asc" }, { id: "asc" }];
     case "PRICE_ASC":
-      return { askingPrice: "asc" as const };
+      return [{ price: { sort: "asc", nulls: "last" } }, { id: "asc" }];
     case "PRICE_DESC":
-      return { askingPrice: "desc" as const };
-    case "CONDITION_ASC":
-      return { condition: "asc" as const };
-    case "CONDITION_DESC":
-      return { condition: "desc" as const };
+      return [{ price: { sort: "desc", nulls: "last" } }, { id: "asc" }];
     default:
-      // Default to date added descending (newest first)
-      return { addedAt: "desc" as const };
+      return [{ addedAt: "desc" }, { id: "asc" }];
   }
-}
+};
 
-// Get the current user's sell list
+// The sell list is private: every query is scoped to the signed-in user.
+// Withdrawn (REMOVED) items only show when asked for by status.
 builder.queryField("mySellList", (t) =>
   t.prismaField({
     type: ["SellListItem"],
-    args: {
-      filter: t.arg({ type: SellListFilterInput, required: false }),
-      orderBy: t.arg({ type: SellListOrderBy, required: false }),
-    },
-    resolve: async (query, _root, args, ctx) => {
-      if (!ctx.user) {
-        return [];
-      }
-
-      const { filter, orderBy } = args;
-
-      // Build where clause
-      const where: {
-        userId: string;
-        status?: PrismaSellListItemStatus;
-        condition?: PrismaItemCondition;
-      } = {
-        userId: ctx.user.id,
-      };
-
-      if (filter?.status) {
-        where.status = filter.status;
-      }
-
-      if (filter?.condition) {
-        where.condition = filter.condition;
-      }
-
-      return ctx.prisma.sellListItem.findMany({
-        ...query,
-        where,
-        orderBy: getOrderByFromEnum(orderBy),
-      });
-    },
+    args: { filter: t.arg({ type: SellListFilterInput }), orderBy: t.arg({ type: SellListOrderBy }) },
+    resolve: (query, _root, args, ctx) =>
+      ctx.user
+        ? ctx.prisma.sellListItem.findMany({
+            ...query,
+            where: { userId: ctx.user.id, status: args.filter?.status ?? { not: SellListItemStatus.REMOVED } },
+            orderBy: orderBy(args.orderBy),
+          })
+        : [],
   })
 );
 
-// Get sell list stats for the current user
+builder.queryField("mySellHistory", (t) =>
+  t.prismaField({
+    type: ["SellListItem"],
+    args: { limit: t.arg.int() },
+    resolve: (query, _root, args, ctx) =>
+      ctx.user
+        ? ctx.prisma.sellListItem.findMany({
+            ...query,
+            where: { userId: ctx.user.id, status: SellListItemStatus.SOLD },
+            orderBy: [{ soldAt: "desc" }, { id: "asc" }],
+            take: Math.min(Math.max(args.limit ?? 100, 1), 500),
+          })
+        : [],
+  })
+);
+
 builder.queryField("sellListStats", (t) =>
   t.field({
     type: SellListStats,
     resolve: async (_root, _args, ctx) => {
-      if (!ctx.user) {
-        return {
-          activeCount: 0,
-          soldCount: 0,
-          totalAskingValue: 0,
-          totalSoldValue: 0,
-        };
-      }
-
-      const items = await ctx.prisma.sellListItem.findMany({
-        where: { userId: ctx.user.id },
-        select: {
-          status: true,
-          askingPrice: true,
-          salePrice: true,
-        },
-      });
-
-      let activeCount = 0;
-      let soldCount = 0;
-      let totalAskingValue = 0;
-      let totalSoldValue = 0;
-
-      for (const item of items) {
-        if (item.status === PrismaSellListItemStatus.ACTIVE) {
-          activeCount++;
-          if (item.askingPrice) {
-            totalAskingValue += item.askingPrice;
-          }
-        } else if (item.status === PrismaSellListItemStatus.SOLD) {
-          soldCount++;
-          if (item.salePrice) {
-            totalSoldValue += item.salePrice;
-          }
-        }
-      }
-
+      const items = ctx.user
+        ? await ctx.prisma.sellListItem.findMany({ where: { userId: ctx.user.id }, select: { status: true, price: true, salePrice: true } })
+        : [];
+      const active = items.filter((item) => item.status === SellListItemStatus.ACTIVE);
+      const sold = items.filter((item) => item.status === SellListItemStatus.SOLD);
       return {
-        activeCount,
-        soldCount,
-        totalAskingValue,
-        totalSoldValue,
+        activeCount: active.length,
+        soldCount: sold.length,
+        totalAskingValue: active.reduce((sum, item) => sum + (item.price ?? 0), 0),
+        totalSoldValue: sold.reduce((sum, item) => sum + (item.salePrice ?? 0), 0),
       };
     },
   })
 );
 
-// Check if a collection item is in the current user's sell list
+// Is this copy listed for sale right now?
 builder.queryField("isInSellList", (t) =>
-  t.field({
-    type: "Boolean",
-    args: {
-      collectionItemId: t.arg.id({ required: true }),
-    },
+  t.boolean({
+    args: { copyId: t.arg.id({ required: true }) },
     resolve: async (_root, args, ctx) => {
-      if (!ctx.user) {
-        return false;
-      }
-
-      const count = await ctx.prisma.sellListItem.count({
-        where: {
-          userId: ctx.user.id,
-          collectionItemId: args.collectionItemId,
-          status: PrismaSellListItemStatus.ACTIVE,
-        },
-      });
-
-      return count > 0;
+      const copyId = idOrNull(args.copyId);
+      if (!ctx.user || !copyId) return false;
+      return (await ctx.prisma.sellListItem.count({ where: { userId: ctx.user.id, copyId, status: SellListItemStatus.ACTIVE } })) > 0;
     },
   })
 );
 
-// Get the current user's sell history (sold items)
-builder.queryField("mySellHistory", (t) =>
-  t.prismaField({
-    type: ["SellListItem"],
-    args: {
-      limit: t.arg.int({ required: false }),
-    },
-    resolve: async (query, _root, args, ctx) => {
-      if (!ctx.user) {
-        return [];
-      }
-
-      return ctx.prisma.sellListItem.findMany({
-        ...query,
-        where: {
-          userId: ctx.user.id,
-          status: PrismaSellListItemStatus.SOLD,
-        },
-        orderBy: { soldAt: "desc" },
-        take: args.limit ?? undefined,
-      });
-    },
-  })
-);
-
-// Get a single sell list item by ID
 builder.queryField("sellListItem", (t) =>
   t.prismaField({
     type: "SellListItem",
     nullable: true,
-    args: {
-      id: t.arg.id({ required: true }),
-    },
-    resolve: async (query, _root, args, ctx) => {
-      return ctx.prisma.sellListItem.findUnique({
-        ...query,
-        where: { id: args.id },
-      });
-    },
+    args: { id: t.arg.id({ required: true }) },
+    resolve: (query, _root, args, ctx) =>
+      ctx.user ? ctx.prisma.sellListItem.findFirst({ ...query, where: { id: String(args.id), userId: ctx.user.id } }) : null,
   })
 );

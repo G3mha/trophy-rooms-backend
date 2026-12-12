@@ -5,12 +5,14 @@
  *
  * Runs the real createContext and mutation. fetch is stubbed to play
  * Supabase: it serves a test signing key for tokens and answers the admin
- * lookup and delete calls and the avatar bucket's list and delete calls. A racing request is fired from inside the delete
+ * lookup and delete calls. A racing request is fired from inside the delete
  * call, after the first pass removed the row but before the identity is gone.
  *
- * Needs a disposable database on localhost (see verify-trophy-progress.ts
- * for a recipe):
+ * Needs the disposable trophy_test database (see scripts/lib/verify.ts for
+ * the recipe):
  *
+ *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
  *   npx tsx scripts/verify-account-deletion.ts
  *
  * Exits non-zero if any check fails. Fixtures are deleted afterwards, so it
@@ -19,13 +21,13 @@
 
 import assert from "node:assert/strict";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { AchievementSetType } from "@prisma/client";
+import { AchievementSetType, AchievementSetVisibility, PlayMethod, ProductFormat, Region, RunStatus, ShowcaseList } from "@prisma/client";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl || !LOCAL_HOSTS.has(new URL(databaseUrl).hostname)) {
+if (!databaseUrl || !LOCAL_HOSTS.has(new URL(databaseUrl).hostname) || !new URL(databaseUrl).pathname.endsWith("_test")) {
   console.error(
-    "Set DATABASE_URL to a disposable database on localhost. This script creates and deletes users."
+    "Set DATABASE_URL to a disposable database on localhost whose name ends in _test (trophy_test). This script creates and deletes users."
   );
   process.exit(1);
 }
@@ -38,11 +40,9 @@ process.env.SUPABASE_SECRET_KEY = "test-secret";
 const SUPABASE_ID = "00000000-0000-4000-8000-00000000d1e7";
 const EMAIL = "verify-account-deletion@example.invalid";
 
-// Fake Supabase: the identities that exist, the files in the avatar bucket,
-// a hook run when an identity is deleted (before it's gone), and whether its
-// admin API is down.
+// Fake Supabase: the identities that exist, a hook run when one is deleted
+// (before it's gone), and whether its admin API is down.
 const identities = new Set([SUPABASE_ID]);
-const avatars = new Set([`${SUPABASE_ID}/avatar.jpg`]);
 let beforeIdentityDeleted: () => Promise<void> = async () => {};
 let adminApiDown = false;
 
@@ -52,16 +52,6 @@ const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: "test", alg: "ES25
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   if (url.pathname.endsWith("/.well-known/jwks.json")) return Response.json(jwks);
-  if (url.pathname === "/storage/v1/object/list/avatars") {
-    const { prefix } = JSON.parse(String(init?.body)) as { prefix: string };
-    return Response.json(
-      [...avatars].filter((path) => path.startsWith(`${prefix}/`)).map((path) => ({ name: path.slice(prefix.length + 1) }))
-    );
-  }
-  if (url.pathname === "/storage/v1/object/avatars" && init?.method === "DELETE") {
-    for (const path of (JSON.parse(String(init.body)) as { prefixes: string[] }).prefixes) avatars.delete(path);
-    return Response.json([]);
-  }
 
   const id = url.pathname.match(/\/auth\/v1\/admin\/users\/(.+)$/)?.[1];
   if (!id) throw new Error(`Unexpected fetch: ${url}`);
@@ -78,6 +68,18 @@ const { graphql } = await import("graphql");
 const { schema } = await import("../src/schema/index.js");
 const { prisma } = await import("../src/lib/prisma.js");
 const { createContext } = await import("../src/context.js");
+const { storage } = await import("../src/lib/supabase.js");
+
+// The avatars bucket is empty, so pruning it has nothing to delete. The
+// user's product folder holds its saved box art and an upload never saved.
+storage.listFolder = async (_bucket, folder) =>
+  productFolder && folder === productFolder ? ["front.jpg", "back.jpg", "stray.jpg"].map((file) => `${folder}/${file}`) : [];
+let productFolder = "";
+const deletedObjects: { bucket: string; paths: string[] }[] = [];
+storage.deleteObjects = async (bucket, paths) => {
+  deletedObjects.push({ bucket, paths });
+  return true;
+};
 
 const token = await new SignJWT({ email: EMAIL })
   .setProtectedHeader({ alg: "ES256", kid: "test" })
@@ -92,9 +94,15 @@ const authenticatedRequest = () =>
   );
 const userRows = () => prisma.user.count({ where: { supabaseId: SUPABASE_ID } });
 
+const SLUG = "verify-account-deletion";
+const OTHER_SUPABASE_ID = "00000000-0000-4000-8000-00000000d1e8";
+
 async function cleanUp() {
-  await prisma.achievementSet.deleteMany({ where: { title: { startsWith: "verify-account-deletion" } } });
-  await prisma.user.deleteMany({ where: { supabaseId: SUPABASE_ID } });
+  await prisma.user.deleteMany({ where: { supabaseId: { in: [SUPABASE_ID, OTHER_SUPABASE_ID] } } });
+  await prisma.product.deleteMany({ where: { name: { startsWith: SLUG } } });
+  await prisma.achievementSet.deleteMany({ where: { title: { startsWith: SLUG } } });
+  await prisma.game.deleteMany({ where: { slug: SLUG } });
+  await prisma.platform.deleteMany({ where: { slug: SLUG } });
 }
 
 try {
@@ -110,12 +118,74 @@ try {
   const ctx = await authenticatedRequest();
   assert.ok(ctx.user, "first sign-in creates the user");
 
-  const customSet = await prisma.achievementSet.create({
-    data: { title: "verify-account-deletion custom", type: AchievementSetType.CUSTOM, createdByUserId: ctx.user.id },
+  // One of everything personal, on a shared catalog game
+  const userId = ctx.user.id;
+  const game = await prisma.game.create({ data: { title: SLUG, slug: SLUG, searchTitle: SLUG } });
+  const edition = await prisma.edition.create({ data: { gameId: game.id, name: "Standard", slug: "standard", isDefault: true } });
+  const platform = await prisma.platform.create({ data: { name: SLUG, slug: SLUG } });
+  const release = await prisma.release.create({ data: { editionId: edition.id, platformId: platform.id } });
+  const product = await prisma.product.create({
+    data: {
+      name: `${SLUG} disc`,
+      platformId: platform.id,
+      format: ProductFormat.DISC,
+      region: Region.NORTH_AMERICA,
+      createdByUserId: userId,
+      releases: { connect: { id: release.id } },
+    },
   });
-  const catalogSet = await prisma.achievementSet.create({
-    data: { title: "verify-account-deletion catalog", type: AchievementSetType.OFFICIAL, createdByUserId: ctx.user.id },
+  productFolder = product.id;
+  await prisma.product.update({
+    where: { id: product.id },
+    data: { frontImagePath: `${product.id}/front.jpg`, backImagePath: `${product.id}/back.jpg` },
   });
+  const makeSet = (title: string, type: AchievementSetType, visibility: AchievementSetVisibility) =>
+    prisma.achievementSet.create({
+      data: {
+        title: `${SLUG} ${title}`,
+        type,
+        visibility,
+        gameId: game.id,
+        createdByUserId: userId,
+        releases: { connect: { id: release.id } },
+        achievements: { create: { title: `${title} achievement` } },
+      },
+      include: { achievements: true },
+    });
+  const customSet = await makeSet("private custom", AchievementSetType.CUSTOM, AchievementSetVisibility.PRIVATE);
+  const publicSet = await makeSet("public custom", AchievementSetType.CUSTOM, AchievementSetVisibility.PUBLIC);
+  const catalogSet = await makeSet("catalog", AchievementSetType.OFFICIAL, AchievementSetVisibility.PUBLIC);
+
+  // Someone else's run that lacks only the user's public list, so it can't
+  // complete until that list is gone
+  const other = await prisma.user.create({ data: { supabaseId: OTHER_SUPABASE_ID } });
+  const otherRun = await prisma.run.create({
+    data: {
+      userId: other.id,
+      releaseId: release.id,
+      status: RunStatus.PLAYING,
+      achievements: { create: { achievementId: catalogSet.achievements[0].id } },
+    },
+  });
+
+  const copy = await prisma.copy.create({ data: { userId, productId: product.id } });
+  const run = await prisma.run.create({
+    data: {
+      userId,
+      releaseId: release.id,
+      copyId: copy.id,
+      status: RunStatus.PLAYING,
+      method: PlayMethod.NATIVE,
+      notes: "mine",
+      achievements: { create: { achievementId: customSet.achievements[0].id } },
+      playSessions: { create: { playedOn: new Date(), minutes: 30 } },
+    },
+  });
+  await prisma.trophy.create({ data: { userId, releaseId: release.id, runId: run.id } });
+  await prisma.buylistItem.create({ data: { userId, releaseId: release.id } });
+  await prisma.sellListItem.create({ data: { userId, copyId: copy.id } });
+  await prisma.userSocialLink.create({ data: { userId, network: "X", handle: "verify" } });
+  await prisma.profileShowcaseEntry.create({ data: { userId, list: ShowcaseList.ALL_TIME, gameId: game.id, position: 0 } });
 
   // A request lands after the first pass removed the row but before the
   // identity is gone, so it recreates the row.
@@ -134,22 +204,46 @@ try {
   assert.equal(
     (result.data as { deleteMyAccount: { success: boolean } }).deleteMyAccount.success,
     true,
-    "the mutation succeeds"
+    `the mutation succeeds: ${JSON.stringify(result.data)}`
   );
   assert.equal(racedRows, 1, "the racing request recreated the row (the race really happened)");
   assert.equal(await userRows(), 0, "the second pass removes the recreated row");
   assert.equal(identities.has(SUPABASE_ID), false, "the identity is deleted");
-  assert.equal(avatars.size, 0, "the profile picture is deleted");
-  assert.equal(
-    await prisma.achievementSet.count({ where: { id: customSet.id } }),
-    0,
-    "the user's custom set is deleted"
-  );
+  assert.equal(await prisma.achievementSet.count({ where: { id: customSet.id } }), 0, "the user's private custom list is deleted");
   assert.equal(
     (await prisma.achievementSet.findUnique({ where: { id: catalogSet.id } }))?.createdByUserId,
     null,
     "a catalog set the user created stays, without its creator"
   );
+  assert.equal(
+    (await prisma.product.findUnique({ where: { id: product.id } }))?.createdByUserId,
+    null,
+    "a product the user created stays, without its creator"
+  );
+  assert.equal(await prisma.achievementSet.count({ where: { id: publicSet.id } }), 0, "a public custom list is deleted too");
+  const settled = await prisma.run.findUnique({ where: { id: otherRun.id } });
+  assert.ok(settled?.completedAt, "another user's run that only lacked the deleted public list completes");
+  assert.equal(await prisma.trophy.count({ where: { userId: other.id, releaseId: release.id } }), 1, "and earns its trophy");
+  const keptProduct = await prisma.product.findUnique({ where: { id: product.id } });
+  assert.equal(keptProduct?.frontImagePath ?? keptProduct?.backImagePath ?? null, null, "the product's image paths are cleared");
+  assert.deepEqual(
+    deletedObjects.filter((call) => call.bucket === "product-images").flatMap((call) => call.paths).sort(),
+    [`${product.id}/back.jpg`, `${product.id}/front.jpg`, `${product.id}/stray.jpg`],
+    "the saved box art and an unsaved upload in the product's folder are deleted"
+  );
+  assert.ok(await prisma.release.findUnique({ where: { id: release.id } }), "the release stays");
+  const personal = await Promise.all([
+    prisma.copy.count({ where: { id: copy.id } }),
+    prisma.run.count({ where: { id: run.id } }),
+    prisma.runAchievement.count({ where: { runId: run.id } }),
+    prisma.playSession.count({ where: { runId: run.id } }),
+    prisma.trophy.count({ where: { runId: run.id } }),
+    prisma.buylistItem.count({ where: { releaseId: release.id } }),
+    prisma.sellListItem.count({ where: { copyId: copy.id } }),
+    prisma.userSocialLink.count({ where: { userId } }),
+    prisma.profileShowcaseEntry.count({ where: { userId } }),
+  ]);
+  assert.deepEqual(personal, [0, 0, 0, 0, 0, 0, 0, 0, 0], "every personal row is gone");
 
   // The token is still valid after the deletion.
   const afterwards = await authenticatedRequest();
@@ -160,6 +254,32 @@ try {
   adminApiDown = true;
   assert.equal((await authenticatedRequest()).user, null, "a request during an outage is signed out");
   assert.equal(await userRows(), 0, "a request during an outage leaves no row behind");
+
+  // The restore makes a User row with only the Supabase id, like `other` above. A sign-in fills its missing email
+  // and name from the verified token, and never overwrites one that's set
+  const signIn = async (claims: Record<string, unknown>) => {
+    const otherToken = await new SignJWT(claims)
+      .setProtectedHeader({ alg: "ES256", kid: "test" })
+      .setSubject(OTHER_SUPABASE_ID)
+      .setIssuer(`${SUPABASE_URL}/auth/v1`)
+      .setExpirationTime("1h")
+      .sign(privateKey);
+    const { user } = await createContext(new Request("http://localhost/graphql", { headers: { authorization: `Bearer ${otherToken}` } }));
+    return [user?.id, user?.email, user?.name];
+  };
+  const OTHER_EMAIL = "verify-account-deletion-other@example.invalid";
+  assert.deepEqual(await signIn({ email: OTHER_EMAIL, user_metadata: { full_name: "Owner" } }), [other.id, OTHER_EMAIL, "Owner"], "a sign-in fills a restored row's email and name");
+  assert.deepEqual(
+    await signIn({ email: "someone-else@example.invalid", user_metadata: { full_name: "Someone Else" } }),
+    [other.id, OTHER_EMAIL, "Owner"],
+    "a later sign-in never overwrites them"
+  );
+  await prisma.user.update({ where: { id: other.id }, data: { name: null } });
+  assert.deepEqual(
+    await signIn({ email: OTHER_EMAIL, user_metadata: { full_name: "Owner" } }),
+    [other.id, OTHER_EMAIL, null],
+    "a name the user cleared stays cleared"
+  );
 
   console.log("verify-account-deletion: all checks passed");
 } finally {

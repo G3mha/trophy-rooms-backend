@@ -9,8 +9,9 @@ export interface ReviewSheetRow<Column extends string> {
 }
 
 /**
- * Read a review sheet: a CSV a person marks up in its "decision" column
- * (scripts/data/*.csv). Returns every row with the named columns. A missing
+ * Read a review sheet: a CSV a person marks up in its "decision" column (the
+ * import scripts' --plan-out and --extras-out files). Returns every row with
+ * the named columns. A missing
  * column, or a decision that isn't blank or one of `decisions`, stops the run.
  */
 export function readReviewSheet<Column extends string>(
