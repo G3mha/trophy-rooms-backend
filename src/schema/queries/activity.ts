@@ -48,6 +48,8 @@ const releaseSelect = {
 const cleanLimit = (limit: number | null | undefined, fallback: number, max: number) =>
   Math.min(Math.max(limit ?? fallback, 1), max);
 
+const newestFirst = (a: Entry, b: Entry) => b.happenedAt.getTime() - a.happenedAt.getTime() || (a.id < b.id ? -1 : 1);
+
 async function trophyEntries(prisma: PrismaClient, limit: number): Promise<Entry[]> {
   const rows = await prisma.trophy.findMany({
     take: limit,
@@ -70,23 +72,31 @@ async function trophyEntries(prisma: PrismaClient, limit: number): Promise<Entry
   }));
 }
 
-// A run's status changes bump updatedAt, so this lists runs by their latest
-// change. Planned runs (the backlog) aren't activity yet.
+// A run yields up to two events, each dated by when it happened: "started"
+// (createdAt, any run past the backlog) and "completed" (completedAt, else
+// finishedAt, for COMPLETED runs). Never updatedAt: editing a private field
+// like notes bumps it and would resurface an old run with a fresh time.
+// PAUSED and DROPPED aren't events. Ids are run-<id>-started / -completed.
 async function runEntries(prisma: PrismaClient, limit: number): Promise<Entry[]> {
-  const rows = await prisma.run.findMany({
-    where: { status: { not: RunStatus.BACKLOG } },
-    take: limit,
-    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-    select: {
-      id: true,
-      status: true,
-      updatedAt: true,
-      user: { select: { id: true, name: true } },
-      release: { select: releaseSelect },
-    },
-  });
-  return rows.map((row) => ({
-    id: `run-${row.id}`,
+  const select = {
+    id: true,
+    createdAt: true,
+    completedAt: true,
+    finishedAt: true,
+    user: { select: { id: true, name: true } },
+    release: { select: releaseSelect },
+  } satisfies Prisma.RunSelect;
+  type Row = Prisma.RunGetPayload<{ select: typeof select }>;
+  const done = { status: RunStatus.COMPLETED };
+  // The completed time is completedAt or, when that's null, finishedAt, so
+  // each source is queried on its own and merged below.
+  const [started, byCompletedAt, byFinishedAt] = await Promise.all([
+    prisma.run.findMany({ where: { status: { not: RunStatus.BACKLOG } }, take: limit, orderBy: [{ createdAt: "desc" }, { id: "asc" }], select }),
+    prisma.run.findMany({ where: { ...done, completedAt: { not: null } }, take: limit, orderBy: [{ completedAt: "desc" }, { id: "asc" }], select }),
+    prisma.run.findMany({ where: { ...done, completedAt: null, finishedAt: { not: null } }, take: limit, orderBy: [{ finishedAt: "desc" }, { id: "asc" }], select }),
+  ]);
+  const entry = (row: Row, suffix: string, runStatus: RunStatus, happenedAt: Date): Entry => ({
+    id: `run-${row.id}-${suffix}`,
     type: "RUN",
     userId: row.user.id,
     userName: row.user.name,
@@ -96,9 +106,16 @@ async function runEntries(prisma: PrismaClient, limit: number): Promise<Entry[]>
     releaseId: row.release.id,
     platformName: row.release.platform.name,
     platformSlug: row.release.platform.slug,
-    runStatus: row.status,
-    happenedAt: row.updatedAt,
-  }));
+    runStatus,
+    happenedAt,
+  });
+  return [
+    ...started.map((r) => entry(r, "started", RunStatus.PLAYING, r.createdAt)),
+    ...byCompletedAt.map((r) => entry(r, "completed", RunStatus.COMPLETED, r.completedAt!)),
+    ...byFinishedAt.map((r) => entry(r, "completed", RunStatus.COMPLETED, r.finishedAt!)),
+  ]
+    .sort(newestFirst)
+    .slice(0, limit);
 }
 
 builder.queryField("recentTrophyActivity", (t) =>
@@ -125,7 +142,7 @@ builder.queryField("activityFeed", (t) =>
     resolve: async (_root, args, ctx) => {
       const limit = cleanLimit(args.limit, 30, 100);
       const [trophies, runs] = await Promise.all([trophyEntries(ctx.prisma, limit), runEntries(ctx.prisma, limit)]);
-      return [...trophies, ...runs].sort((a, b) => b.happenedAt.getTime() - a.happenedAt.getTime()).slice(0, limit);
+      return [...trophies, ...runs].sort(newestFirst).slice(0, limit);
     },
   })
 );

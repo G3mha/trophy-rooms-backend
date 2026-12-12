@@ -157,14 +157,36 @@ const feedResult = await run<Feed>(bob, FEED);
 const trophies = feedResult.activityFeed.filter((e) => e.type === "TROPHY");
 const runEntries = feedResult.activityFeed.filter((e) => e.type === "RUN");
 check("the feed lists the trophies", trophies.length, 3);
-check("the feed lists runs that were started, not the backlog", runEntries.map((e) => e.runStatus).sort(), ["COMPLETED", "COMPLETED", "PLAYING"]);
+check("the feed lists a started event per run and a completed event for the dated finish, not the backlog", runEntries.map((e) => e.runStatus).sort(), ["COMPLETED", "PLAYING", "PLAYING", "PLAYING"]);
 check("trophy activity has the same trophies", feedResult.recentTrophyActivity.length, 3);
 check("feed entries carry their game's slug", [...new Set(feedResult.activityFeed.map((e) => e.gameSlug))].sort(), ["mario-sunshine", "zelda-wind"]);
-check("run activity leaves the backlog out", feedResult.recentRunActivity.length, 3);
+check("run activity leaves the backlog out", feedResult.recentRunActivity.length, 4);
 const raw = JSON.stringify(feedResult);
 check("no run notes in the feed", raw.includes("SECRET NOTE") || raw.includes("BOB NOTE"), false);
 const feedFields = (await run<{ __type: { fields: { name: string }[] } }>(null, `{ __type(name: "ActivityEntry") { fields { name } } }`)).__type.fields.map((f) => f.name);
 check("the feed entry has no notes or copy field", feedFields.filter((n) => /notes|copy/i.test(n)), []);
+
+// Feed events are dated by when they happened, never by the run's last edit
+const oldRun = await prisma.run.create({ data: { userId: bob.id, releaseId: release.id, status: RunStatus.PAUSED, createdAt: at("2025-01-01T00:00:00Z"), notes: "old" } });
+const doneRun = await prisma.run.create({ data: { userId: bob.id, releaseId: otherRelease.id, status: RunStatus.COMPLETED, createdAt: at("2025-02-01T00:00:00Z"), completedAt: at("2025-02-10T00:00:00Z"), finishedAt: at("2025-02-09T00:00:00Z") } });
+const finishedRun = await prisma.run.create({ data: { userId: bob.id, releaseId: otherRelease.id, status: RunStatus.COMPLETED, createdAt: at("2025-03-01T00:00:00Z"), finishedAt: at("2025-03-05T00:00:00Z") } });
+await prisma.run.update({ where: { id: oldRun.id }, data: { notes: "edited privately just now" } });
+const ACT = `query { activityFeed(limit: 100) { id happenedAt runStatus } recentRunActivity(limit: 50) { id } }`;
+const act = await run<{ activityFeed: { id: string; happenedAt: string; runStatus: string | null }[]; recentRunActivity: { id: string }[] }>(bob, ACT);
+const byId = (id: string) => act.activityFeed.find((e) => e.id === id);
+check("editing a private note leaves the run's started event at its createdAt", byId(`run-${oldRun.id}-started`)?.happenedAt, "2025-01-01T00:00:00.000Z");
+check("and does not move it to the top of the feed", act.activityFeed[0].id === `run-${oldRun.id}-started`, false);
+check("a paused run has no completed event", byId(`run-${oldRun.id}-completed`), undefined);
+check("a completed run gets a started event at createdAt", byId(`run-${doneRun.id}-started`)?.happenedAt, "2025-02-01T00:00:00.000Z");
+check("and a completed event at completedAt, not finishedAt", [byId(`run-${doneRun.id}-completed`)?.happenedAt, byId(`run-${doneRun.id}-completed`)?.runStatus], ["2025-02-10T00:00:00.000Z", "COMPLETED"]);
+check("a completed event falls back to finishedAt", byId(`run-${finishedRun.id}-completed`)?.happenedAt, "2025-03-05T00:00:00.000Z");
+check("a completed run with no dates has no completed event", byId(`run-${runs.aliceMario.id}-completed`), undefined);
+check("a backlog run has no events", act.activityFeed.filter((e) => e.id.startsWith(`run-${runs.bobBacklog.id}-`)).length, 0);
+const times = act.activityFeed.map((e) => new Date(e.happenedAt).getTime());
+check("the feed is newest first", times, [...times].sort((a, b) => b - a));
+check("event ids are unique", new Set(act.activityFeed.map((e) => e.id)).size, act.activityFeed.length);
+check("recentRunActivity uses the same events", act.recentRunActivity.every((e) => /^run-.+-(started|completed)$/.test(e.id)), true);
+await prisma.run.deleteMany({ where: { id: { in: [oldRun.id, doneRun.id, finishedRun.id] } } });
 
 console.log("showcase");
 const SHOW = `query($id: ID!, $list: ShowcaseList!) { user(id: $id) { showcase(list: $list) { id } } }`;
