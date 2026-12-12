@@ -217,4 +217,70 @@ async function publicLists(viewer: User, gameId: string, releaseId: string) {
   check("deleting the product deletes its report", await prisma.report.count({ where: { productId: product.id } }), 0);
 }
 
+{
+  console.log("suspension");
+  await resetDatabase();
+  const { ana, ben, cai, admin } = await fixtures();
+  const admin2 = await prisma.user.create({ data: { supabaseId: "admin2", name: "admin2", role: UserRole.ADMIN } });
+  const fresh = (user: User) => prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+
+  const SUSPEND = `mutation($id: ID!, $reason: String) { suspendUser(userId: $id, reason: $reason) { success error { code message field } } }`;
+  const UNSUSPEND = `mutation($id: ID!) { unsuspendUser(userId: $id) { ${RESULT} } }`;
+  type Failure = { success: boolean; error: { code: string; message: string; field: string | null } | null };
+  const suspend = async (user: User, id: string, reason?: string) =>
+    (await run<{ suspendUser: Failure }>(user, SUSPEND, { id, reason })).suspendUser;
+
+  check("a normal user can't suspend", (await suspend(ana, ben.id)).error?.code, "FORBIDDEN");
+  check("an admin can't suspend themselves", (await suspend(admin, admin.id)).error?.code, "VALIDATION_ERROR");
+  check("an admin can't suspend another admin", (await suspend(admin, admin2.id)).error?.code, "FORBIDDEN");
+  check("a 301 character reason fails", (await suspend(admin, ben.id, "x".repeat(301))).error, {
+    code: "VALIDATION_ERROR",
+    message: "The reason can be up to 300 characters",
+    field: "reason",
+  });
+  check("a missing person is NOT_FOUND", (await suspend(admin, "nope")).error?.code, "NOT_FOUND");
+  check("nobody was suspended so far", await prisma.user.count({ where: { suspendedAt: { not: null } } }), 0);
+
+  check("an admin suspends ben", (await suspend(admin, ben.id, "  Spam  ")).success, true);
+  const suspended = await fresh(ben);
+  const mine = (await run<{ me: { suspendedAt: string | null; suspensionReason: string | null } }>(suspended, "{ me { suspendedAt suspensionReason } }")).me;
+  check("ben sees the date and reason", [typeof mine.suspendedAt, mine.suspensionReason], ["string", "Spam"]);
+  const seen = (viewer: User) =>
+    run<{ user: { suspensionReason: string | null; suspendedAt: string | null } | null }>(
+      viewer,
+      `query($id: ID!) { user(id: $id) { suspendedAt suspensionReason } }`,
+      { id: ben.id }
+    ).then((data) => data.user);
+  check("an admin sees the reason", (await seen(admin))?.suspensionReason, "Spam");
+  check("someone else can't see ben", await seen(cai), null);
+
+  const failure = async (user: User, source: string, variables: Record<string, unknown>) => {
+    try {
+      return Object.values(await run<Record<string, Result & { error: { message: string } | null }>>(user, source, variables))[0].error?.message;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+  check("ben's blockUser is refused", await failure(suspended, BLOCK, { id: cai.id }), "Your account is suspended.");
+  check(
+    "so is updateMyProfile",
+    await failure(suspended, `mutation { updateMyProfile(input: { bio: "hi" }) { success } }`, {}),
+    "Your account is suspended."
+  );
+  check("ben can still read", (await run<{ me: { id: string } }>(suspended, "{ me { id } }")).me.id, ben.id);
+  check("an admin unsuspends ben", code(await mutate(admin, UNSUSPEND, ben.id)), "OK");
+  check("ben is clean", await fresh(ben).then((user) => [user.suspendedAt, user.suspensionReason]), [null, null]);
+  check("ben is visible again", (await profile(ana, ben.id))?.id, ben.id);
+  check("and so are his runs", (await contentOf(ana, ben.id)).runs, 1);
+  check("a normal user can't unsuspend", code(await mutate(ana, UNSUSPEND, ben.id)), "FORBIDDEN");
+
+  // The account is gone after this, so it's a throwaway. Its Supabase call fails against the stub URL.
+  const dan = await prisma.user.create({ data: { supabaseId: "dan", name: "dan", suspendedAt: new Date() } });
+  check(
+    "a suspended person can still delete their account",
+    (await failure(dan, `mutation { deleteMyAccount { success error { message } } }`, {})) !== "Your account is suspended.",
+    true
+  );
+}
+
 await finish();

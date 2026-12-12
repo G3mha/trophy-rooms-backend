@@ -1,8 +1,8 @@
-import { UserRole, type Prisma } from "@prisma/client";
+import { UserRole, type Prisma, type PrismaClient, type User } from "@prisma/client";
 import { defaultFieldResolver, type GraphQLSchema } from "graphql";
 import type { Context } from "../context.js";
 import { builder, MutationErrorRef } from "../schema/builder.js";
-import { ForbiddenError, type ErrorCode, type MutationError } from "./errors.js";
+import { ErrorCode, ForbiddenError, type MutationError } from "./errors.js";
 
 type Viewer = {
   // People the viewer can't see: both directions of their blocks, plus
@@ -99,7 +99,7 @@ export function reportTargetWhere(target: ReportTarget, targetId: string): Prism
   return { achievementSetId: targetId };
 }
 
-
+export const SUSPENSION_REASON_MAX = 300;
 
 /**
  * Wraps every mutation except deleteMyAccount so a suspended person's writes
@@ -116,4 +116,19 @@ export function guardSuspendedWrites(schema: GraphQLSchema): GraphQLSchema {
     };
   }
   return schema;
+}
+
+/** Suspends someone; null when done, else why not. Admins can't be suspended, nor suspend themselves. */
+export async function suspendPerson(prisma: PrismaClient, admin: User, userId: string, reason: string | null): Promise<MutationError | null> {
+  const fail = (code: ErrorCode, message: string, field: string): MutationError => ({ code, message, field });
+  const text = reason?.trim() || null;
+  if (text && text.length > SUSPENSION_REASON_MAX) {
+    return fail(ErrorCode.VALIDATION_ERROR, `The reason can be up to ${SUSPENSION_REASON_MAX} characters`, "reason");
+  }
+  if (userId === admin.id) return fail(ErrorCode.VALIDATION_ERROR, "You can't suspend yourself", "userId");
+  const target = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, suspendedAt: true } });
+  if (!target) return fail(ErrorCode.NOT_FOUND, "User not found", "userId");
+  if (target.role === UserRole.ADMIN) return fail(ErrorCode.FORBIDDEN, "You can't suspend an admin", "userId");
+  await prisma.user.update({ where: { id: userId }, data: { suspendedAt: target.suspendedAt ?? new Date(), suspensionReason: text } });
+  return null;
 }

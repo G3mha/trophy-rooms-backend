@@ -153,6 +153,16 @@ builder.prismaObject("User", {
         }),
     }),
     stats: t.field({ type: UserStats, nullable: false, resolve: (user, _args, ctx) => userStats(ctx.prisma, user.id) }),
+    // Like email: the person and admins only
+    suspendedAt: t.field({
+      type: "DateTime",
+      nullable: true,
+      resolve: (user, _args, ctx) => (ctx.user?.id === user.id || hasRequiredRole(ctx.user, UserRole.ADMIN) ? user.suspendedAt : null),
+    }),
+    suspensionReason: t.string({
+      nullable: true,
+      resolve: (user, _args, ctx) => (ctx.user?.id === user.id || hasRequiredRole(ctx.user, UserRole.ADMIN) ? user.suspensionReason : null),
+    }),
     isBlockedByMe: t.boolean({
       nullable: false,
       description: "Whether the viewer blocked this person; false when signed out",

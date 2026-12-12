@@ -522,7 +522,9 @@ type Mutation {
   setReleaseDate(date: DateTime!, region: Region!, releaseId: ID!): CatalogMutationResult
   setRunAchievement(achievementId: ID!, earned: Boolean!, runId: ID!): RunMutationResult
   setUserRole(role: UserRole!, userId: ID!): UserRoleMutationResult
+  suspendUser(reason: String, userId: ID!): ModerationResult!
   unblockUser(userId: ID!): ModerationResult!
+  unsuspendUser(userId: ID!): ModerationResult!
   updateAchievement(id: ID!, input: UpdateAchievementInput!): CatalogMutationResult
   updateAchievementSet(id: ID!, input: UpdateAchievementSetInput!): CatalogMutationResult
   updateBuylistItem(id: ID!, input: UpdateBuylistItemInput!): BuylistMutationResult
@@ -1143,6 +1145,8 @@ type User {
   showcase(list: ShowcaseList!): [Game!]
   socialLinks: [UserSocialLink!]
   stats: UserStats!
+  suspendedAt: DateTime
+  suspensionReason: String
   trophyCount: Int!
   updatedAt: DateTime
 }

@@ -1,9 +1,10 @@
-import { AchievementSetType, AchievementSetVisibility, ReportReason, ReportStatus, type Prisma } from "@prisma/client";
+import { AchievementSetType, AchievementSetVisibility, ReportReason, ReportStatus, UserRole, type Prisma } from "@prisma/client";
 import { builder } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
-import { done, ModerationResult, refuse, reportTargetWhere, type ReportTarget } from "../../lib/moderation.js";
+import { hasRequiredRole } from "../../context.js";
+import { done, ModerationResult, refuse, reportTargetWhere, suspendPerson, type ReportTarget } from "../../lib/moderation.js";
 
-const signedOut = () => refuse(ErrorCode.UNAUTHORIZED, "You must be logged in to block people");
+const signedOut = () => refuse(ErrorCode.UNAUTHORIZED, "You must be logged in");
 
 // Hides the two people from each other. Blocking twice is fine.
 builder.mutationField("blockUser", (t) =>
@@ -96,6 +97,36 @@ builder.mutationField("reportContent", (t) =>
       } else {
         await ctx.prisma.report.create({ data: { ...reportTargetWhere(target, targetId), reporterId: me, reason: input.reason, details } as Prisma.ReportUncheckedCreateInput });
       }
+      return done();
+    },
+  })
+);
+
+const notAdmin = () => refuse(ErrorCode.FORBIDDEN, "Only admins can do this");
+
+builder.mutationField("suspendUser", (t) =>
+  t.field({
+    type: ModerationResult,
+    nullable: false,
+    args: { userId: t.arg.id({ required: true }), reason: t.arg.string() },
+    resolve: async (_root, args, ctx) => {
+      if (!ctx.user) return signedOut();
+      if (!hasRequiredRole(ctx.user, UserRole.ADMIN)) return notAdmin();
+      const error = await suspendPerson(ctx.prisma, ctx.user, String(args.userId), args.reason ?? null);
+      return error ? refuse(error.code, error.message, error.field ?? undefined) : done();
+    },
+  })
+);
+
+builder.mutationField("unsuspendUser", (t) =>
+  t.field({
+    type: ModerationResult,
+    nullable: false,
+    args: { userId: t.arg.id({ required: true }) },
+    resolve: async (_root, args, ctx) => {
+      if (!ctx.user) return signedOut();
+      if (!hasRequiredRole(ctx.user, UserRole.ADMIN)) return notAdmin();
+      await ctx.prisma.user.updateMany({ where: { id: String(args.userId) }, data: { suspendedAt: null, suspensionReason: null } });
       return done();
     },
   })
