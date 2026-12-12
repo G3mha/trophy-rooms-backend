@@ -134,6 +134,8 @@ The owner picked approach 2. They also decided that:
 - sync runs only when the user asks
 - the user picks which games to import
 - lists created by sync count toward trophies
+- a trophy earned by sync is dated at the run's last gating unlock
+- runs created by sync stay out of the feed's "started" entries
 
 ## Design
 
@@ -175,7 +177,8 @@ For each app in a batch, in order:
 2. **Copy.** If the user has no copy of that Product, add one.
 3. **Run.** Use the user's latest run of the release that's linked to a Steam
    copy. Failing that, use their latest run of the release with no copy, and
-   link it to the Steam copy. Failing that, create a run:
+   link it to the Steam copy. Failing that, create a run with `steamAppId` set
+   to the app (see Dates and the feed):
    - **Device:** `steam-deck` if more than half of `playtime_forever` is
      `playtime_deck_forever`, else `pc`. Method `NATIVE`.
    - **Status:** `BACKLOG` with no playtime, `PLAYING` with `playtime_2weeks`,
@@ -221,7 +224,8 @@ For each app in a batch, in order:
    `achieved = 1` whose API name maps to a non-Platinum achievement in a list
    linked to the release, add a RunAchievement with `earnedAt` from
    `unlocktime`, using `createMany` with `skipDuplicates`. Unknown API names are
-   logged. Then call `settleRun`. Ticks are never removed.
+   logged. Then call `settleRun` with the run's last gating unlock as the
+   completion date (see Dates and the feed). Ticks are never removed.
 
 One game failing (Steam down for that app, say) is reported in that game's
 result, and the rest of the batch goes on. After each game, Redis stores its
@@ -231,12 +235,32 @@ game, a sync abandoned halfway still flags the games it didn't reach.
 **Shortcut:** if Redis loses the hash, the next sync refreshes every synced game
 once.
 
+### Dates and the feed
+
+The owner's decisions. A first sync can finish dozens of runs and trophies at
+once, and these keep that from looking like it all happened on sync day.
+
+- **Trophy date.** `settleRun` dates `completedAt` at the time it runs, and
+  `settleTrophy` copies that into the Trophy's `earnedAt`. `settleRun` gets an
+  optional `completedAt` date, used only when it sets `completedAt`. Sync passes
+  the latest `earnedAt` among the run's ticks in gating, non-Platinum
+  achievements (`gatingSetsWhere(releaseId)` and `notPlatinum`). Every other
+  caller leaves the option off and keeps dating at the current time. Old Steam
+  100%s then sit at their real dates in the feed, and `fastestCompletions` ranks
+  synced runs by Steam's real unlock times.
+- **Feed.** The feed's "started" entries are runs that aren't `BACKLOG`, dated
+  at `createdAt` (`src/schema/queries/activity.ts`). Runs created by sync carry
+  `Run.steamAppId`, and the "started" query leaves them out. Their trophies
+  still show, at their real dates. Synced runs never get status `COMPLETED`, so
+  the "completed" entries aren't affected. An existing run that a sync only
+  links to a copy keeps its feed entries.
+
 ### Schema
 
 Migration `2_steam_sync`:
 
 - `Achievement.steamApiName String?`, unique together with `achievementSetId`.
-- More if the feed question under Open needs a marker.
+- `Run.steamAppId Int?`: the Steam app a sync created the run for.
 
 It adds no new table, so no new RLS lines are needed.
 
@@ -341,7 +365,10 @@ imported stay.
   - duplicate display names
   - tier thresholds and device choice
   - ticks carry Steam's unlock time, and a full set earns the trophy through
-    `settleRun`
+    `settleRun`, dated at the last gating unlock
+  - manual ticks still date the trophy at the current time
+  - runs created by sync are missing from the feed's "started" entries, and a
+    linked existing run isn't
   - a re-sync adds only new ticks and never unticks
   - an existing copy-less run gets linked
   - two first syncs of one app at once make one list and one Product
@@ -374,12 +401,6 @@ skills, copy, and commit boundaries.
 
 ## Open
 
-- **Dating and the feed (the owner's call).** A first sync can finish dozens of
-  runs and trophies in one go.
-  - Should a trophy earned by sync be dated at the last gating unlock, or at
-    sync time?
-  - Should runs and trophies created by sync stay out of the activity feed? If
-    yes, Run needs a marker column in `2_steam_sync`.
 - What a private profile returns, how hidden achievements come back, and the
   unit of `unlocktime`. All of these get confirmed during the build.
 - Steam's rate limits. A first sync of the owner's 127 matches is about 130
