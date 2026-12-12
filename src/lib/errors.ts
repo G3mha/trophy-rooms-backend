@@ -21,18 +21,15 @@ export class AppError extends GraphQLError {
 }
 
 export class NotFoundError extends AppError {
-  constructor(resource: string, id?: string) {
-    const message = id
-      ? `${resource} with id "${id}" not found`
-      : `${resource} not found`;
-    super(message, ErrorCode.NOT_FOUND);
+  constructor(resource: string) {
+    super(`Couldn’t find that ${resource.toLowerCase()}.`, ErrorCode.NOT_FOUND);
   }
 }
 
 export class AlreadyExistsError extends AppError {
   constructor(resource: string, field: string, value: string) {
     super(
-      `${resource} with ${field} "${value}" already exists`,
+      `A ${resource.toLowerCase()} with the ${field} "${value}" already exists.`,
       ErrorCode.ALREADY_EXISTS,
       field
     );
@@ -40,7 +37,7 @@ export class AlreadyExistsError extends AppError {
 }
 
 export class UnauthorizedError extends AppError {
-  constructor(message = "You must be logged in to perform this action") {
+  constructor(message = "Sign in to do that.") {
     super(message, ErrorCode.UNAUTHORIZED);
   }
 }
@@ -52,7 +49,7 @@ export class ValidationError extends AppError {
 }
 
 export class ForbiddenError extends AppError {
-  constructor(message = "You do not have permission to perform this action") {
+  constructor(message = "You don’t have permission to do that.") {
     super(message, ErrorCode.FORBIDDEN);
   }
 }

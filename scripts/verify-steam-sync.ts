@@ -312,7 +312,7 @@ try {
 
     const me = await user();
     fakeDeps({});
-    check("signed out is refused", await gql(null, PREVIEW).then(() => "answered", (error: Error) => error.message), "You must be logged in to perform this action");
+    check("signed out is refused", await gql(null, PREVIEW).then(() => "answered", (error: Error) => error.message), "Sign in to do that.");
     fakeDeps({}, { steamId: null });
     check("without Steam the preview says so", await preview(me), { status: "NOT_CONNECTED", games: [], unmatched: [] });
 

@@ -113,7 +113,7 @@ export async function createContext(request: Request): Promise<Context> {
 // Helper to require authentication in resolvers
 export function requireAuth(context: Context): User {
   if (!context.user) {
-    throw new Error("You must be logged in to perform this action");
+    throw new Error("Sign in to do that.");
   }
   return context.user;
 }
