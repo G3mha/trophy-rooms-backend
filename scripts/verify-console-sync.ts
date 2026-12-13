@@ -16,7 +16,7 @@ import { AchievementSetType, AchievementSetVisibility, AchievementTier, External
 import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
 
 const { memoryConsoleStore, previewGames } = await import("../src/lib/console-sync/store.js");
-const { matchTitles, searchNamesFor } = await import("../src/lib/console-sync/match.js");
+const { aliasedReleases, matchTitles, searchNamesFor } = await import("../src/lib/console-sync/match.js");
 const { normalizeForSearch } = await import("../src/lib/normalize-search.js");
 const { ensureExternalLists } = await import("../src/lib/console-sync/lists.js");
 const { consoleStatusFor, importConsoleTitle, runConsoleBatch } = await import("../src/lib/console-sync/import.js");
@@ -239,6 +239,14 @@ try {
     const matched = await matchTitles(prisma, [played("before-port", new Date("2021-06-22")), played("after-both", new Date("2026-01-01")), played("unknown")]);
     check("played: a release out after the title was last played can't be the one played", matched.get("before-port"), remake.releases.ps4!.id);
     check("played: two Games that both fit the date never guess", [matched.has("after-both"), matched.has("unknown")], [false, false]);
+  }
+
+  console.log("Aliases");
+  {
+    const aliased = await gameOn("Some Other Name", ["ps4", "vita"]);
+    await prisma.release.update({ where: { id: aliased.releases.vita!.id }, data: { igdbId: 777 } });
+    const found = await aliasedReleases(prisma, { "T-1": { igdbId: 777, platform: "vita" }, "T-2": { igdbId: 778, platform: "vita" } }, ["T-1", "T-2", "T-3"]);
+    check("aliases: a title's alias names a release by IGDB id and platform", [...found], [["T-1", aliased.releases.vita!.id]]);
   }
 
   console.log("Lists");

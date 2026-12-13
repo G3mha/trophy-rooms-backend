@@ -8,7 +8,7 @@
 import { AchievementTier, ExternalSource, type PrismaClient, type User } from "@prisma/client";
 import { importConsoleTitle, runConsoleBatch, type SyncGameResult } from "../console-sync/import.js";
 import { ensureExternalLists, knownExternalIds, type ExternalList } from "../console-sync/lists.js";
-import { matchTitles, platformSlugs, PSN_PLATFORMS } from "../console-sync/match.js";
+import { aliasedReleases, matchTitles, platformSlugs, PSN_PLATFORMS } from "../console-sync/match.js";
 import { previewGames, type ConsoleEntry, type PreviewGame } from "../console-sync/store.js";
 import { createMutationError, ErrorCode, type MutationError } from "../errors.js";
 import { PsnBusyError, PsnUnavailableError, type PsnTrophy } from "./api.js";
@@ -21,6 +21,17 @@ export interface PlayStationPreview {
   games: PreviewGame[];
   unmatched: Array<{ id: string; name: string }>;
 }
+
+/**
+ * Trophy lists Sony names so no catalog name matches, by npCommunicationId: the
+ * release with that IGDB id on that platform. An add-on list is a game's DLC
+ * trophies under a list of their own, so none of its groups gates.
+ */
+export const PSN_ALIASES: Record<string, { igdbId: number; platform: string; addOn?: true }> = {
+  NPWR12903_00: { igdbId: 14389, platform: "ps4" }, // "Friday the 13: The Game": Friday the 13th: The Game
+  NPWR04730_00: { igdbId: 23354, platform: "vita" }, // "Injustice": Injustice: Gods Among Us Ultimate Edition on Vita
+  NPWR17113_00: { igdbId: 103210, platform: "ps4", addOn: true }, // "HITMAN™ 2 Expansion": Hitman 2's Expansion Pass
+};
 
 const BUSY = "PlayStation is busy right now. Try again in a few minutes.";
 const UNAVAILABLE = "PlayStation sync isn’t available right now.";
@@ -44,6 +55,7 @@ export async function previewPlayStation(db: PrismaClient, deps: PsnDeps, user: 
   if (ours.length === 0) return empty("NO_GAMES");
 
   const matched = await matchTitles(db, ours.map(({ title, platforms }) => ({ id: title.npCommunicationId, name: title.name, platforms, playedAt: title.lastPlayedAt })));
+  for (const [id, releaseId] of await aliasedReleases(db, PSN_ALIASES, ours.map(({ title }) => title.npCommunicationId))) matched.set(id, releaseId);
   const entries: ConsoleEntry[] = [];
   const unmatched: PlayStationPreview["unmatched"] = [];
   for (const { title } of ours) {
@@ -109,6 +121,7 @@ export async function syncPlayStation(
 /** One title: the earned list first, and the definitions only when a trophy isn't on the release yet. */
 async function importTitle(db: PrismaClient, deps: PsnDeps, userId: string, accountId: string, entry: ConsoleEntry) {
   const service = entry.npServiceName ?? "trophy";
+  const addOn = PSN_ALIASES[entry.id]?.addOn === true;
   const externalId = (trophyId: number) => `${entry.id}:${trophyId}`;
   const earned = await deps.psn.earned(accountId, entry.id, service);
   const known = await knownExternalIds(db, ExternalSource.PSN, entry.releaseId);
@@ -119,8 +132,8 @@ async function importTitle(db: PrismaClient, deps: PsnDeps, userId: string, acco
     const groupIds = [...new Set(["default", ...groups.map((group) => group.groupId), ...trophies.map((trophy) => trophy.groupId)])];
     const lists: ExternalList[] = groupIds
       .map((groupId) => ({
-        title: groupId === "default" ? PSN_LIST_TITLE : (names.get(groupId) ?? `Add-on ${groupId}`),
-        countsTowardTrophy: groupId === "default",
+        title: groupId !== "default" ? (names.get(groupId) ?? `Add-on ${groupId}`) : addOn ? entry.name : PSN_LIST_TITLE,
+        countsTowardTrophy: groupId === "default" && !addOn,
         achievements: trophies
           .filter((trophy) => trophy.groupId === groupId)
           .map((trophy) => ({ externalId: externalId(trophy.trophyId), title: trophy.name, description: trophy.detail, iconUrl: trophy.iconUrl, tier: TIERS[trophy.type] })),

@@ -23,7 +23,7 @@ type PsnApi = import("../src/lib/psn/api.js").PsnApi;
 const { memoryLinkStore, startPlayStationLink, unlinkPlayStation, verifyPlayStationLink } = await import("../src/lib/psn/link.js");
 const { memoryConsoleStore } = await import("../src/lib/console-sync/store.js");
 const { setPsnDeps, psnDeps } = await import("../src/lib/psn/deps.js");
-const { previewPlayStation, syncPlayStation } = await import("../src/lib/psn/sync.js");
+const { previewPlayStation, PSN_ALIASES, syncPlayStation } = await import("../src/lib/psn/sync.js");
 const { normalizeForSearch } = await import("../src/lib/normalize-search.js");
 type PsnTitle = import("../src/lib/psn/api.js").PsnTitle;
 type PsnTrophy = import("../src/lib/psn/api.js").PsnTrophy;
@@ -390,6 +390,28 @@ try {
     await previewPlayStation(prisma, psnDeps()!, after);
     const mapped = await syncPlayStation(prisma, psnDeps()!, after, ["NPWR30_00"]);
     check("sync: maps onto a curated PlayStation list by title", [await prisma.achievementSet.count({ where: { gameId: curated.game.id } }), "games" in mapped ? mapped.games[0]?.ticked : null], [1, 1]);
+
+    // Sony's own names: a typo, and a separate list for a game's Expansion Pass
+    const friday = await catalogGame("Friday the 13th: The Game", ["ps4"]);
+    const hitman = await catalogGame("Hitman 2", ["ps4"]);
+    await prisma.release.update({ where: { id: friday.releases.ps4!.id }, data: { igdbId: PSN_ALIASES.NPWR12903_00!.igdbId } });
+    await prisma.release.update({ where: { id: hitman.releases.ps4!.id }, data: { igdbId: PSN_ALIASES.NPWR17113_00!.igdbId } });
+    useDeps(sonyWith({
+      titles: [psnTitle("NPWR12903_00", "Friday the 13: The Game", ["PS4"]), psnTitle("NPWR16339_00", "HITMAN™ 2", ["PS4"]), psnTitle("NPWR17113_00", "HITMAN™ 2 Expansion", ["PS4"])],
+      trophies: {
+        NPWR16339_00: [trophy(1, "Silent Assassin"), trophy(2, "Sniper")],
+        NPWR17113_00: [trophy(1, "Haven Island"), trophy(2, "Special Assignment", "gold")],
+      },
+      earned: { NPWR16339_00: [{ trophyId: 1, earnedAt: t1 }], NPWR17113_00: [{ trophyId: 1, earnedAt: t2 }] },
+    }).psn);
+    const aliased = await previewPlayStation(prisma, psnDeps()!, after);
+    check("aliases: Sony's own names match through the alias table", [aliased.games.map((g) => g.name).sort(), aliased.unmatched], [["Friday the 13: The Game", "HITMAN™ 2", "HITMAN™ 2 Expansion"], []]);
+    await syncPlayStation(prisma, psnDeps()!, after, ["NPWR16339_00", "NPWR17113_00"]);
+    const hitmanLists = await prisma.achievementSet.findMany({ where: { gameId: hitman.game.id }, orderBy: { countsTowardTrophy: "desc" }, select: { title: true, countsTowardTrophy: true, _count: { select: { achievements: true } } } });
+    check("aliases: an add-on list goes on the game's release under its own name and never gates", hitmanLists, [
+      { title: "PlayStation Trophies", countsTowardTrophy: true, _count: { achievements: 2 } },
+      { title: "HITMAN™ 2 Expansion", countsTowardTrophy: false, _count: { achievements: 2 } },
+    ]);
 
     await catalogGame("Busy One", ["ps4"]);
     await catalogGame("Busy Two", ["ps4"]);

@@ -148,3 +148,26 @@ export async function matchTitles(
   return matched;
 }
 
+/**
+ * Title ID → release ID for titles a hand-kept table ties to a release: the
+ * one with that IGDB id on that platform, the default Edition's first.
+ */
+export async function aliasedReleases(
+  db: PrismaClient,
+  aliases: Record<string, { igdbId: number; platform: string }>,
+  ids: string[]
+): Promise<Map<string, string>> {
+  const wanted = ids.filter((id) => aliases[id]);
+  if (wanted.length === 0) return new Map();
+  const releases = await db.release.findMany({
+    where: { OR: wanted.map((id) => ({ igdbId: aliases[id]!.igdbId, platform: { slug: aliases[id]!.platform } })) },
+    select: { id: true, igdbId: true, platform: { select: { slug: true } } },
+    orderBy: [{ edition: { isDefault: "desc" } }, { createdAt: "asc" }],
+  });
+  const found = new Map<string, string>();
+  for (const id of wanted) {
+    const release = releases.find((r) => r.igdbId === aliases[id]!.igdbId && r.platform.slug === aliases[id]!.platform);
+    if (release) found.set(id, release.id);
+  }
+  return found;
+}
