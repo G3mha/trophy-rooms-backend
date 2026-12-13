@@ -17,3 +17,4 @@ import "./sell-list.js";
 import "./play-sessions.js";
 import "./moderation.js";
 import "./steam.js";
+import "./xbox.js";

@@ -177,6 +177,26 @@ type CatalogMutationResult {
   success: Boolean
 }
 
+type ConsoleSyncGame {
+  """Achievements or trophies earned on the platform."""
+  earned: Int!
+
+  """Xbox titleId or PlayStation npCommunicationId."""
+  id: String!
+  lastPlayedAt: DateTime
+
+  """The platform's name for the title."""
+  name: String!
+
+  """Synced, and played since its last sync."""
+  playedSinceSync: Boolean!
+  release: Release!
+
+  """A sync has imported this title."""
+  synced: Boolean!
+  total: Int!
+}
+
 type Copy {
   condition: ItemCondition
   createdAt: DateTime
@@ -548,6 +568,11 @@ type Mutation {
   Imports 1 to 10 apps from the latest steamSyncPreview as Steam copies and runs, with their unlocks ticked.
   """
   syncSteamGames(appIds: [Int!]!): SteamSyncResult!
+
+  """
+  Imports 1 to 10 titles from the latest xboxSyncPreview as runs, with their achievements ticked.
+  """
+  syncXboxGames(ids: [String!]!): SyncResult!
   unblockUser(userId: ID!): ModerationResult!
   unsuspendUser(userId: ID!): ModerationResult!
   updateAchievement(id: ID!, input: UpdateAchievementInput!): CatalogMutationResult
@@ -779,6 +804,7 @@ type Query {
   ): [Run!]!
   userTrophies(after: String, before: String, first: Int, last: Int, userId: ID!): QueryUserTrophiesConnection
   users(after: String, before: String, first: Int, last: Int, search: String): QueryUsersConnection
+  xboxSyncPreview: XboxSyncPreview!
 }
 
 type QueryGamesConnection {
@@ -1092,6 +1118,27 @@ type SteamUnmatchedGame {
   name: String!
 }
 
+type SyncGameResult {
+  error: String
+  id: String!
+  runId: ID
+
+  """Achievements newly ticked by this sync."""
+  ticked: Int!
+  trophyEarned: Boolean!
+}
+
+type SyncResult {
+  error: MutationError
+  games: [SyncGameResult!]!
+  success: Boolean!
+}
+
+type SyncUnmatchedGame {
+  id: String!
+  name: String!
+}
+
 type Trophy {
   earnedAt: DateTime
   history: [Run!]
@@ -1253,6 +1300,7 @@ type User {
   suspensionReason: String
   trophyCount: Int!
   updatedAt: DateTime
+  xboxSyncedAt: DateTime
 }
 
 enum UserRole {
@@ -1283,4 +1331,18 @@ type UserStats {
   completionRate: Float!
   goldCount: Int!
   silverCount: Int!
+}
+
+type XboxSyncPreview {
+  """Played games matched to a release, last played first."""
+  games: [ConsoleSyncGame!]!
+  status: XboxSyncStatus!
+  unmatched: [SyncUnmatchedGame!]!
+}
+
+enum XboxSyncStatus {
+  NEEDS_AUTHORIZATION
+  NOT_CONNECTED
+  NO_GAMES
+  READY
 }

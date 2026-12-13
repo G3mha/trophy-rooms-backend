@@ -17,3 +17,4 @@ import "./leaderboard.js";
 import "./activity.js";
 import "./moderation.js";
 import "./steam.js";
+import "./xbox.js";

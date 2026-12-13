@@ -1,0 +1,75 @@
+import type { Prisma } from "@prisma/client";
+import type { SyncGameResult } from "../../lib/console-sync/import.js";
+import type { PreviewGame } from "../../lib/console-sync/store.js";
+import type { MutationError } from "../../lib/errors.js";
+import { builder, MutationErrorRef } from "../builder.js";
+import { ReleaseRef } from "./release.js";
+import { steamReleaseInclude } from "./steam.js";
+
+// Xbox and PlayStation sync share these types; each has its own status enum,
+// since shipped apps can't decode a new value on an existing enum.
+
+export const XboxSyncStatusEnum = builder.enumType("XboxSyncStatus", {
+  values: ["READY", "NOT_CONNECTED", "NEEDS_AUTHORIZATION", "NO_GAMES"] as const,
+});
+
+// What the Release object needs loaded up front
+export const consoleReleaseInclude = steamReleaseInclude;
+export type ConsoleSyncGameShape = PreviewGame & { release: Prisma.ReleaseGetPayload<{ include: typeof consoleReleaseInclude }> };
+
+const required = { nullable: false } as const;
+
+export const ConsoleSyncGameRef = builder.objectRef<ConsoleSyncGameShape>("ConsoleSyncGame").implement({
+  fields: (t) => ({
+    id: t.exposeString("id", { ...required, description: "Xbox titleId or PlayStation npCommunicationId." }),
+    name: t.exposeString("name", { ...required, description: "The platform's name for the title." }),
+    release: t.field({ type: ReleaseRef, ...required, resolve: (game) => game.release }),
+    lastPlayedAt: t.field({ type: "DateTime", nullable: true, resolve: (game) => (game.lastPlayedAt ? new Date(game.lastPlayedAt) : null) }),
+    earned: t.exposeInt("earned", { ...required, description: "Achievements or trophies earned on the platform." }),
+    total: t.exposeInt("total", required),
+    synced: t.exposeBoolean("synced", { ...required, description: "A sync has imported this title." }),
+    playedSinceSync: t.exposeBoolean("playedSinceSync", { ...required, description: "Synced, and played since its last sync." }),
+  }),
+});
+
+export const SyncUnmatchedGameRef = builder.objectRef<{ id: string; name: string }>("SyncUnmatchedGame").implement({
+  fields: (t) => ({
+    id: t.exposeString("id", required),
+    name: t.exposeString("name", required),
+  }),
+});
+
+type PreviewShape<Status> = { status: Status; games: ConsoleSyncGameShape[]; unmatched: Array<{ id: string; name: string }> };
+
+export const XboxSyncPreviewRef = builder.objectRef<PreviewShape<(typeof XboxSyncStatusEnum)["$inferType"]>>("XboxSyncPreview").implement({
+  fields: (t) => ({
+    status: t.expose("status", { type: XboxSyncStatusEnum, ...required }),
+    games: t.expose("games", { type: [ConsoleSyncGameRef], ...required, description: "Played games matched to a release, last played first." }),
+    unmatched: t.expose("unmatched", { type: [SyncUnmatchedGameRef], ...required }),
+  }),
+});
+
+export const SyncGameResultRef = builder.objectRef<SyncGameResult>("SyncGameResult").implement({
+  fields: (t) => ({
+    id: t.exposeString("id", required),
+    runId: t.exposeID("runId", { nullable: true }),
+    ticked: t.exposeInt("ticked", { ...required, description: "Achievements newly ticked by this sync." }),
+    trophyEarned: t.exposeBoolean("trophyEarned", required),
+    error: t.exposeString("error", { nullable: true }),
+  }),
+});
+
+export const SyncResultRef = builder.objectRef<{ success: boolean; error: MutationError | null; games: SyncGameResult[] }>("SyncResult").implement({
+  fields: (t) => ({
+    success: t.exposeBoolean("success", required),
+    error: t.field({ type: MutationErrorRef, nullable: true, resolve: (result) => result.error }),
+    games: t.expose("games", { type: [SyncGameResultRef], ...required }),
+  }),
+});
+
+/** Loads the releases a preview's games point at, for the GraphQL shape. */
+export async function withReleases<Status>(db: Prisma.TransactionClient, preview: { status: Status; games: PreviewGame[]; unmatched: Array<{ id: string; name: string }> }): Promise<PreviewShape<Status>> {
+  const releases = await db.release.findMany({ where: { id: { in: preview.games.map((game) => game.releaseId) } }, include: consoleReleaseInclude });
+  const byId = new Map(releases.map((release) => [release.id, release]));
+  return { ...preview, games: preview.games.map((game) => ({ ...game, release: byId.get(game.releaseId)! })) };
+}

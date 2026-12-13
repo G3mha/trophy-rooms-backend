@@ -11,11 +11,18 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import { check, finish, resetDatabase } from "./lib/verify.js";
+import { AchievementTier, PlatformKind, type User } from "@prisma/client";
+import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
 
 const { setXboxTransport, xboxApi, XboxApiError } = await import("../src/lib/xbox/api.js");
 const { steamIdFromIdentities, xuidFromIdentities } = await import("../src/lib/supabase.js");
+const { previewXbox, setXboxSyncDeps, syncXbox, xboxSyncDeps } = await import("../src/lib/xbox/sync.js");
+const { memoryConsoleStore } = await import("../src/lib/console-sync/store.js");
+const { normalizeForSearch } = await import("../src/lib/normalize-search.js");
 type XboxToken = import("../src/lib/xbox/auth.js").XboxToken;
+type XboxTitle = import("../src/lib/xbox/api.js").XboxTitle;
+type XboxAchievement = import("../src/lib/xbox/api.js").XboxAchievement;
+type XboxApi = import("../src/lib/xbox/api.js").XboxApi;
 
 const XUID = "2535400000000001";
 const TOKEN: XboxToken = { xuid: XUID, gamertag: "Gamer One", uhs: "1234567890", xsts: "xsts-token", expiresAt: "2099-01-01T00:00:00.000Z" };
@@ -66,6 +73,63 @@ const xboxAch = (id: string, name: string, opts: { achieved?: boolean; at?: stri
   ...(opts.rarity === null ? {} : { rarity: { currentCategory: "Common", currentPercentage: opts.rarity ?? 42.5 } }),
 });
 
+let counter = 0;
+const n = () => ++counter;
+
+const platforms = new Map<string, string>();
+async function platformId(slug: string) {
+  if (!platforms.has(slug)) platforms.set(slug, (await prisma.platform.create({ data: { name: `Platform ${slug}`, slug, kind: PlatformKind.CONSOLE } })).id);
+  return platforms.get(slug)!;
+}
+
+/** A Game with a default Edition and one release on `slug`. */
+async function catalogGame(title: string, slug = "xbox-series") {
+  const id = n();
+  const game = await prisma.game.create({ data: { title, slug: `xbox-game-${id}`, searchTitle: normalizeForSearch(title) } });
+  const edition = await prisma.edition.create({ data: { gameId: game.id, name: "Standard", slug: `standard-${id}`, isDefault: true } });
+  return prisma.release.create({ data: { editionId: edition.id, platformId: await platformId(slug) } });
+}
+
+const title = (titleId: string, name: string, extra: Partial<XboxTitle> = {}): XboxTitle => ({
+  titleId, name, type: "Game", devices: ["XboxSeries"], lastPlayedAt: new Date("2026-12-01T00:00:00Z"), earned: 1, total: 3, ...extra,
+});
+const achievement = (id: string, name: string, extra: Partial<XboxAchievement> = {}): XboxAchievement => ({
+  id, name, description: `Do ${name}`, iconUrl: `https://images.example/${id}.png`, achieved: false, unlockedAt: null, gamerscore: 10, rarityPercent: 50, ...extra,
+});
+
+/** Fake Xbox: a title history, achievements per title, and titles whose achievements fail with a status. */
+function fakeXbox(history: XboxTitle[] | number, achievements: Record<string, XboxAchievement[]> = {}, failing: Record<string, number> = {}) {
+  const asked: string[] = [];
+  const api: XboxApi = {
+    async titleHistory() {
+      if (typeof history === "number") throw new XboxApiError(history, "title history");
+      return history;
+    },
+    async achievements(_token, titleId) {
+      asked.push(titleId);
+      if (failing[titleId]) throw new XboxApiError(failing[titleId]!, "achievements");
+      return achievements[titleId] ?? [];
+    },
+  };
+  return { api, asked };
+}
+
+/** Installs fake deps: the user's XUID and the tokens Redis would hold. */
+function useDeps(xbox: XboxApi, opts: { xuid?: string | null; tokens?: XboxToken[] } = {}) {
+  const store = memoryConsoleStore();
+  const tokens = opts.tokens ?? [TOKEN];
+  setXboxSyncDeps({
+    xbox,
+    xuidFor: async () => (opts.xuid === undefined ? XUID : opts.xuid),
+    loadToken: async (xuid) => tokens.find((t) => t.xuid === xuid) ?? null,
+    store,
+  });
+  return store;
+}
+
+const newUser = () => prisma.user.create({ data: { supabaseId: `xbox-user-${n()}` } });
+const deps = () => xboxSyncDeps()!;
+
 try {
   await resetDatabase();
 
@@ -112,6 +176,134 @@ try {
     check("a non-numeric sub isn't an XUID", xuidFromIdentities([{ provider: "custom:xbox", identity_data: { sub: "gamer" } }]), null);
     check("Steam's lookup still reads Steam", steamIdFromIdentities(identities), "76561197960287930");
   }
+
+  console.log("Preview");
+  {
+    const u = await newUser();
+    const status = async (xbox: XboxApi, opts: Parameters<typeof useDeps>[1] = {}) => {
+      useDeps(xbox, opts);
+      return (await previewXbox(prisma, deps(), u)).status;
+    };
+    const ok = fakeXbox([title("1", "Anything")]).api;
+    check("preview: not connected without an Xbox identity", await status(ok, { xuid: null }), "NOT_CONNECTED");
+    check("preview: no token asks to sign in", await status(ok, { tokens: [] }), "NEEDS_AUTHORIZATION");
+    check("preview: a token under another XUID isn't used", await status(ok, { tokens: [{ ...TOKEN, xuid: "2535400000000999" }] }), "NEEDS_AUTHORIZATION");
+    check("preview: an expired token asks to sign in", await status(fakeXbox(401).api), "NEEDS_AUTHORIZATION");
+    check("preview: only apps is no games", await status(fakeXbox([title("2", "Netflix", { type: "App" })]).api), "NO_GAMES");
+
+    const halo = await catalogGame("Halo Infinite");
+    const again = await catalogGame("Played Again");
+    await catalogGame("Old Game", "xbox-360");
+    const store = useDeps(
+      fakeXbox([
+        title("10", "Halo Infinite™", { lastPlayedAt: new Date("2026-11-01T00:00:00Z") }),
+        title("11", "Netflix", { type: "App" }),
+        title("12", "Old Game", { devices: ["Xbox360"] }),
+        title("13", "Played Again", { lastPlayedAt: new Date("2026-12-05T00:00:00Z") }),
+        title("14", "Not Ours"),
+      ]).api
+    );
+    await store.markSynced("xbox", u.id, "13", new Date("2026-12-01T00:00:00Z"));
+    const ready = await previewXbox(prisma, deps(), u);
+    check("preview: games newest first, apps left out, flags", [ready.status, ready.games.map((g) => [g.id, g.releaseId, g.synced, g.playedSinceSync])], [
+      "READY",
+      [["13", again.id, true, true], ["10", halo.id, false, false]],
+    ]);
+    check("preview: an Xbox 360 title and an unknown one are unmatched", ready.unmatched, [{ id: "14", name: "Not Ours" }, { id: "12", name: "Old Game" }]);
+  }
+
+  console.log("Sync");
+  {
+    const u = await newUser();
+    const release = await catalogGame("Gears Tactics");
+    const t1 = new Date("2026-10-01T00:00:00Z");
+    const t2 = new Date("2026-10-02T00:00:00Z");
+    useDeps(
+      fakeXbox([title("20", "Gears Tactics")], {
+        "20": [
+          achievement("1", "Rare One", { achieved: true, unlockedAt: t1, rarityPercent: 4.2 }),
+          achievement("2", "Common Two", { rarityPercent: 50 }),
+          achievement("3", "Middle Three", { achieved: true, unlockedAt: t2, rarityPercent: 20 }),
+        ],
+      }).api
+    );
+    await previewXbox(prisma, deps(), u);
+    const result = await syncXbox(prisma, deps(), u, ["20"]);
+    const games = "games" in result ? result.games : [];
+    const list = await prisma.achievementSet.findFirst({
+      where: { releases: { some: { id: release.id } } },
+      select: { title: true, achievements: { select: { title: true, tier: true }, orderBy: { title: "asc" } } },
+    });
+    const run = await prisma.run.findFirst({ where: { userId: u.id, releaseId: release.id }, select: { xboxTitleId: true, achievements: { select: { earnedAt: true }, orderBy: { earnedAt: "asc" } } } });
+    check("sync: one title creates its list with rarity tiers", list, {
+      title: "Xbox Achievements",
+      achievements: [
+        { title: "Common Two", tier: AchievementTier.BRONZE },
+        { title: "Middle Three", tier: AchievementTier.SILVER },
+        { title: "Rare One", tier: AchievementTier.GOLD },
+      ],
+    });
+    check("sync: ticks the achieved ones, dated by Xbox, on a tagged run", [games.map((g) => [g.id, g.ticked, g.error]), run?.xboxTitleId, run?.achievements.map((a) => a.earnedAt.toISOString())], [
+      [["20", 2, null]], "20", [t1.toISOString(), t2.toISOString()],
+    ]);
+    check("sync: records when the user last synced Xbox", (await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).xboxSyncedAt !== null, true);
+
+    const scored = await catalogGame("No Rarity");
+    useDeps(fakeXbox([title("21", "No Rarity")], { "21": [achievement("1", "Big", { gamerscore: 100, rarityPercent: null }), achievement("2", "Mid", { gamerscore: 25, rarityPercent: null }), achievement("3", "Small", { gamerscore: 5, rarityPercent: null })] }).api);
+    await previewXbox(prisma, deps(), u);
+    await syncXbox(prisma, deps(), u, ["21"]);
+    check(
+      "sync: Gamerscore sets the tier when Xbox has no rarity",
+      (await prisma.achievement.findMany({ where: { achievementSet: { releases: { some: { id: scored.id } } } }, select: { title: true, tier: true }, orderBy: { title: "asc" } })).map((a) => [a.title, a.tier]),
+      [["Big", AchievementTier.GOLD], ["Mid", AchievementTier.SILVER], ["Small", AchievementTier.BRONZE]]
+    );
+
+    await catalogGame("Batch One");
+    await catalogGame("Batch Two");
+    await catalogGame("Batch Three");
+    const fake = fakeXbox([title("31", "Batch One"), title("32", "Batch Two"), title("33", "Batch Three")], { "31": [achievement("1", "A", { achieved: true })] }, { "32": 401 });
+    useDeps(fake.api);
+    await previewXbox(prisma, deps(), u);
+    const expired = await syncXbox(prisma, deps(), u, ["31", "32", "33"]);
+    check("sync: a token that expires mid-batch stops it", ["games" in expired ? expired.games.map((g) => [g.id, g.error]) : null, fake.asked], [
+      [["31", null], ["32", "Sign in with Xbox again to sync."], ["33", "Sign in with Xbox again to sync."]],
+      ["31", "32"],
+    ]);
+
+    const failing = fakeXbox([title("31", "Batch One")], {}, { "31": 503 });
+    useDeps(failing.api);
+    await previewXbox(prisma, deps(), u);
+    const busy = await syncXbox(prisma, deps(), u, ["31"]);
+    check("sync: Xbox failing for one game says so", "games" in busy ? busy.games[0]?.error : null, "Xbox didn’t answer for this game. Try again in a few minutes.");
+
+    const refusal = async (opts: Parameters<typeof useDeps>[1]) => {
+      useDeps(fakeXbox([]).api, opts);
+      const r = await syncXbox(prisma, deps(), u, ["31"]);
+      return "error" in r ? r.error.message : null;
+    };
+    check("sync: refused without Xbox, or without a token", [await refusal({ xuid: null }), await refusal({ tokens: [] })], ["Connect Xbox first.", "Sign in with Xbox again to sync."]);
+  }
+
+  console.log("GraphQL");
+  {
+    const u = await newUser();
+    const other = await newUser();
+    await prisma.user.update({ where: { id: u.id }, data: { xboxSyncedAt: new Date("2026-12-10T00:00:00Z") } });
+    const release = await catalogGame("Graph Game");
+    useDeps(fakeXbox([title("40", "Graph Game")]).api);
+    const refused = await gql(null, "{ xboxSyncPreview { status } }").then(() => null, (error: Error) => error.message);
+    check("graphql: the preview needs a signed-in user", refused, "Sign in to do that.");
+    const preview = await gql<{ xboxSyncPreview: { status: string; games: Array<{ id: string; earned: number; total: number; release: { id: string } }> } }>(
+      u as User,
+      "{ xboxSyncPreview { status games { id earned total release { id } } unmatched { id name } } }"
+    );
+    check("graphql: the preview carries its releases", preview.xboxSyncPreview, { status: "READY", games: [{ id: "40", earned: 1, total: 3, release: { id: release.id } }], unmatched: [] });
+    const synced = await gql<{ syncXboxGames: { success: boolean; games: Array<{ id: string; ticked: number }> } }>(u as User, `mutation { syncXboxGames(ids: ["40"]) { success error { message } games { id ticked } } }`);
+    check("graphql: syncXboxGames imports", synced.syncXboxGames, { success: true, error: null, games: [{ id: "40", ticked: 0 }] });
+    const seen = async (viewer: User) => (await gql<{ user: { xboxSyncedAt: string | null } }>(viewer, `{ user(id: "${u.id}") { xboxSyncedAt } }`)).user.xboxSyncedAt;
+    check("graphql: xboxSyncedAt is only for the user themself", [(await seen(u)) !== null, await seen(other)], [true, null]);
+  }
 } finally {
+  setXboxSyncDeps(null);
   await finish();
 }
