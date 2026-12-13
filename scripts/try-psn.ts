@@ -4,11 +4,14 @@
  * built on real answers. Prints no token. Reads local trophy_dev to count
  * matches and writes nothing.
  *
- *   npx tsx scripts/try-psn.ts --online-id <id> [--out <dir>]
+ *   npx tsx scripts/try-psn.ts --online-id <id> [--out <dir>] [--sync <email>]
  *
  * Needs PSN_NPSSO in .env: the npsso of the reading account (never a
  * personal one). --out saves raw answers for building fixtures. Keep that
  * folder outside the repo: it holds the profile's game history.
+ * --sync then links that Online ID to the user with that email in local
+ * trophy_dev (the About Me code is checked for real), and previews and syncs
+ * every matched title, ten at a time. It refuses any other database.
  */
 import "dotenv/config";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -24,7 +27,13 @@ import {
   getUserTrophiesEarnedForTitle,
   type TrophyTitle,
 } from "psn-api";
+import { createInterface } from "node:readline/promises";
 import { matchTitles, platformSlugs, PSN_PLATFORMS } from "../src/lib/console-sync/match.js";
+import { memoryConsoleStore } from "../src/lib/console-sync/store.js";
+import { psnApi } from "../src/lib/psn/api.js";
+import { psnDeps, setPsnDeps } from "../src/lib/psn/deps.js";
+import { memoryLinkStore, startPlayStationLink, verifyPlayStationLink } from "../src/lib/psn/link.js";
+import { previewPlayStation, syncPlayStation } from "../src/lib/psn/sync.js";
 
 const arg = (name: string) => {
   const index = process.argv.indexOf(name);
@@ -32,6 +41,7 @@ const arg = (name: string) => {
 };
 const onlineId = arg("--online-id");
 const outDir = arg("--out");
+const syncEmail = arg("--sync");
 if (!onlineId) throw new Error("Pass --online-id <PlayStation Online ID>");
 const npsso = process.env.PSN_NPSSO;
 if (!npsso) throw new Error("PSN_NPSSO is missing from .env");
@@ -95,4 +105,41 @@ const known = titles.filter((t) => platformSlugs(PSN_PLATFORMS, t.trophyTitlePla
 const matched = await matchTitles(prisma, known.map((t) => ({ id: t.npCommunicationId, name: t.trophyTitleName, platforms: platformSlugs(PSN_PLATFORMS, t.trophyTitlePlatform.split(",")) })));
 console.log(`\nMatches in ${db}: ${matched.size} of ${known.length} titles`);
 for (const t of known.filter((t) => !matched.has(t.npCommunicationId)).slice(0, 40)) console.log(` unmatched: ${t.trophyTitleName} [${t.trophyTitlePlatform}]`);
+
+if (syncEmail) {
+  const target = new URL(process.env.DATABASE_URL ?? "postgresql://invalid");
+  if (target.host !== "127.0.0.1:5499" || target.pathname !== "/trophy_dev" || db !== "trophy_dev") throw new Error("--sync only runs against trophy_dev on 127.0.0.1:5499");
+  setPsnDeps({ psn: psnApi, links: memoryLinkStore(), store: memoryConsoleStore() });
+  const deps = psnDeps()!;
+  let user = await prisma.user.findUniqueOrThrow({ where: { email: syncEmail } });
+  if (!user.psnAccountId) {
+    const started = await startPlayStationLink(prisma, deps, user, onlineId);
+    if ("error" in started) throw new Error(started.error.message);
+    const prompt = createInterface({ input: process.stdin, output: process.stdout });
+    await prompt.question(`\nPut ${started.code} in ${started.onlineId}'s About Me, save it, then press Enter.`);
+    prompt.close();
+    const verified = await verifyPlayStationLink(prisma, deps, user);
+    if ("error" in verified) throw new Error(verified.error.message);
+    user = await prisma.user.findUniqueOrThrow({ where: { email: syncEmail } });
+    console.log("Linked. You can take the code out of About Me now.");
+  }
+  const preview = await previewPlayStation(prisma, deps, user);
+  console.log(`\nSync preview: ${preview.status}, ${preview.games.length} matched, ${preview.unmatched.length} unmatched`);
+  const totals = { imported: 0, ticked: 0, trophies: 0, failed: 0 };
+  for (let i = 0; i < preview.games.length; i += 10) {
+    const result = await syncPlayStation(prisma, deps, user, preview.games.slice(i, i + 10).map((g) => g.id));
+    if ("error" in result) throw new Error(result.error.message);
+    for (const game of result.games) {
+      if (game.error) {
+        totals.failed++;
+        console.log(` failed: ${game.id} ${game.error}`);
+        continue;
+      }
+      totals.imported++;
+      totals.ticked += game.ticked;
+      if (game.trophyEarned) totals.trophies++;
+    }
+  }
+  console.log("Sync:", JSON.stringify(totals));
+}
 await prisma.$disconnect();
