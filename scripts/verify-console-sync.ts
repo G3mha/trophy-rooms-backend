@@ -16,7 +16,7 @@ import { AchievementSetType, AchievementSetVisibility, AchievementTier, External
 import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
 
 const { memoryConsoleStore, previewGames } = await import("../src/lib/console-sync/store.js");
-const { matchTitles } = await import("../src/lib/console-sync/match.js");
+const { matchTitles, searchNamesFor } = await import("../src/lib/console-sync/match.js");
 const { normalizeForSearch } = await import("../src/lib/normalize-search.js");
 const { ensureExternalLists } = await import("../src/lib/console-sync/lists.js");
 const { consoleStatusFor, importConsoleTitle, runConsoleBatch } = await import("../src/lib/console-sync/import.js");
@@ -188,6 +188,42 @@ try {
     check("match: a platform tag on the name is ignored", [walked.get("fifa"), walked.get("re3"), walked.get("spider"), walked.get("spider-paren")], [
       fifa.releases["xbox-one"]!.id, re3.releases.pc!.id, both.releases.ps5!.id, both.releases.ps4!.id,
     ]);
+  }
+
+  console.log("Matching by IGDB names");
+  {
+    const named = (releaseId: string, names: string[]) => prisma.release.update({ where: { id: releaseId }, data: { searchNames: searchNamesFor(names) } });
+    const tlou = await gameOn("The Last of Us", ["ps3"]);
+    const remastered = await otherEditionRelease(tlou.game.id, "ps4");
+    await named(remastered.id, ["The Last of Us Remastered", "TLoU"]);
+    const siege = await gameOn("Rainbow Six Siege", ["ps4"]);
+    await named(siege.releases.ps4!.id, ["Rainbow Six Siege", "Tom Clancy's Rainbow Six Siege"]);
+    await named((await otherEditionRelease(siege.game.id, "ps4")).id, ["Tom Clancy's Rainbow Six Siege"]);
+    const dcuo = await gameOn("DC Universe Online", ["ps4"]);
+    await named(dcuo.releases.ps4!.id, ["DC Universe Online", "DCUO"]);
+    await named((await gameOn("Alpha One", ["ps4"])).releases.ps4!.id, ["Shared Name"]);
+    await named((await gameOn("Beta Two", ["ps4"])).releases.ps4!.id, ["Shared Name"]);
+    const own = await gameOn("Crash Course", ["ps4"]);
+    await named((await gameOn("Other Course", ["ps4"])).releases.ps4!.id, ["Crash Course"]);
+    await named((await gameOn("Doom Clone", ["xbox-one"])).releases["xbox-one"]!.id, ["Doom"]);
+
+    const matched = await matchTitles(prisma, [
+      { id: "tlou", name: "The Last of Us™ Remastered", platforms: ["ps4"] },
+      { id: "tlou-ps3", name: "The Last of Us Remastered", platforms: ["ps3"] },
+      { id: "siege", name: "Tom Clancy’s Rainbow Six® Siege", platforms: ["ps4"] },
+      { id: "dcuo", name: "DCUO Trophies", platforms: ["ps4"] },
+      { id: "shared", name: "Shared Name", platforms: ["ps4"] },
+      { id: "crash", name: "Crash Course", platforms: ["ps4"] },
+      { id: "doom", name: "Doom", platforms: ["xbox-one"] },
+    ]);
+    check("names: a release's IGDB name matches that release", matched.get("tlou"), remastered.id);
+    check("names: only releases on the title's platforms", matched.has("tlou-ps3"), false);
+    check("names: the default Edition wins among one Game's named releases", matched.get("siege"), siege.releases.ps4!.id);
+    check("names: a \"<name> Trophies\" list matches the name", matched.get("dcuo"), dcuo.releases.ps4!.id);
+    check("names: two Games with one name never guess", matched.has("shared"), false);
+    check("names: a Game's own title beats another Game's IGDB name", matched.get("crash"), own.releases.ps4!.id);
+    check("names: a title two Games share stays unmatched", matched.has("doom"), false);
+    check("names: keys are Latin names only, once each", searchNamesFor(["Witcher 3", "巫师3：狂猎", "WITCHER 3", "", "Ведьмак 3"]), ["witcher3"]);
   }
 
   console.log("Lists");

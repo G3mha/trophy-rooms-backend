@@ -42,7 +42,28 @@ export function titleKeys(name: string): string[] {
   return bare && bare !== exact ? [exact, bare] : [exact];
 }
 
-type Candidate = { game: unknown; releases: Array<{ id: string; slug: string; isDefault: boolean; createdAt: Date }> };
+/** Release.searchNames for IGDB names: each normalized once, keeping only those with a Latin letter ("巫师3：狂猎" would be just "3"). */
+export function searchNamesFor(names: string[]): string[] {
+  return [...new Set(names.map(normalizeForSearch).filter((key) => /[a-z]/.test(key)))];
+}
+
+type Release = { id: string; slug: string; isDefault: boolean; createdAt: Date };
+type Candidate = { releases: Release[] };
+
+/** Search key → one Candidate per Game with a release under that key. */
+function candidatesByKey(rows: Array<{ gameId: string; keys: string[]; release: Release }>): Map<string, Candidate[]> {
+  const byKey = new Map<string, Map<string, Candidate>>();
+  for (const { gameId, keys, release } of rows) {
+    for (const key of keys) {
+      const games = byKey.get(key) ?? new Map<string, Candidate>();
+      byKey.set(key, games);
+      const candidate = games.get(gameId) ?? { releases: [] };
+      games.set(gameId, candidate);
+      candidate.releases.push(release);
+    }
+  }
+  return new Map([...byKey].map(([key, games]) => [key, [...games.values()]]));
+}
 
 /**
  * Walks the title's platforms in order. On the first one any candidate Game
@@ -63,10 +84,20 @@ function pick(candidates: Candidate[], platforms: string[]): string | "AMBIGUOUS
   return null;
 }
 
+/** The first of the title's keys that picks a release, stopping at an ambiguous one. */
+function firstMatch(byKey: Map<string, Candidate[]>, title: { name: string; platforms: string[] }): string | "AMBIGUOUS" | null {
+  for (const key of titleKeys(title.name)) {
+    const found = pick(byKey.get(key) ?? [], title.platforms);
+    if (found) return found;
+  }
+  return null;
+}
+
 /**
  * Title ID → release ID. `platforms` are candidate slugs in order. The name
  * is tried as it is, then without a platform tag; a name that's ambiguous as
- * it is stays unmatched.
+ * it is stays unmatched. When no Game has the title on those platforms, the
+ * releases' IGDB names (Release.searchNames) get the same tries.
  */
 export async function matchTitles(
   db: PrismaClient,
@@ -74,43 +105,35 @@ export async function matchTitles(
 ): Promise<Map<string, string>> {
   const keys = [...new Set(titles.flatMap((title) => titleKeys(title.name)).filter(Boolean))];
   const slugs = [...new Set(titles.flatMap((title) => title.platforms))];
-  const games = await db.game.findMany({
-    where: { searchTitle: { in: keys } },
-    select: {
-      id: true,
-      searchTitle: true,
-      editions: {
-        select: {
-          isDefault: true,
-          releases: {
-            where: { platform: { slug: { in: slugs } } },
-            select: { id: true, createdAt: true, platform: { select: { slug: true } } },
-          },
-        },
-      },
-    },
+  const onSlugs = { platform: { slug: { in: slugs } } };
+  const releaseFields = { id: true, createdAt: true, platform: { select: { slug: true } } } as const;
+  const [games, named] = await Promise.all([
+    db.game.findMany({
+      where: { searchTitle: { in: keys } },
+      select: { id: true, searchTitle: true, editions: { select: { isDefault: true, releases: { where: onSlugs, select: releaseFields } } } },
+    }),
+    db.release.findMany({
+      where: { searchNames: { hasSome: keys }, ...onSlugs },
+      select: { ...releaseFields, searchNames: true, edition: { select: { gameId: true, isDefault: true } } },
+    }),
+  ]);
+  const asRelease = (release: { id: string; createdAt: Date; platform: { slug: string } }, isDefault: boolean): Release => ({
+    id: release.id, slug: release.platform.slug, isDefault, createdAt: release.createdAt,
   });
-  const byKey = new Map<string, Candidate[]>();
-  for (const game of games) {
-    const candidate: Candidate = {
-      game: game.id,
-      releases: game.editions.flatMap((edition) =>
-        edition.releases.map((release) => ({ id: release.id, slug: release.platform.slug, isDefault: edition.isDefault, createdAt: release.createdAt }))
-      ),
-    };
-    byKey.set(game.searchTitle!, [...(byKey.get(game.searchTitle!) ?? []), candidate]);
-  }
+  const byTitle = candidatesByKey(
+    games.flatMap((game) =>
+      game.editions.flatMap((edition) => edition.releases.map((release) => ({ gameId: game.id, keys: [game.searchTitle!], release: asRelease(release, edition.isDefault) })))
+    )
+  );
+  const byName = candidatesByKey(
+    named.map((release) => ({ gameId: release.edition.gameId, keys: release.searchNames, release: asRelease(release, release.edition.isDefault) }))
+  );
 
   const matched = new Map<string, string>();
   for (const title of titles) {
-    for (const key of titleKeys(title.name)) {
-      const found = pick(byKey.get(key) ?? [], title.platforms);
-      if (found === "AMBIGUOUS") break;
-      if (found) {
-        matched.set(title.id, found);
-        break;
-      }
-    }
+    const byGame = firstMatch(byTitle, title);
+    const found = byGame ?? firstMatch(byName, title);
+    if (found && found !== "AMBIGUOUS") matched.set(title.id, found);
   }
   return matched;
 }
