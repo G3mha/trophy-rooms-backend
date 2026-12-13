@@ -12,6 +12,8 @@ export interface Context {
   prisma: PrismaClient;
   user: User | null;
   authUserId: string | null;
+  /// The bearer token, only when verifySupabaseToken accepted it
+  accessToken: string | null;
 }
 
 export async function createContext(request: Request): Promise<Context> {
@@ -20,12 +22,14 @@ export async function createContext(request: Request): Promise<Context> {
 
   let user: User | null = null;
   let authUserId: string | null = null;
+  let accessToken: string | null = null;
 
   if (token) {
     const identity = await verifySupabaseToken(token);
 
     if (identity) {
       authUserId = identity.id;
+      accessToken = token;
 
       user = await prisma.user.findUnique({
         where: { supabaseId: identity.id },
@@ -107,6 +111,7 @@ export async function createContext(request: Request): Promise<Context> {
     prisma,
     user,
     authUserId,
+    accessToken,
   };
 }
 

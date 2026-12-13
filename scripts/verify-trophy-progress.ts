@@ -159,7 +159,7 @@ async function counted<T>(user: User | null, source: string, variables?: Record<
       },
     },
   });
-  const result = await graphql({ schema, source, variableValues: variables, contextValue: { prisma: client, user, authUserId: null } });
+  const result = await graphql({ schema, source, variableValues: variables, contextValue: { prisma: client, user, authUserId: null, accessToken: null } });
   if (result.errors?.length) throw new Error(result.errors.map((error) => error.message).join("\n"));
   return { data: JSON.parse(JSON.stringify(result.data)) as T, queries: queries.sort() };
 }

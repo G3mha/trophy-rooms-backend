@@ -72,7 +72,7 @@ export async function run<T>(user: User | null, source: string, variables?: Reco
     schema,
     source,
     variableValues: variables,
-    contextValue: { prisma, user, authUserId: null },
+    contextValue: { prisma, user, authUserId: null, accessToken: null },
   });
   if (result.errors?.length) {
     throw new Error(result.errors.map((error) => error.message).join("\n"));

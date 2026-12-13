@@ -778,7 +778,7 @@ async function operations(source: string) {
       },
     },
   });
-  const result = await graphql({ schema, source, contextValue: { prisma: client, user: null, authUserId: null } });
+  const result = await graphql({ schema, source, contextValue: { prisma: client, user: null, authUserId: null, accessToken: null } });
   return result.errors?.length ? result.errors.map((error) => error.message).join("\n") : seen.sort();
 }
 const COUNTS = "edges { node { achievementCount trophyCount } }";
