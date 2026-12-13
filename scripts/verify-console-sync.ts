@@ -375,6 +375,9 @@ try {
     const ids = (await gql<{ recentRunActivity: { id: string }[] }>(null, `{ recentRunActivity(limit: 50) { id } }`)).recentRunActivity.map((e) => e.id);
     check("feed: a manual run's start is in it", ids.includes(`run-${manual.id}-started`), true);
     check("feed: a run Xbox sync created isn't", ids.includes(`run-${synced.id}-started`), false);
+    const psn = await prisma.run.create({ data: { userId: u.id, releaseId: fed.releases["xbox-one"]!.id, status: RunStatus.PLAYING, psnCommunicationId: "NPWR1_00" } });
+    const again = (await gql<{ recentRunActivity: { id: string }[] }>(null, `{ recentRunActivity(limit: 50) { id } }`)).recentRunActivity.map((e) => e.id);
+    check("feed: a run PlayStation sync created isn't", again.includes(`run-${psn.id}-started`), false);
   }
 } finally {
   await finish();

@@ -20,7 +20,7 @@ export function consoleStatusFor(lastPlayedAt: Date | null, now: Date): RunStatu
 }
 
 /** Marks a run sync created, so the feed's started entries skip it. */
-export type RunTag = { xboxTitleId: string };
+export type RunTag = { xboxTitleId: string } | { psnCommunicationId: string };
 
 export interface Unlock {
   externalId: string;
@@ -114,7 +114,7 @@ export async function runConsoleBatch(
   ids: string[],
   opts: {
     refresh: string;
-    syncedAtField: "xboxSyncedAt";
+    syncedAtField: "xboxSyncedAt" | "psnSyncedAt";
     importOne(entry: ConsoleEntry): Promise<Omit<SyncGameResult, "id" | "error">>;
     errorFor(error: unknown): { message: string; stopsBatch: boolean };
   }

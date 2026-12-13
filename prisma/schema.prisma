@@ -510,6 +510,12 @@ model User {
   linkShinyRadar   Boolean                @default(false)
   // The last Xbox sync that imported a game
   xboxSyncedAt     DateTime?
+  // The PlayStation account linked by an About Me code; its trophies are read
+  // with our own reading account. The Online ID refreshes on each sync.
+  psnAccountId     String?                @unique
+  psnOnlineId      String?
+  // The last PlayStation sync that imported a game
+  psnSyncedAt      DateTime?
   socialLinks      UserSocialLink[]
   showcaseEntries  ProfileShowcaseEntry[]
   copies           Copy[]
@@ -559,31 +565,33 @@ model Copy {
 
 // One time a user plays a release. A user can have many runs of one release.
 model Run {
-  id           String        @id @default(cuid())
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId       String
-  release      Release       @relation(fields: [releaseId], references: [id], onDelete: Restrict)
-  releaseId    String
+  id                 String        @id @default(cuid())
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId             String
+  release            Release       @relation(fields: [releaseId], references: [id], onDelete: Restrict)
+  releaseId          String
   // Null while planned
-  device       Platform?     @relation(fields: [deviceId], references: [id], onDelete: Restrict)
-  deviceId     String?
-  method       PlayMethod?
+  device             Platform?     @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  deviceId           String?
+  method             PlayMethod?
   // Must be a copy of a product holding the release. Selling the copy keeps
   // the run: play history outlives ownership.
-  copy         Copy?         @relation(fields: [copyId], references: [id], onDelete: SetNull)
-  copyId       String?
-  subscription Subscription?
+  copy               Copy?         @relation(fields: [copyId], references: [id], onDelete: SetNull)
+  copyId             String?
+  subscription       Subscription?
   // COMPLETED means the game was finished; it never creates or removes a trophy
-  status       RunStatus
-  startedAt    DateTime?
-  finishedAt   DateTime?
+  status             RunStatus
+  startedAt          DateTime?
+  finishedAt         DateTime?
   // Set when the run's gating lists are all ticked (lib/trophies.ts)
-  completedAt  DateTime?
-  notes        String?
+  completedAt        DateTime?
+  notes              String?
   // Set when Steam sync created this run; the feed's started entries skip it
-  steamAppId   Int?
+  steamAppId         Int?
   // Set when Xbox sync created this run; the feed's started entries skip it
-  xboxTitleId  String?
+  xboxTitleId        String?
+  // Set when PlayStation sync created this run; the feed's started entries skip it
+  psnCommunicationId String?
 
   achievements RunAchievement[]
   playSessions PlaySession[]
