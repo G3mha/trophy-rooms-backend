@@ -178,6 +178,13 @@ try {
     ]);
     check("match: platforms are walked in order, and the only Game on the first one wins", walked.get("re2-xbox"), remake.releases["xbox-series"]!.id);
     check("match: two Games on the same platform still never guess", [walked.has("re2-pc"), original.releases.pc !== undefined], [false, true]);
+    const mk = await gameOn("Mortal Kombat 11", ["ps4"]);
+    const bf = await gameOn("Star Wars Battlefront", ["ps4"]);
+    const suffixed = await matchTitles(prisma, [
+      { id: "mk", name: "Mortal Kombat 11 Trophies", platforms: ["ps4"] },
+      { id: "bf", name: "STAR WARS™ Battlefront™ Trophies\n", platforms: ["ps4"] },
+    ]);
+    check("match: a trophy list named \"<game> Trophies\" matches the game", [suffixed.get("mk"), suffixed.get("bf")], [mk.releases.ps4!.id, bf.releases.ps4!.id]);
     check("match: a platform tag on the name is ignored", [walked.get("fifa"), walked.get("re3"), walked.get("spider"), walked.get("spider-paren")], [
       fifa.releases["xbox-one"]!.id, re3.releases.pc!.id, both.releases.ps5!.id, both.releases.ps4!.id,
     ]);

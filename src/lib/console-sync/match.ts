@@ -32,10 +32,13 @@ export function platformSlugs(table: Array<[string, string]>, names: string[]): 
 // Windows", "Game PS4 & PS5", "Game (PS4)"
 const PLATFORM_TAG = /\s*[([]?\s*(?:for\s+)?(?:xbox one|xbox series x\|s|xbox series x|windows(?: 10)?|ps4|ps5)(?:\s*(?:&|and|\/)\s*(?:ps4|ps5|xbox series x\|s))?\s*[)\]]?\s*$/i;
 
-/** The search keys to try for a title: its name, then its name without a platform tag. */
+// Sony names some trophy lists "<game> Trophies"
+const TROPHIES_TAG = /\s+trophies$/i;
+
+/** The search keys to try for a title: its name, then its name without a "Trophies" or platform tag. */
 export function titleKeys(name: string): string[] {
   const exact = normalizeForSearch(name);
-  const bare = normalizeForSearch(name.replace(PLATFORM_TAG, ""));
+  const bare = normalizeForSearch(name.trim().replace(TROPHIES_TAG, "").replace(PLATFORM_TAG, ""));
   return bare && bare !== exact ? [exact, bare] : [exact];
 }
 
