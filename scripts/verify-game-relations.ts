@@ -427,6 +427,55 @@ check(
   ]
 );
 
+console.log("\nexpanded games and PlayStation VR");
+const [mvc3, umvc3, fifa14, fifa14NextGen, arkhamVr, beatSaber, mvc3Own, mvc3Collector] = [9_000_030, 9_000_031, 9_000_032, 9_000_033, 9_000_034, 9_000_035, 9_000_036, 9_000_037];
+const art = (id: number) => ({ id, image_id: `co${id}` });
+games.push(
+  { id: mvc3, name: "Marvel vs. Capcom 3: Fate of Two Worlds", slug: "marvel-vs-capcom-3", game_type: 0, platforms: [9], expanded_games: [umvc3, mvc3Own, mvc3Collector], cover: art(mvc3), rating_count: 10 } as FixtureGame,
+  { id: mvc3Collector, name: "Marvel vs. Capcom 3: Fate of Two Worlds - Collector's Edition", game_type: 10, platforms: [9], cover: art(mvc3Collector), rating_count: 10 } as FixtureGame,
+  // IGDB calls it a main game too, so the platform import makes it a Game of its own
+  { id: mvc3Own, name: "Marvel vs. Capcom 3: Heroes Edition", slug: "mvc3-heroes-edition", game_type: 0, platforms: [9], cover: art(mvc3Own), rating_count: 10 } as FixtureGame,
+  { id: umvc3, name: "Ultimate Marvel vs. Capcom 3", slug: "ultimate-marvel-vs-capcom-3", game_type: 10, platforms: [9, 48], cover: art(umvc3), rating_count: 10 } as FixtureGame,
+  { id: fifa14, name: "FIFA 14", slug: "fifa-14", game_type: 0, platforms: [9], expanded_games: [fifa14NextGen], cover: art(fifa14), rating_count: 10 } as FixtureGame,
+  { id: fifa14NextGen, name: "FIFA 14", slug: "fifa-14--1", game_type: 10, platforms: [48], cover: art(fifa14NextGen), rating_count: 10 } as FixtureGame,
+  { id: arkhamVr, name: "Batman: Arkham VR", slug: "batman-arkham-vr", game_type: 0, platforms: [165, 6], cover: art(arkhamVr), rating_count: 30 } as FixtureGame,
+  { id: beatSaber, name: "Beat Saber", slug: "beat-saber", game_type: 0, platforms: [165, 390], cover: art(beatSaber), rating_count: 10 } as FixtureGame
+);
+releaseDates.push(
+  ...[
+    [mvc3, 9],
+    [mvc3Own, 9],
+    [mvc3Collector, 9],
+    [umvc3, 9],
+    [umvc3, 48],
+    [fifa14, 9],
+    [fifa14NextGen, 48],
+    [arkhamVr, 165],
+    [arkhamVr, 6],
+    [beatSaber, 165],
+    [beatSaber, 390],
+  ].map(([game, platform]) => ({ game: game!, platform, release_region: 2, date: 1538697600 }))
+);
+await resetDatabase();
+await seedPlatforms(prisma, true);
+await importPlatformGames(prisma, { platforms: ["ps3", "ps4", "ps5", "pc"], apply: true });
+const expanded = await importGameRelations(prisma, { apply: true });
+check("an expanded game named like physical extras is listed for a Product, never made an Edition", expanded.extras.filter((row) => row.kind === "physical-extras" && row.parentIgdbId === mvc3).map((row) => row.igdbId), [mvc3Collector]);
+check("an expanded game is an Edition of its Game, named past the original's, with a Release where it shipped", await editionsOf("marvel-vs-capcom-3"), [
+  { edition: "Standard (default)", releases: [`ps3 #${mvc3}`] },
+  { edition: "Ultimate Marvel vs. Capcom 3", releases: [`ps3 #${umvc3}`, `ps4 #${umvc3}`] },
+]);
+check("an expanded game the catalog has as its own Game stays its own Game", await editionsOf("mvc3-heroes-edition"), [
+  { edition: "Standard (default)", releases: [`ps3 #${mvc3Own}`] },
+]);
+check("an expanded game with the original's name is a Release of the default Edition", await editionsOf("fifa-14"), [
+  { edition: "Standard (default)", releases: [`ps3 #${fifa14}`, `ps4 #${fifa14NextGen}`] },
+]);
+check("a PlayStation VR game is a PS4 game and a PlayStation VR2 game a PS5 game", [await editionsOf("batman-arkham-vr"), await editionsOf("beat-saber")], [
+  [{ edition: "Standard (default)", releases: [`pc #${arkhamVr}`, `ps4 #${arkhamVr}`] }],
+  [{ edition: "Standard (default)", releases: [`ps4 #${beatSaber}`, `ps5 #${beatSaber}`] }],
+]);
+
 setIgdbTransport(null);
 setIgdbClock(null);
 await finish();
