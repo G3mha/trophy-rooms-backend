@@ -57,6 +57,7 @@ export interface XboxPreview {
 }
 
 const SIGN_IN_AGAIN = "Sign in with Xbox again to sync.";
+const XBOX_DEVICES = new Set(["XboxSeries", "XboxOne", "PC", "Xbox360"]);
 const expired = (error: unknown) => error instanceof XboxApiError && error.status === 401;
 
 /** The user's XUID, and their token when the bridge holds one for that XUID. */
@@ -83,10 +84,15 @@ export async function previewXbox(db: PrismaClient, deps: XboxSyncDeps, user: Sy
     if (error instanceof XboxApiError) throw new AppError("Xbox didn’t answer. Try again in a few minutes.", ErrorCode.INTERNAL_ERROR);
     throw error;
   }
-  const games = titles.filter((title) => title.type === "Game");
+  // Xbox also lists PC games its app only noticed (Win32) and phone games: no Xbox achievements, so left out
+  const games = titles.filter((title) => title.type === "Game" && title.devices.some((device) => XBOX_DEVICES.has(device)));
   if (games.length === 0) return empty("NO_GAMES");
 
-  const matched = await matchTitles(db, games.map((title) => ({ id: title.titleId, name: title.name, platforms: platformSlugs(XBOX_PLATFORMS, title.devices) })));
+  // An Xbox 360 game, even one played on an Xbox One, is the 360 release, which sync can't read yet
+  const matched = await matchTitles(
+    db,
+    games.map((title) => ({ id: title.titleId, name: title.name, platforms: title.devices.includes("Xbox360") ? [] : platformSlugs(XBOX_PLATFORMS, title.devices) }))
+  );
   const entries: ConsoleEntry[] = [];
   const unmatched: XboxPreview["unmatched"] = [];
   for (const title of games) {
@@ -104,11 +110,15 @@ export async function previewXbox(db: PrismaClient, deps: XboxSyncDeps, user: Sy
 
 export const XBOX_LIST_TITLE = "Xbox Achievements";
 
-/** Rarity as Steam does it when Xbox has it; else 50+ Gamerscore GOLD, 20+ SILVER, otherwise BRONZE. */
+/**
+ * Rarity as Steam does it when Xbox has it (contract 2 never did in the
+ * spike); else 50+ Gamerscore GOLD, 30+ SILVER, otherwise BRONZE, which keeps
+ * Bronze the most common on the 10 to 50 scale games use.
+ */
 export function xboxTierFor(achievement: Pick<XboxAchievement, "rarityPercent" | "gamerscore">): AchievementTier {
   if (achievement.rarityPercent !== null) return tierFor(achievement.rarityPercent);
   if (achievement.gamerscore >= 50) return AchievementTier.GOLD;
-  if (achievement.gamerscore >= 20) return AchievementTier.SILVER;
+  if (achievement.gamerscore >= 30) return AchievementTier.SILVER;
   return AchievementTier.BRONZE;
 }
 

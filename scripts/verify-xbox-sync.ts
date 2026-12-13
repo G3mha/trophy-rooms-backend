@@ -210,6 +210,15 @@ try {
       [["13", again.id, true, true], ["10", halo.id, false, false]],
     ]);
     check("preview: an Xbox 360 title and an unknown one are unmatched", ready.unmatched, [{ id: "14", name: "Not Ours" }, { id: "12", name: "Old Game" }]);
+
+    const arkham = await catalogGame("Arkham Played", "xbox-one");
+    useDeps(fakeXbox([
+      title("15", "Arkham Played", { devices: ["Xbox360", "XboxOne", "XboxSeries"] }),
+      title("16", "Epic Shooter", { devices: ["Win32"], total: 0 }),
+      title("17", "Pocket Blocks", { devices: ["Android"] }),
+    ]).api);
+    const filtered = await previewXbox(prisma, deps(), u);
+    check("preview: a 360 game played on an Xbox One stays unmatched, never its Xbox One release", [filtered.games.length, filtered.unmatched.map((g) => g.id), arkham.id.length > 0], [0, ["15"], true]);
   }
 
   console.log("Sync");
@@ -249,7 +258,7 @@ try {
     check("sync: records when the user last synced Xbox", (await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).xboxSyncedAt !== null, true);
 
     const scored = await catalogGame("No Rarity");
-    useDeps(fakeXbox([title("21", "No Rarity")], { "21": [achievement("1", "Big", { gamerscore: 100, rarityPercent: null }), achievement("2", "Mid", { gamerscore: 25, rarityPercent: null }), achievement("3", "Small", { gamerscore: 5, rarityPercent: null })] }).api);
+    useDeps(fakeXbox([title("21", "No Rarity")], { "21": [achievement("1", "Big", { gamerscore: 50, rarityPercent: null }), achievement("2", "Mid", { gamerscore: 30, rarityPercent: null }), achievement("3", "Small", { gamerscore: 20, rarityPercent: null })] }).api);
     await previewXbox(prisma, deps(), u);
     await syncXbox(prisma, deps(), u, ["21"]);
     check(
