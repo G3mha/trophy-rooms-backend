@@ -148,6 +148,8 @@ elif [ ! -s "$OWNER_FILE" ]; then
 else
   step 09-restore npx tsx scripts/restore-from-app-cache.ts --owner-file "$OWNER_FILE" $APPLY
 fi
+# Console sync matches titles named after a port or edition by these names, so every Release needs them
+step 10-release-search-names npx tsx scripts/import-release-search-names.ts $APPLY
 
 if [ -n "$FAILED" ]; then
   echo "Done, with unmatched entries in:$FAILED" | tee -a "$SUMMARY"
