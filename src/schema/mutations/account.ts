@@ -1,10 +1,11 @@
 import { AchievementSetType } from "@prisma/client";
 import { builder, MutationErrorRef } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
-import { PRODUCT_IMAGE_BUCKET, deleteSupabaseUser, pruneAvatars, pruneStorageFolder } from "../../lib/supabase.js";
+import { PRODUCT_IMAGE_BUCKET, deleteSupabaseUser, pruneAvatars, pruneStorageFolder, signOutEverywhere } from "../../lib/supabase.js";
 import { invalidateAchievementCaches } from "../../lib/cache.js";
 import { settleReleaseTrophies } from "../../lib/trophies.js";
 import { logger } from "../../lib/logger.js";
+import { usesShinyRadar } from "../../lib/shiny-radar.js";
 
 const DeleteMyAccountResult = builder.objectRef<{
   success: boolean;
@@ -108,6 +109,40 @@ builder.mutationField("deleteMyAccount", (t) =>
         }
       }
       await invalidateAchievementCaches().catch(() => {});
+
+      // Shiny Radar shares this login, and its data goes with the login. So
+      // someone who uses it keeps the login. Never delete it when unsure.
+      let sharedLogin: boolean;
+      try {
+        sharedLogin = await usesShinyRadar(ctx.prisma, supabaseId);
+      } catch (error) {
+        logger.error({ supabaseId, error }, "Could not check whether the account uses Shiny Radar");
+        return {
+          success: false,
+          error: {
+            code: ErrorCode.INTERNAL_ERROR,
+            message: "Your account data was removed, but your sign-in couldn’t be deleted. Try again in a moment.",
+            field: null,
+          },
+        };
+      }
+      if (sharedLogin) {
+        // Without the identity's deletion nothing ends their sessions, so
+        // end them here. The second pass still runs for a racing request.
+        const signedOut = ctx.accessToken ? await signOutEverywhere(ctx.accessToken) : false;
+        await deleteAppData();
+        if (!signedOut) {
+          return {
+            success: false,
+            error: {
+              code: ErrorCode.INTERNAL_ERROR,
+              message: "Your Trophy Rooms data was removed, but your other devices couldn’t be signed out. Try again in a moment.",
+              field: null,
+            },
+          };
+        }
+        return { success: true, error: null };
+      }
 
       const identityDeleted = await deleteSupabaseUser(supabaseId);
       if (!identityDeleted) {

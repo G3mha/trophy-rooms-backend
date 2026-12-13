@@ -45,6 +45,9 @@ const EMAIL = "verify-account-deletion@example.invalid";
 const identities = new Set([SUPABASE_ID]);
 let beforeIdentityDeleted: () => Promise<void> = async () => {};
 let adminApiDown = false;
+// Calls to the global sign-out, and whether it fails.
+const logoutCalls: { search: string; apikey: string | null; authorization: string | null }[] = [];
+let logoutFails = false;
 
 const { publicKey, privateKey } = await generateKeyPair("ES256");
 const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: "test", alg: "ES256" }] };
@@ -52,6 +55,15 @@ const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: "test", alg: "ES25
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
   if (url.pathname.endsWith("/.well-known/jwks.json")) return Response.json(jwks);
+
+  if (url.pathname === "/auth/v1/logout") {
+    logoutCalls.push({
+      search: url.search,
+      apikey: new Headers(init?.headers).get("apikey"),
+      authorization: new Headers(init?.headers).get("authorization"),
+    });
+    return new Response(null, { status: logoutFails ? 500 : 204 });
+  }
 
   const id = url.pathname.match(/\/auth\/v1\/admin\/users\/(.+)$/)?.[1];
   if (!id) throw new Error(`Unexpected fetch: ${url}`);
@@ -81,17 +93,20 @@ storage.deleteObjects = async (bucket, paths) => {
   return true;
 };
 
-const token = await new SignJWT({ email: EMAIL })
-  .setProtectedHeader({ alg: "ES256", kid: "test" })
-  .setSubject(SUPABASE_ID)
-  .setIssuer(`${SUPABASE_URL}/auth/v1`)
-  .setExpirationTime("1h")
-  .sign(privateKey);
+// Each jti makes a different token for the same user.
+const tokenFor = (jti: string) =>
+  new SignJWT({ email: EMAIL })
+    .setProtectedHeader({ alg: "ES256", kid: "test" })
+    .setSubject(SUPABASE_ID)
+    .setIssuer(`${SUPABASE_URL}/auth/v1`)
+    .setJti(jti)
+    .setExpirationTime("1h")
+    .sign(privateKey);
+const token = await tokenFor("first");
 
-const authenticatedRequest = () =>
-  createContext(
-    new Request("http://localhost/graphql", { headers: { authorization: `Bearer ${token}` } })
-  );
+const requestWith = (bearer: string) =>
+  createContext(new Request("http://localhost/graphql", { headers: { authorization: `Bearer ${bearer}` } }));
+const authenticatedRequest = () => requestWith(token);
 const userRows = () => prisma.user.count({ where: { supabaseId: SUPABASE_ID } });
 
 const SLUG = "verify-account-deletion";
@@ -281,8 +296,65 @@ try {
     "a name the user cleared stays cleared"
   );
 
+  // Shiny Radar shares the login. Everything above ran without its schema,
+  // which is how local and test databases are. Now add a minimal one.
+  adminApiDown = false;
+  await prisma.$executeRawUnsafe("create schema shiny_radar");
+  await prisma.$executeRawUnsafe("create table shiny_radar.accounts (user_id uuid primary key)");
+  const deleteAs = async (bearer: string) => {
+    const context = await requestWith(bearer);
+    assert.ok(context.user, "the sign-in creates the user row");
+    const answer = await graphql({
+      schema,
+      source: "mutation { deleteMyAccount { success error { code message } } }",
+      contextValue: context,
+    });
+    assert.deepEqual(answer.errors, undefined);
+    return JSON.parse(JSON.stringify((answer.data as { deleteMyAccount: unknown }).deleteMyAccount));
+  };
+
+  // (a) Someone who uses Shiny Radar keeps their login, but is signed out everywhere.
+  identities.add(SUPABASE_ID);
+  await prisma.$executeRawUnsafe(`insert into shiny_radar.accounts (user_id) values ('${SUPABASE_ID}')`);
+  const tokenA = await tokenFor("a");
+  assert.deepEqual(await deleteAs(tokenA), { success: true, error: null }, "a Shiny Radar user's deletion succeeds");
+  assert.equal(identities.has(SUPABASE_ID), true, "their login stays");
+  assert.equal(logoutCalls.length, 1, "other devices are signed out once");
+  assert.deepEqual(
+    logoutCalls[0],
+    { search: "?scope=global", apikey: "test-secret", authorization: `Bearer ${tokenA}` },
+    "with a global scope and this request's own token"
+  );
+  assert.equal(await userRows(), 0, "no Trophy Rooms row is left");
+
+  // (b) When the sign-out fails, the person is told, and the login still stays.
+  logoutFails = true;
+  assert.deepEqual(
+    await deleteAs(await tokenFor("b")),
+    {
+      success: false,
+      error: {
+        code: "INTERNAL_ERROR",
+        message: "Your Trophy Rooms data was removed, but your other devices couldn’t be signed out. Try again in a moment.",
+      },
+    },
+    "a failed sign-out is reported"
+  );
+  assert.equal(logoutCalls.length, 2, "the sign-out was tried");
+  assert.equal(await userRows(), 0, "no row is left after a failed sign-out");
+  assert.equal(identities.has(SUPABASE_ID), true, "the login still stays");
+  logoutFails = false;
+
+  // (c) The table exists but this person isn't in it: the login goes as before.
+  await prisma.$executeRawUnsafe("delete from shiny_radar.accounts where user_id is not null");
+  assert.deepEqual(await deleteAs(await tokenFor("c")), { success: true, error: null }, "a Trophy Rooms only deletion succeeds");
+  assert.equal(identities.has(SUPABASE_ID), false, "their login is deleted");
+  assert.equal(logoutCalls.length, 2, "and nobody is signed out");
+  assert.equal(await userRows(), 0, "no row is left");
+
   console.log("verify-account-deletion: all checks passed");
 } finally {
+  await prisma.$executeRawUnsafe("drop schema if exists shiny_radar cascade");
   await cleanUp();
   await prisma.$disconnect();
 }
