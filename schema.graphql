@@ -1162,6 +1162,7 @@ input UpdateGameInput {
 input UpdateMyProfileInput {
   avatarPath: String
   bio: String
+  linkShinyRadar: Boolean
   name: String
   socialLinks: [SocialLinkInput!]
 }
@@ -1240,6 +1241,7 @@ type User {
 
   """Whether the viewer blocked this person; false when signed out"""
   isBlockedByMe: Boolean!
+  linkShinyRadar: Boolean
   name: String
   role: UserRole
   showcase(list: ShowcaseList!): [Game!]

@@ -65,6 +65,8 @@ const UpdateMyProfileInput = builder.inputType("UpdateMyProfileInput", {
     // Key of a file the client uploaded to the avatars bucket, under its
     // own "<supabaseId>/" folder
     avatarPath: t.string(),
+    // Null leaves it as it is
+    linkShinyRadar: t.boolean(),
     socialLinks: t.field({ type: [SocialLinkInput] }),
   }),
 });
@@ -85,7 +87,9 @@ builder.mutationField("updateMyProfile", (t) =>
       );
       if (offensive) return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, offensive);
 
-      const data: { name?: string | null; bio?: string | null; avatarPath?: string | null } = {};
+      const data: { name?: string | null; bio?: string | null; avatarPath?: string | null; linkShinyRadar?: boolean } = {};
+
+      if (input.linkShinyRadar != null) data.linkShinyRadar = input.linkShinyRadar;
 
       if (input.name !== undefined) {
         const name = input.name?.trim() || null;

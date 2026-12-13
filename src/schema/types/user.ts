@@ -140,6 +140,11 @@ builder.prismaObject("User", {
       nullable: true,
       resolve: (user, _args, ctx) => (ctx.user?.id === user.id ? user.steamSyncedAt : null),
     }),
+    // Only for the user themself: the switch's state. Everyone else sees
+    // shinyRadarUrl.
+    linkShinyRadar: t.boolean({
+      resolve: (user, _args, ctx) => ctx.user?.id === user.id && user.linkShinyRadar,
+    }),
     // Public, like the trophies and runs on a profile
     trophyCount: t.int({
       nullable: false,
