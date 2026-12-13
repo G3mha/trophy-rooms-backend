@@ -13,6 +13,10 @@ export const XboxSyncStatusEnum = builder.enumType("XboxSyncStatus", {
   values: ["READY", "NOT_CONNECTED", "NEEDS_AUTHORIZATION", "NO_GAMES"] as const,
 });
 
+export const PlayStationSyncStatusEnum = builder.enumType("PlayStationSyncStatus", {
+  values: ["READY", "NOT_LINKED", "PRIVATE", "NO_GAMES", "UNAVAILABLE"] as const,
+});
+
 // What the Release object needs loaded up front
 export const consoleReleaseInclude = steamReleaseInclude;
 export type ConsoleSyncGameShape = PreviewGame & { release: Prisma.ReleaseGetPayload<{ include: typeof consoleReleaseInclude }> };
@@ -48,6 +52,16 @@ export const XboxSyncPreviewRef = builder.objectRef<PreviewShape<(typeof XboxSyn
     unmatched: t.expose("unmatched", { type: [SyncUnmatchedGameRef], ...required }),
   }),
 });
+
+export const PlayStationSyncPreviewRef = builder
+  .objectRef<PreviewShape<(typeof PlayStationSyncStatusEnum)["$inferType"]>>("PlayStationSyncPreview")
+  .implement({
+    fields: (t) => ({
+      status: t.expose("status", { type: PlayStationSyncStatusEnum, ...required }),
+      games: t.expose("games", { type: [ConsoleSyncGameRef], ...required, description: "PS5, PS4, PS3 and Vita titles matched to a release, last played first." }),
+      unmatched: t.expose("unmatched", { type: [SyncUnmatchedGameRef], ...required }),
+    }),
+  });
 
 export const SyncGameResultRef = builder.objectRef<SyncGameResult>("SyncGameResult").implement({
   fields: (t) => ({

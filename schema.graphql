@@ -566,6 +566,11 @@ type Mutation {
   suspendUser(reason: String, userId: ID!): ModerationResult!
 
   """
+  Imports 1 to 10 titles from the latest playStationSyncPreview as runs, with their trophies ticked.
+  """
+  syncPlayStationGames(ids: [String!]!): SyncResult!
+
+  """
   Imports 1 to 10 apps from the latest steamSyncPreview as Steam copies and runs, with their unlocks ticked.
   """
   syncSteamGames(appIds: [Int!]!): SteamSyncResult!
@@ -681,6 +686,21 @@ type PlayStationLinkStart {
   success: Boolean!
 }
 
+type PlayStationSyncPreview {
+  """PS5, PS4, PS3 and Vita titles matched to a release, last played first."""
+  games: [ConsoleSyncGame!]!
+  status: PlayStationSyncStatus!
+  unmatched: [SyncUnmatchedGame!]!
+}
+
+enum PlayStationSyncStatus {
+  NOT_LINKED
+  NO_GAMES
+  PRIVATE
+  READY
+  UNAVAILABLE
+}
+
 type PlayStats {
   currentStreakDays: Int
   daysLogged: Int
@@ -786,6 +806,7 @@ type Query {
   openReportCount: Int!
   platform(slug: String!): Platform
   platforms: [Platform!]
+  playStationSyncPreview: PlayStationSyncPreview!
   popularGames(
     """At most 50"""
     limit: Int = 6
@@ -1309,6 +1330,7 @@ type User {
   linkShinyRadar: Boolean
   name: String
   playStationOnlineId: String
+  playStationSyncedAt: DateTime
   role: UserRole
   shinyRadarUrl: String
   showcase(list: ShowcaseList!): [Game!]

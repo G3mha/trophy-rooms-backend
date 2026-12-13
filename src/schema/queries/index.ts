@@ -18,3 +18,4 @@ import "./activity.js";
 import "./moderation.js";
 import "./steam.js";
 import "./xbox.js";
+import "./playstation.js";

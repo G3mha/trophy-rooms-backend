@@ -1,8 +1,10 @@
 import { builder } from "../builder.js";
 import { createMutationError, ErrorCode } from "../../lib/errors.js";
+import { MAX_TITLES_PER_SYNC } from "../../lib/console-sync/import.js";
 import { psnDeps } from "../../lib/psn/deps.js";
 import { startPlayStationLink, unlinkPlayStation, verifyPlayStationLink } from "../../lib/psn/link.js";
-import { PlayStationLinkResultRef, PlayStationLinkStartRef } from "../types/console-sync.js";
+import { syncPlayStation } from "../../lib/psn/sync.js";
+import { PlayStationLinkResultRef, PlayStationLinkStartRef, SyncResultRef } from "../types/console-sync.js";
 
 const signedOut = () => createMutationError(ErrorCode.UNAUTHORIZED, "Sign in to link PlayStation.");
 const unavailable = () => createMutationError(ErrorCode.INTERNAL_ERROR, "PlayStation sync isn’t available right now.");
@@ -47,6 +49,23 @@ builder.mutationField("unlinkPlayStation", (t) =>
       if (!ctx.user) return { success: false, error: signedOut() };
       await unlinkPlayStation(ctx.prisma, ctx.user);
       return { success: true, error: null };
+    },
+  })
+);
+
+// Imports picked titles from the user's latest playStationSyncPreview, up to 10 per call
+builder.mutationField("syncPlayStationGames", (t) =>
+  t.field({
+    type: SyncResultRef,
+    nullable: false,
+    description: `Imports 1 to ${MAX_TITLES_PER_SYNC} titles from the latest playStationSyncPreview as runs, with their trophies ticked.`,
+    args: { ids: t.arg.stringList({ required: true }) },
+    resolve: async (_root, { ids }, ctx) => {
+      if (!ctx.user) return { success: false, error: createMutationError(ErrorCode.UNAUTHORIZED, "Sign in to sync PlayStation."), games: [] };
+      const deps = psnDeps();
+      if (!deps) return { success: false, error: unavailable(), games: [] };
+      const result = await syncPlayStation(ctx.prisma, deps, ctx.user, ids);
+      return "error" in result ? { success: false, error: result.error, games: [] } : { success: true, error: null, games: result.games };
     },
   })
 );

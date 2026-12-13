@@ -12,7 +12,7 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import type { User } from "@prisma/client";
+import { AchievementTier, PlatformKind, type User } from "@prisma/client";
 import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
 
 process.env.PSN_NPSSO = "fake-npsso";
@@ -23,6 +23,10 @@ type PsnApi = import("../src/lib/psn/api.js").PsnApi;
 const { memoryLinkStore, startPlayStationLink, unlinkPlayStation, verifyPlayStationLink } = await import("../src/lib/psn/link.js");
 const { memoryConsoleStore } = await import("../src/lib/console-sync/store.js");
 const { setPsnDeps, psnDeps } = await import("../src/lib/psn/deps.js");
+const { previewPlayStation, syncPlayStation } = await import("../src/lib/psn/sync.js");
+const { normalizeForSearch } = await import("../src/lib/normalize-search.js");
+type PsnTitle = import("../src/lib/psn/api.js").PsnTitle;
+type PsnTrophy = import("../src/lib/psn/api.js").PsnTrophy;
 
 let counter = 0;
 const n = () => ++counter;
@@ -59,6 +63,64 @@ function useDeps(psn: PsnApi) {
   setPsnDeps({ psn, links: memoryLinkStore(), store: memoryConsoleStore() });
   return psnDeps()!;
 }
+const platforms = new Map<string, string>();
+async function platformId(slug: string) {
+  if (!platforms.has(slug)) platforms.set(slug, (await prisma.platform.create({ data: { name: `Platform ${slug}`, slug, kind: PlatformKind.CONSOLE } })).id);
+  return platforms.get(slug)!;
+}
+
+/** A Game with a default Edition and one release on each slug; returns the releases by slug. */
+async function catalogGame(title: string, slugs: string[]) {
+  const id = n();
+  const game = await prisma.game.create({ data: { title, slug: `psn-game-${id}`, searchTitle: normalizeForSearch(title) } });
+  const edition = await prisma.edition.create({ data: { gameId: game.id, name: "Standard", slug: `standard-${id}`, isDefault: true } });
+  const releases: Record<string, { id: string }> = {};
+  for (const slug of slugs) releases[slug] = await prisma.release.create({ data: { editionId: edition.id, platformId: await platformId(slug) } });
+  return { game, releases };
+}
+
+const psnTitle = (id: string, name: string, platforms: string[], extra: Partial<PsnTitle> = {}): PsnTitle => ({
+  npCommunicationId: id, name, platforms, npServiceName: platforms.includes("PS5") ? "trophy2" : "trophy", lastPlayedAt: new Date("2026-12-01T00:00:00Z"), earned: 1, total: 4, ...extra,
+});
+const trophy = (trophyId: number, name: string, type: PsnTrophy["type"] = "bronze", groupId = "default"): PsnTrophy => ({
+  trophyId, groupId, name, detail: `About ${name}`, iconUrl: `https://i.example/${trophyId}.png`, type,
+});
+
+/** A fake Sony serving one account's titles, and per title its groups, trophies and earned ones. Counts definition calls. */
+function sonyWith(opts: {
+  titles: PsnTitle[] | "PRIVATE" | Error;
+  groups?: Record<string, Array<{ groupId: string; name: string }>>;
+  trophies?: Record<string, PsnTrophy[]>;
+  earned?: Record<string, Array<{ trophyId: number; earnedAt: Date | null }>>;
+  failEarned?: Record<string, Error>;
+  onlineId?: string;
+}) {
+  const definitions: string[] = [];
+  const psn = fakeSony([{ accountId: "acct-sync", onlineId: opts.onlineId ?? "Syncer", aboutMe: "" }], {
+    async titles() {
+      if (opts.titles instanceof Error) throw opts.titles;
+      return opts.titles;
+    },
+    async groups(id) {
+      definitions.push(`groups ${id}`);
+      return opts.groups?.[id] ?? [{ groupId: "default", name: "Base" }];
+    },
+    async trophies(id) {
+      definitions.push(`trophies ${id}`);
+      return opts.trophies?.[id] ?? [];
+    },
+    async earned(_account, id) {
+      if (opts.failEarned?.[id]) throw opts.failEarned[id];
+      const got = opts.earned?.[id] ?? [];
+      return (opts.trophies?.[id] ?? []).map((t) => {
+        const hit = got.find((e) => e.trophyId === t.trophyId);
+        return { trophyId: t.trophyId, earned: !!hit, earnedAt: hit?.earnedAt ?? null };
+      });
+    },
+  });
+  return { psn, definitions };
+}
+
 const message = (result: { error: { message: string } } | object) => ("error" in result ? result.error.message : null);
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
@@ -235,6 +297,119 @@ try {
     check("graphql: startPlayStationLink returns the code", [startedByGraph.startPlayStationLink.success, /^TR-/.test(startedByGraph.startPlayStationLink.code ?? ""), startedByGraph.startPlayStationLink.onlineId], [true, true, "ViaGraph"]);
     const verifiedByGraph = await gql<{ verifyPlayStationLink: { success: boolean; error: { message: string } | null } }>(viaGraph, `mutation { verifyPlayStationLink { success error { message } } }`);
     check("graphql: verifyPlayStationLink reports the missing code", verifiedByGraph.verifyPlayStationLink.error?.message, "Couldn’t find the code in your About Me. Save it on PlayStation, then check again in a minute.");
+  }
+
+  console.log("Preview");
+  {
+    const linked = async () => prisma.user.create({ data: { supabaseId: `psn-user-${n()}`, psnAccountId: `acct-${n()}`, psnOnlineId: "Syncer" } });
+    const status = async (titles: PsnTitle[] | "PRIVATE" | Error, user?: User) => {
+      useDeps(sonyWith({ titles }).psn);
+      return (await previewPlayStation(prisma, psnDeps()!, user ?? (await linked()))).status;
+    };
+    check("preview: not linked", await status([], await newUser()), "NOT_LINKED");
+    check("preview: a private trophy list", await status("PRIVATE"), "PRIVATE");
+    check("preview: our account can't sign in", await status(new PsnUnavailableError("down")), "UNAVAILABLE");
+    check("preview: Sony is busy", await status(new PsnBusyError("busy")), "UNAVAILABLE");
+    check("preview: only titles on platforms we don't sync is no games", await status([psnTitle("NPWR9_00", "On PC", ["PSPC"])]), "NO_GAMES");
+
+    const ps5 = await catalogGame("Astro Bot", ["ps5"]);
+    const vitaOnly = await catalogGame("Hand Held", ["vita"]);
+    useDeps(sonyWith({
+      titles: [
+        psnTitle("NPWR10_00", "ASTRO BOT", ["PS5"], { lastPlayedAt: new Date("2026-11-01T00:00:00Z") }),
+        psnTitle("NPWR11_00", "Hand Held", ["PS4", "PSVITA"], { lastPlayedAt: new Date("2026-12-05T00:00:00Z") }),
+        psnTitle("NPWR12_00", "On PC", ["PSPC"]),
+        psnTitle("NPWR13_00", "Not Ours", ["PS4"]),
+      ],
+    }).psn);
+    const ready = await previewPlayStation(prisma, psnDeps()!, await linked());
+    check("preview: matched games newest first, other platforms left out", [ready.status, ready.games.map((g) => [g.id, g.releaseId])], [
+      "READY", [["NPWR11_00", vitaOnly.releases.vita!.id], ["NPWR10_00", ps5.releases.ps5!.id]],
+    ]);
+    check("preview: unmatched titles", ready.unmatched, [{ id: "NPWR13_00", name: "Not Ours" }]);
+  }
+
+  console.log("Sync");
+  {
+    const u = await prisma.user.create({ data: { supabaseId: `psn-user-${n()}`, psnAccountId: "acct-sync", psnOnlineId: "OldName" } });
+    const game = await catalogGame("Ratchet Rift", ["ps5"]);
+    const t1 = new Date("2026-09-01T00:00:00Z");
+    const t2 = new Date("2026-09-02T00:00:00Z");
+    const sony = sonyWith({
+      onlineId: "NewName",
+      titles: [psnTitle("NPWR20_00", "Ratchet Rift", ["PS5"])],
+      groups: { NPWR20_00: [{ groupId: "default", name: "Ratchet Rift" }, { groupId: "001", name: "The DLC" }] },
+      trophies: { NPWR20_00: [trophy(0, "Platinum", "platinum"), trophy(1, "Gold One", "gold"), trophy(2, "Bronze Two"), trophy(3, "Extra", "bronze", "001")] },
+      earned: { NPWR20_00: [{ trophyId: 0, earnedAt: t2 }, { trophyId: 1, earnedAt: t1 }, { trophyId: 2, earnedAt: t2 }, { trophyId: 3, earnedAt: t1 }] },
+    });
+    useDeps(sony.psn);
+    await previewPlayStation(prisma, psnDeps()!, u);
+    const result = await syncPlayStation(prisma, psnDeps()!, u, ["NPWR20_00"]);
+    const lists = await prisma.achievementSet.findMany({
+      where: { gameId: game.game.id },
+      orderBy: { countsTowardTrophy: "desc" },
+      select: { title: true, countsTowardTrophy: true, achievements: { select: { title: true, tier: true }, orderBy: { title: "asc" } } },
+    });
+    check("sync: the base group gates with its Platinum, a DLC group doesn't gate", lists, [
+      { title: "PlayStation Trophies", countsTowardTrophy: true, achievements: [{ title: "Bronze Two", tier: AchievementTier.BRONZE }, { title: "Gold One", tier: AchievementTier.GOLD }, { title: "Platinum", tier: AchievementTier.PLATINUM }] },
+      { title: "The DLC", countsTowardTrophy: false, achievements: [{ title: "Extra", tier: AchievementTier.BRONZE }] },
+    ]);
+    const run = await prisma.run.findFirstOrThrow({ where: { userId: u.id }, select: { psnCommunicationId: true, completedAt: true } });
+    check("sync: ticks all but the Platinum, and the trophy is dated by the last gating one", ["games" in result ? result.games.map((g) => [g.ticked, g.trophyEarned, g.error]) : null, run.psnCommunicationId, run.completedAt?.toISOString()], [
+      [[3, true, null]], "NPWR20_00", t2.toISOString(),
+    ]);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: u.id } });
+    check("sync: the Online ID refreshes and the sync time is kept", [after.psnOnlineId, after.psnSyncedAt !== null], ["NewName", true]);
+
+    sony.definitions.length = 0;
+    await syncPlayStation(prisma, psnDeps()!, after, ["NPWR20_00"]);
+    check("sync: a title whose trophies are all known reads no definitions", sony.definitions, []);
+
+    const curated = await catalogGame("Known Quest", ["ps4"]);
+    await prisma.achievementSet.create({
+      data: {
+        title: "PSN Trophies", gameId: curated.game.id, type: "OFFICIAL", visibility: "PUBLIC",
+        releases: { connect: { id: curated.releases.ps4!.id } },
+        achievements: { create: [{ title: "Alpha" }, { title: "Beta" }, { title: "Gamma" }, { title: "Master", tier: AchievementTier.PLATINUM }] },
+      },
+    });
+    useDeps(sonyWith({
+      titles: [psnTitle("NPWR30_00", "Known Quest", ["PS4"])],
+      trophies: { NPWR30_00: [trophy(0, "Master", "platinum"), trophy(1, "Alpha"), trophy(2, "Beta"), trophy(3, "Gamma")] },
+      earned: { NPWR30_00: [{ trophyId: 1, earnedAt: t1 }] },
+    }).psn);
+    await previewPlayStation(prisma, psnDeps()!, after);
+    const mapped = await syncPlayStation(prisma, psnDeps()!, after, ["NPWR30_00"]);
+    check("sync: maps onto a curated PlayStation list by title", [await prisma.achievementSet.count({ where: { gameId: curated.game.id } }), "games" in mapped ? mapped.games[0]?.ticked : null], [1, 1]);
+
+    await catalogGame("Busy One", ["ps4"]);
+    await catalogGame("Busy Two", ["ps4"]);
+    await catalogGame("Busy Three", ["ps4"]);
+    useDeps(sonyWith({
+      titles: [psnTitle("NPWR41_00", "Busy One", ["PS4"]), psnTitle("NPWR42_00", "Busy Two", ["PS4"]), psnTitle("NPWR43_00", "Busy Three", ["PS4"])],
+      failEarned: { NPWR42_00: new PsnBusyError("slow down") },
+    }).psn);
+    await previewPlayStation(prisma, psnDeps()!, after);
+    const busy = await syncPlayStation(prisma, psnDeps()!, after, ["NPWR41_00", "NPWR42_00", "NPWR43_00"]);
+    check("sync: Sony saying slow down stops the batch", "games" in busy ? busy.games.map((g) => g.error) : null, [
+      null, "PlayStation is busy right now. Try again in a few minutes.", "PlayStation is busy right now. Try again in a few minutes.",
+    ]);
+    check("sync: refused when not linked", message(await syncPlayStation(prisma, psnDeps()!, await newUser(), ["NPWR41_00"])), "Link PlayStation first.");
+  }
+
+  console.log("PlayStation GraphQL");
+  {
+    const u = await prisma.user.create({ data: { supabaseId: `psn-user-${n()}`, psnAccountId: "acct-graph", psnOnlineId: "Syncer", psnSyncedAt: new Date("2026-12-10T00:00:00Z") } });
+    const other = await newUser();
+    const release = await catalogGame("Graph Quest", ["ps5"]);
+    useDeps(sonyWith({ titles: [psnTitle("NPWR50_00", "Graph Quest", ["PS5"])] }).psn);
+    check("graphql: the preview needs a signed-in user", await gql(null, "{ playStationSyncPreview { status } }").then(() => null, (error: Error) => error.message), "Sign in to do that.");
+    const preview = await gql<{ playStationSyncPreview: unknown }>(u, "{ playStationSyncPreview { status games { id release { id } } unmatched { id } } }");
+    check("graphql: the preview carries its releases", preview.playStationSyncPreview, { status: "READY", games: [{ id: "NPWR50_00", release: { id: release.releases.ps5!.id } }], unmatched: [] });
+    const synced = await gql<{ syncPlayStationGames: unknown }>(u, `mutation { syncPlayStationGames(ids: ["NPWR50_00"]) { success error { message } games { id ticked } } }`);
+    check("graphql: syncPlayStationGames imports", synced.syncPlayStationGames, { success: true, error: null, games: [{ id: "NPWR50_00", ticked: 0 }] });
+    const seen = async (viewer: User) => (await gql<{ user: { playStationSyncedAt: string | null } }>(viewer, `{ user(id: "${u.id}") { playStationSyncedAt } }`)).user.playStationSyncedAt;
+    check("graphql: playStationSyncedAt is only for the user themself", [(await seen(u)) !== null, await seen(other)], [true, null]);
   }
 } finally {
   setPsnDeps(null);

@@ -162,6 +162,11 @@ builder.prismaObject("User", {
       nullable: true,
       resolve: (user, _args, ctx) => (ctx.user?.id === user.id ? user.psnOnlineId : null),
     }),
+    playStationSyncedAt: t.field({
+      type: "DateTime",
+      nullable: true,
+      resolve: (user, _args, ctx) => (ctx.user?.id === user.id ? user.psnSyncedAt : null),
+    }),
     // Public, like the trophies and runs on a profile
     trophyCount: t.int({
       nullable: false,
