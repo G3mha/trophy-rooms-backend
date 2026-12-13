@@ -504,6 +504,11 @@ If Task 1's gate stopped Xbox, Task 3 becomes `4_psn_sync` with `ExternalAchieve
   - Matching walks the title's platforms in order and needs exactly one Game on the first platform that has any (Resident Evil 2's remake over the 1998 original), and retries a name without a trailing platform tag ("FIFA 21 Xbox One").
 - **Match rate:** 17 of 32 Xbox and PC titles. 7 of the 15 unmatched are Xbox 360 titles; the rest are a demo, an app hub, and titles the local catalog has under another name or not at all.
 
-### PlayStation (Task 2)
+### PlayStation (Task 2, 2026-12-13)
 
-(Waiting for the owner's Online ID.)
+- **Reading account:** signs in from its NPSSO. Access tokens last 1 hour, refresh tokens 10 days.
+- **Gate passed, with a fix.** About Me is readable for another account, but only through `getProfileFromUserName` (by Online ID). `getProfileFromAccountId` returned the Online ID with About Me empty while the text was set. `verifyPlayStationLink` now reads by Online ID and checks the profile's account ID is still the one the code was issued for (commit below).
+- **Titles:** 77 on the owner's account: 69 PS4, 2 PS5, 4 Vita, 2 "PS3,PSVITA,PS4". Services `trophy` (75) and `trophy2` (2). `lastUpdatedDateTime` present on every title.
+- **Trophies:** groups come back named (Watch Dogs: base and "Bad Blood"; Alan Wake II: base, "Night Springs", "The Lake House"). Hidden trophies carry their real name and detail. Earned trophies carry dates.
+- **Match rate:** 54 of 77, then 59 after matching "<game> Trophies" lists to their game. The rest carry edition names ("The Witcher 3: Wild Hunt – Complete Edition", "Minecraft: PlayStation®4 Edition"), are ambiguous in the local catalog (Resident Evil 2 has two Games on PS4), or aren't in it.
+- **Not checked:** the error for a private trophy list (the owner's list is public) and Sony's rate limit. Both are matched by code 2240526 and message text in `src/lib/psn/api.ts`.
