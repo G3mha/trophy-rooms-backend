@@ -4,6 +4,7 @@ import { schema } from "./schema/index.js";
 import { createContext } from "./context.js";
 import { logger } from "./lib/logger.js";
 import { handleSteamBridge } from "./lib/steam-bridge.js";
+import { handleXboxBridge } from "./lib/xbox-bridge.js";
 
 // Parse CORS origins from environment
 function getCorsOrigins(): string[] {
@@ -29,10 +30,10 @@ const disableIntrospection: Plugin = {
   },
 };
 
-// Sign in with Steam's OAuth routes for Supabase, outside GraphQL
+// Sign in with Steam's and Xbox's OAuth routes for Supabase, outside GraphQL
 const steamBridge: Plugin = {
   async onRequest({ request, url, endResponse }) {
-    const response = await handleSteamBridge(request, url);
+    const response = (await handleSteamBridge(request, url)) ?? (await handleXboxBridge(request, url));
     if (response) endResponse(response);
   },
 };

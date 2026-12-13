@@ -14,6 +14,7 @@ process.env.XBOX_CLIENT_ID = "client-id";
 process.env.XBOX_CLIENT_SECRET = "client-secret";
 
 const auth = await import("../src/lib/xbox/auth.js");
+const bridge = await import("../src/lib/xbox-bridge.js");
 
 const failures: string[] = [];
 let passed = 0;
@@ -121,6 +122,65 @@ await check("tokens are kept an hour at most, and never past Xbox's own expiry",
   assert.deepEqual(kept.map(([key, , seconds]) => [key, seconds]), [["xbox-token:x30", 1800], ["xbox-token:x180", 3600]]);
   assert.equal((await auth.loadXboxToken(redis, "x30"))?.xuid, "x30");
   assert.equal(await auth.loadXboxToken(redis, "nobody"), null);
+});
+
+console.log("Xbox bridge");
+
+const CALLBACK = "https://project.supabase.co/auth/v1/callback";
+const authorizeQuery = (overrides: Record<string, string | null> = {}) => {
+  const query = new URLSearchParams({
+    client_id: "supabase",
+    response_type: "code",
+    redirect_uri: CALLBACK,
+    code_challenge_method: "S256",
+    code_challenge: "challenge",
+    state: "supabase-state",
+  });
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === null) query.delete(key);
+    else query.set(key, value);
+  }
+  return query;
+};
+
+await check("an authorize request from Supabase is read", () => {
+  assert.deepEqual(bridge.readAuthorizeRequest(authorizeQuery(), CALLBACK), { state: "supabase-state", codeChallenge: "challenge" });
+});
+
+await check("authorize refuses another client, another redirect, no state and plain PKCE", () => {
+  for (const overrides of [{ client_id: "other" }, { redirect_uri: "https://evil.example/callback" }, { state: null }, { code_challenge_method: "plain" }, { code_challenge: null }]) {
+    assert.equal(bridge.readAuthorizeRequest(authorizeQuery(overrides), CALLBACK), null, JSON.stringify(overrides));
+  }
+});
+
+await check("connect returns only to the Sync page or the app", () => {
+  assert.equal(bridge.connectTarget("web", "https://trophyrooms.org")?.toString(), "https://trophyrooms.org/sync/xbox");
+  assert.equal(bridge.connectTarget("ios", "https://trophyrooms.org")?.toString(), "trophyrooms://xbox-sync");
+  assert.equal(bridge.connectTarget("https://evil.example", "https://trophyrooms.org"), null);
+  assert.equal(bridge.connectTarget(null, "https://trophyrooms.org"), null);
+  assert.equal(bridge.connectTarget("web", "https://trophyrooms.org", "child_account")?.toString(), "https://trophyrooms.org/sync/xbox?error=child_account");
+});
+
+await check("the Sync page is on the first frontend URL when there are several", () => {
+  assert.equal(bridge.frontendUrlFrom("https://trophyrooms.org, https://www.trophyrooms.org"), "https://trophyrooms.org");
+  assert.equal(bridge.frontendUrlFrom(undefined), "http://localhost:3000");
+});
+
+await check("each refusal has a code and a sentence for people", () => {
+  assert.deepEqual(
+    (["NO_XBOX_PROFILE", "CHILD_ACCOUNT", "CANCELLED"] as const).map((reason) => bridge.accountErrorFor(reason)),
+    [
+      { code: "no_xbox_profile", description: "Your Microsoft account has no Xbox profile." },
+      { code: "child_account", description: "Xbox needs a parent’s permission for this account." },
+      { code: "cancelled", description: "Xbox sign-in was cancelled." },
+    ]
+  );
+});
+
+await check("other routes aren't the bridge's", async () => {
+  for (const path of ["/auth/steam/authorize", "/graphql", "/auth/xbox/elsewhere"]) {
+    assert.equal(await bridge.handleXboxBridge(new Request(`https://api.example${path}`), new URL(`https://api.example${path}`)), null, path);
+  }
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed`);
