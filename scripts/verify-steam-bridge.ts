@@ -8,7 +8,8 @@
  */
 
 import assert from "node:assert/strict";
-import { parseSteamProfileXml, pkceMatches, readClientSecret, readSteamId } from "../src/lib/steam-bridge.js";
+import { pkceMatches, readClientSecret } from "../src/lib/bridge-helpers.js";
+import { parseSteamProfileXml, readSteamId } from "../src/lib/steam-bridge.js";
 
 const RETURN_TO = "https://api.trophyrooms.org/auth/steam/return?flow=abc";
 const CLAIMED_ID = "https://steamcommunity.com/openid/id/76561197960287930";
