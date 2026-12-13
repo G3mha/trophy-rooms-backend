@@ -53,6 +53,11 @@ try {
 
   await prisma.$executeRawUnsafe("delete from shiny_radar.profiles");
   check("profile unpublished: no link", await urlSeenBy(null), null);
+
+  // A table that can't be read (here, a renamed column) is no link, not an error
+  await prisma.$executeRawUnsafe(`insert into shiny_radar.profiles values ('${SUPABASE_ID}', 'ash_ketchum')`);
+  await prisma.$executeRawUnsafe("alter table shiny_radar.profiles rename column username to handle");
+  check("lookup fails: no link, and the profile still loads", await urlSeenBy(null), null);
 } finally {
   await prisma.$executeRawUnsafe("drop schema if exists shiny_radar cascade");
 }
