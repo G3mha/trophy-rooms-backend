@@ -5,6 +5,7 @@ import { signAvatarUrl } from "../../lib/supabase.js";
 import { showcaseEligibleWhere } from "../../lib/profile.js";
 import { publicSetWhere } from "../../lib/achievement-visibility.js";
 import { isBlockedByMe } from "../../lib/moderation.js";
+import { shinyRadarProfileUrl } from "../../lib/shiny-radar.js";
 import { gatingSetsWhere, notPlatinum } from "../../lib/trophies.js";
 import { ShowcaseListEnum } from "./profile.js";
 
@@ -144,6 +145,12 @@ builder.prismaObject("User", {
     // shinyRadarUrl.
     linkShinyRadar: t.boolean({
       resolve: (user, _args, ctx) => ctx.user?.id === user.id && user.linkShinyRadar,
+    }),
+    // Public, but only when the person turned the link on and has a Shiny
+    // Radar profile
+    shinyRadarUrl: t.string({
+      nullable: true,
+      resolve: (user, _args, ctx) => (user.linkShinyRadar ? shinyRadarProfileUrl(ctx.prisma, user.supabaseId) : null),
     }),
     // Public, like the trophies and runs on a profile
     trophyCount: t.int({

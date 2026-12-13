@@ -12,3 +12,14 @@ export async function usesShinyRadar(prisma: PrismaClient, supabaseId: string): 
     select exists(select 1 from shiny_radar.accounts where user_id = ${supabaseId}::uuid) as found`;
   return row?.found ?? false;
 }
+
+/// The address of this login's public Shiny Radar profile, or null when they
+/// haven't published one (or the database has no such schema).
+export async function shinyRadarProfileUrl(prisma: PrismaClient, supabaseId: string): Promise<string | null> {
+  const [table] = await prisma.$queryRaw<{ present: boolean }[]>`
+    select to_regclass('shiny_radar.profiles') is not null as present`;
+  if (!table?.present) return null;
+  const [row] = await prisma.$queryRaw<{ username: string }[]>`
+    select username from shiny_radar.profiles where user_id = ${supabaseId}::uuid`;
+  return row ? `https://shinyradar.org/u/${encodeURIComponent(row.username)}` : null;
+}
