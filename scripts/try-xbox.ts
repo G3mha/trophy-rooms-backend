@@ -4,12 +4,14 @@
  * token and no XUID. Reads local trophy_dev to count matches and writes
  * nothing.
  *
- *   npx tsx scripts/try-xbox.ts [--out <dir>]
+ *   npx tsx scripts/try-xbox.ts [--out <dir>] [--sync <email>]
  *
  * Needs XBOX_CLIENT_ID and XBOX_CLIENT_SECRET in .env, and the Entra app's
  * redirect URI http://localhost:4400/callback. --out saves the raw title
  * history and one title's achievements (XUID replaced) for building
  * fixtures. Keep that folder outside the repo: it holds your game history.
+ * --sync then previews and syncs every matched game for the user with that
+ * email in local trophy_dev, ten at a time (it refuses any other database).
  */
 import "dotenv/config";
 import { randomBytes } from "node:crypto";
@@ -18,6 +20,9 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { matchTitles, platformSlugs, XBOX_PLATFORMS } from "../src/lib/console-sync/match.js";
+import { memoryConsoleStore } from "../src/lib/console-sync/store.js";
+import { xboxApi } from "../src/lib/xbox/api.js";
+import { previewXbox, setXboxSyncDeps, syncXbox, xboxSyncDeps } from "../src/lib/xbox/sync.js";
 
 const PORT = 4400;
 const REDIRECT = `http://localhost:${PORT}/callback`;
@@ -29,8 +34,12 @@ function need(name: string): string {
   return value;
 }
 
-const outIndex = process.argv.indexOf("--out");
-const outDir = outIndex > 0 ? process.argv[outIndex + 1] : undefined;
+const arg = (name: string) => {
+  const index = process.argv.indexOf(name);
+  return index > 0 ? process.argv[index + 1] : undefined;
+};
+const outDir = arg("--out");
+const syncEmail = arg("--sync");
 const clientId = need("XBOX_CLIENT_ID");
 const clientSecret = need("XBOX_CLIENT_SECRET");
 
@@ -155,4 +164,31 @@ const matched = await matchTitles(prisma, games.map((t) => ({ id: t.titleId, nam
 const unmatched = games.filter((t) => !matched.has(t.titleId));
 console.log(`\nMatches in ${db}: ${matched.size} of ${games.length} games`);
 for (const t of unmatched.slice(0, 40)) console.log(` unmatched: ${t.name} ${JSON.stringify(t.devices)}`);
+
+if (syncEmail) {
+  const target = new URL(process.env.DATABASE_URL ?? "postgresql://invalid");
+  if (target.host !== "127.0.0.1:5499" || target.pathname !== "/trophy_dev" || db !== "trophy_dev") throw new Error("--sync only runs against trophy_dev on 127.0.0.1:5499");
+  const user = await prisma.user.findUniqueOrThrow({ where: { email: syncEmail }, select: { id: true, supabaseId: true } });
+  const token = { xuid, gamertag: String(claims.gtg), uhs: String(claims.uhs), xsts: String(xsts.Token), expiresAt: new Date(String(xsts.NotAfter)).toISOString() };
+  setXboxSyncDeps({ xbox: xboxApi, xuidFor: async () => xuid, loadToken: async (id) => (id === xuid ? token : null), store: memoryConsoleStore() });
+  const syncXboxDeps = xboxSyncDeps()!;
+  const preview = await previewXbox(prisma, syncXboxDeps, user);
+  console.log(`\nSync preview: ${preview.status}, ${preview.games.length} matched, ${preview.unmatched.length} unmatched`);
+  const totals = { imported: 0, ticked: 0, trophies: 0, failed: 0 };
+  for (let i = 0; i < preview.games.length; i += 10) {
+    const result = await syncXbox(prisma, syncXboxDeps, user, preview.games.slice(i, i + 10).map((g) => g.id));
+    if ("error" in result) throw new Error(result.error.message);
+    for (const game of result.games) {
+      if (game.error) {
+        totals.failed++;
+        console.log(` failed: ${game.id} ${game.error}`);
+        continue;
+      }
+      totals.imported++;
+      totals.ticked += game.ticked;
+      if (game.trophyEarned) totals.trophies++;
+    }
+  }
+  console.log("Sync:", JSON.stringify(totals));
+}
 await prisma.$disconnect();

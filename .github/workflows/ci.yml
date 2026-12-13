@@ -121,3 +121,9 @@ jobs:
 
       - name: Run verify-console-sync
         run: npx tsx scripts/verify-console-sync.ts
+
+      - name: Run verify-xbox-sync
+        run: npx tsx scripts/verify-xbox-sync.ts
+
+      - name: Run verify-xbox-bridge
+        run: npx tsx scripts/verify-xbox-bridge.ts
