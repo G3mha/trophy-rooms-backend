@@ -1524,6 +1524,20 @@ export const games: CuratedGame[] = [
       { platform: "gba", igdbId: 192277, dates: { NORTH_AMERICA: "2001-06-11", EUROPE: "2001-06-22" } },
     ],
   },
+  // Marvel Heroes (#50867) has 7 IGDB ratings, under the import's PC bar of 25, so no import makes it. Its port Marvel
+  // Heroes Omega (#28080, PS4 and Xbox One, 2017-06-20) is on PlayStation trophy lists, and import-game-relations.ts adds
+  // it as the "Omega" Edition once the Game exists. Dates are IGDB's worldwide ones (fetched 2026-12-13)
+  {
+    game: "marvel-heroes",
+    igdbId: 50867,
+    igdbSlug: "marvel-heroes",
+    title: "Marvel Heroes",
+    firstReleaseDate: "2013-06-04",
+    releases: [
+      { platform: "pc", igdbId: 50867, dates: { WORLDWIDE: "2013-06-04" } },
+      { platform: "macos", igdbId: 50867, dates: { WORLDWIDE: "2014-06-24" } },
+    ],
+  },
 ];
 
 export const relations: CuratedRelation[] = [
