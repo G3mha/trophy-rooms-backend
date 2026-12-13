@@ -12,13 +12,15 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import { PlatformKind } from "@prisma/client";
+import { AchievementSetType, AchievementSetVisibility, AchievementTier, ExternalSource, PlatformKind } from "@prisma/client";
 import { check, finish, prisma, resetDatabase } from "./lib/verify.js";
 
 const { memoryConsoleStore, previewGames } = await import("../src/lib/console-sync/store.js");
 const { matchTitles } = await import("../src/lib/console-sync/match.js");
 const { normalizeForSearch } = await import("../src/lib/normalize-search.js");
+const { ensureExternalLists } = await import("../src/lib/console-sync/lists.js");
 type ConsoleEntry = import("../src/lib/console-sync/store.js").ConsoleEntry;
+type ExternalList = import("../src/lib/console-sync/lists.js").ExternalList;
 
 let counter = 0;
 const n = () => ++counter;
@@ -50,6 +52,57 @@ async function otherEditionRelease(gameId: string, slug: string) {
   const id = n();
   const edition = await prisma.edition.create({ data: { gameId, name: `Deluxe ${id}`, slug: `deluxe-${id}` } });
   return prisma.release.create({ data: { editionId: edition.id, platformId: (await platform(slug)).id } });
+}
+
+/** An incoming achievement. */
+const ach = (externalId: string, title: string, tier: AchievementTier = AchievementTier.BRONZE) => ({
+  externalId, title, description: `About ${title}`, iconUrl: `https://img.example/${externalId}.png`, tier,
+});
+/** An incoming list titled `title`, its IDs `<titleId>:1`, `<titleId>:2`… */
+const incoming = (titleId: string, titles: string[], title = "Xbox Achievements", countsTowardTrophy = true): ExternalList => ({
+  title, countsTowardTrophy, achievements: titles.map((t, i) => ach(`${titleId}:${i + 1}`, t)),
+});
+/** The release as ensureExternalLists takes it. */
+const target = (g: Awaited<ReturnType<typeof gameOn>>, slug: string) => ({ id: g.releases[slug]!.id, gameId: g.game.id, platformName: `Platform ${slug}` });
+
+/** A curated OFFICIAL list on these releases, plus a Platinum on request. */
+async function curated(gameId: string, releaseIds: string[], titles: string[], opts: { title?: string; platinum?: string; steam?: boolean } = {}) {
+  return prisma.achievementSet.create({
+    data: {
+      title: opts.title ?? `Curated ${n()}`,
+      gameId,
+      type: AchievementSetType.OFFICIAL,
+      visibility: AchievementSetVisibility.PUBLIC,
+      releases: { connect: releaseIds.map((id) => ({ id })) },
+      achievements: {
+        create: [
+          ...titles.map((title, i) => ({ title, steamApiName: opts.steam ? `STEAM_${i}` : undefined })),
+          ...(opts.platinum ? [{ title: opts.platinum, tier: AchievementTier.PLATINUM }] : []),
+        ],
+      },
+    },
+  });
+}
+
+/** Every list of a Game with its achievements and their external IDs, sorted for comparing. */
+async function listsOf(gameId: string) {
+  const sets = await prisma.achievementSet.findMany({
+    where: { gameId },
+    orderBy: { createdAt: "asc" },
+    select: {
+      title: true,
+      type: true,
+      visibility: true,
+      countsTowardTrophy: true,
+      createdByUserId: true,
+      releases: { select: { id: true } },
+      achievements: { select: { title: true, tier: true, externalIds: { select: { source: true, externalId: true } } }, orderBy: { title: "asc" } },
+    },
+  });
+  return sets.map((set) => ({
+    ...set,
+    achievements: set.achievements.map((a) => ({ title: a.title, tier: a.tier, ids: a.externalIds.map((x) => `${x.source} ${x.externalId}`).sort() })),
+  }));
 }
 
 const entry = (id: string, releaseId: string, lastPlayedAt: string | null): ConsoleEntry => ({
@@ -108,6 +161,101 @@ try {
     check("match: no release on a candidate platform", matched.has("gears"), false);
     check("match: no candidate platforms", matched.has("nowhere"), false);
     check("match: unknown title", matched.has("unknown"), false);
+  }
+
+  console.log("Lists");
+  {
+    const created = await gameOn("Created", ["xbox-series"]);
+    await ensureExternalLists(prisma, ExternalSource.XBOX, target(created, "xbox-series"), [incoming("100", ["Alpha", "Same", "Same"])]);
+    const [list] = await listsOf(created.game.id);
+    check(
+      "lists: create",
+      { ...list, releases: list?.releases.map((r) => r.id) },
+      {
+        title: "Xbox Achievements",
+        type: AchievementSetType.OFFICIAL,
+        visibility: AchievementSetVisibility.PUBLIC,
+        countsTowardTrophy: true,
+        createdByUserId: null,
+        releases: [created.releases["xbox-series"]!.id],
+        achievements: [
+          { title: "Alpha", tier: AchievementTier.BRONZE, ids: ["XBOX 100:1"] },
+          { title: "Same", tier: AchievementTier.BRONZE, ids: ["XBOX 100:2"] },
+          { title: "Same (100:3)", tier: AchievementTier.BRONZE, ids: ["XBOX 100:3"] },
+        ],
+      }
+    );
+
+    await ensureExternalLists(prisma, ExternalSource.XBOX, target(created, "xbox-series"), [incoming("100", ["Alpha", "Same", "Same", "Delta"])]);
+    check("lists: append to a sync-created list", (await listsOf(created.game.id)).map((l) => l.achievements.map((a) => a.ids[0])), [["XBOX 100:1", "XBOX 100:4", "XBOX 100:2", "XBOX 100:3"]]);
+
+    const ps = await gameOn("Grouped", ["ps5"]);
+    await ensureExternalLists(prisma, ExternalSource.PSN, target(ps, "ps5"), [
+      { title: "PlayStation Trophies", countsTowardTrophy: true, achievements: [ach("NPWR1_00:0", "Everything", AchievementTier.PLATINUM), ach("NPWR1_00:1", "Start", AchievementTier.GOLD)] },
+      { title: "The Expansion", countsTowardTrophy: false, achievements: [ach("NPWR1_00:2", "Extra")] },
+    ]);
+    check(
+      "lists: PlayStation groups",
+      (await listsOf(ps.game.id)).map((l) => [l.title, l.countsTowardTrophy, l.achievements.map((a) => `${a.title} ${a.tier} ${a.ids.join()}`)]),
+      [
+        ["PlayStation Trophies", true, ["Everything PLATINUM PSN NPWR1_00:0", "Start GOLD PSN NPWR1_00:1"]],
+        ["The Expansion", false, ["Extra BRONZE PSN NPWR1_00:2"]],
+      ]
+    );
+
+    const mapped = await gameOn("Mapped", ["xbox-one"]);
+    await curated(mapped.game.id, [mapped.releases["xbox-one"]!.id], ["One", "Two", "Three", "Four"], { title: "Curated", platinum: "Platinum" });
+    await ensureExternalLists(prisma, ExternalSource.XBOX, target(mapped, "xbox-one"), [incoming("200", ["One", "Two", "Three", "Zed"])]);
+    check(
+      "lists: map when at least half match",
+      (await listsOf(mapped.game.id)).map((l) => [l.title, l.achievements.map((a) => `${a.title}=${a.ids.join()}`)]),
+      [["Curated", ["Four=", "One=XBOX 200:1", "Platinum=", "Three=XBOX 200:3", "Two=XBOX 200:2"]]]
+    );
+    await ensureExternalLists(prisma, ExternalSource.XBOX, target(mapped, "xbox-one"), [incoming("200", ["One", "Two", "Three", "Zed", "Five"])]);
+    check("lists: a mapped curated list only logs what's missing", (await listsOf(mapped.game.id)).map((l) => l.achievements.length), [5]);
+
+    const few = await gameOn("Few", ["xbox-one"]);
+    await curated(few.game.id, [few.releases["xbox-one"]!.id], ["One", "Two", "Three", "Four"], { title: "Curated" });
+    await ensureExternalLists(prisma, ExternalSource.XBOX, target(few, "xbox-one"), [incoming("300", ["One", "X", "Y", "Z"])]);
+    check("lists: create when under half match", (await listsOf(few.game.id)).map((l) => l.title), ["Curated", "Xbox Achievements"]);
+
+    const plat = await gameOn("Plat", ["xbox-one"]);
+    await curated(plat.game.id, [plat.releases["xbox-one"]!.id], ["Alpha", "Beta"], { title: "Curated", platinum: "Master" });
+    await ensureExternalLists(prisma, ExternalSource.XBOX, target(plat, "xbox-one"), [incoming("400", ["Alpha", "Beta", "Master"])]);
+    check(
+      "lists: our Platinum is never mapped",
+      (await listsOf(plat.game.id)).map((l) => l.achievements.map((a) => `${a.title}=${a.ids.join()}`)),
+      [["Alpha=XBOX 400:1", "Beta=XBOX 400:2", "Master="]]
+    );
+
+    const twice = await gameOn("Twice", ["ps4", "ps5"]);
+    await ensureExternalLists(prisma, ExternalSource.PSN, target(twice, "ps4"), [incoming("NPWR4_00", ["Old A", "Old B"], "PlayStation Trophies")]);
+    await ensureExternalLists(prisma, ExternalSource.PSN, target(twice, "ps5"), [incoming("NPWR5_00", ["New A", "New B"], "PlayStation Trophies")]);
+    await ensureExternalLists(prisma, ExternalSource.PSN, target(twice, "ps5"), [incoming("NPWR5_00", ["New A", "New B", "New C"], "PlayStation Trophies")]);
+    check(
+      "lists: a second release gets the platform in the title, and appends to it",
+      (await listsOf(twice.game.id)).map((l) => [l.title, l.achievements.length]),
+      [["PlayStation Trophies", 2], ["PlayStation Trophies (Platform ps5)", 3]]
+    );
+
+    const cross = await gameOn("Cross", ["ps4", "ps5"]);
+    await curated(cross.game.id, [cross.releases.ps4!.id, cross.releases.ps5!.id], ["One", "Two", "Three"], { title: "Curated" });
+    await ensureExternalLists(prisma, ExternalSource.PSN, target(cross, "ps4"), [incoming("NPWR6_00", ["One", "Two", "Three"], "PlayStation Trophies")]);
+    await ensureExternalLists(prisma, ExternalSource.PSN, target(cross, "ps5"), [incoming("NPWR7_00", ["One", "Two", "Three"], "PlayStation Trophies")]);
+    check(
+      "lists: cross-gen maps both versions onto one curated list",
+      (await listsOf(cross.game.id)).map((l) => [l.title, l.achievements.map((a) => `${a.title}=${a.ids.join()}`)]),
+      [["Curated", ["One=PSN NPWR6_00:1,PSN NPWR7_00:1", "Three=PSN NPWR6_00:3,PSN NPWR7_00:3", "Two=PSN NPWR6_00:2,PSN NPWR7_00:2"]]]
+    );
+
+    const steam = await gameOn("Both Stores", ["pc"]);
+    await curated(steam.game.id, [steam.releases.pc!.id], ["Alpha", "Beta", "Gamma"], { title: "Steam Achievements", steam: true });
+    await ensureExternalLists(prisma, ExternalSource.XBOX, target(steam, "pc"), [incoming("500", ["Alpha", "Beta", "Gamma"])]);
+    check("lists: an Xbox PC title maps onto the Steam list", (await listsOf(steam.game.id)).map((l) => [l.title, l.achievements.filter((a) => a.ids.length).length]), [["Steam Achievements", 3]]);
+
+    const racing = await gameOn("Racing", ["xbox-series"]);
+    await Promise.all([1, 2].map(() => ensureExternalLists(prisma, ExternalSource.XBOX, target(racing, "xbox-series"), [incoming("600", ["Lap", "Win"])])));
+    check("lists: two calls at once make one list", (await listsOf(racing.game.id)).map((l) => l.achievements.length), [2]);
   }
 } finally {
   await finish();

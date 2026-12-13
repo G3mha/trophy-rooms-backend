@@ -31,7 +31,7 @@ export function statusFor(game: OwnedGame): RunStatus {
 }
 
 /** Titles for a new list; a repeated display name gets its API name, since titles are unique per list. */
-export function listTitles(steam: SchemaAchievement[]): string[] {
+export function listTitles(steam: Array<Pick<SchemaAchievement, "apiName" | "displayName">>): string[] {
   const seen = new Set<string>();
   return steam.map(({ apiName, displayName }) => {
     const title = seen.has(displayName) ? `${displayName} (${apiName})` : displayName;
@@ -46,7 +46,7 @@ export function listTitles(steam: SchemaAchievement[]): string[] {
  * A title with no letters or digits (an all-Japanese one) never matches.
  */
 export function matchByTitle(
-  steam: SchemaAchievement[],
+  steam: Array<Pick<SchemaAchievement, "apiName" | "displayName">>,
   ours: Array<{ id: string; title: string }>
 ): { byApiName: Map<string, string>; unmatched: string[] } {
   const byKey = new Map<string, string>();

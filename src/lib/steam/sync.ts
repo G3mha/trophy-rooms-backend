@@ -246,8 +246,12 @@ async function importApp(db: PrismaClient, deps: SyncDeps, user: SyncUser, steam
   );
 }
 
-/** Serializes Steam writes for one release: its product, and its list. */
-async function lockRelease(tx: Prisma.TransactionClient, releaseId: string): Promise<void> {
+/**
+ * Serializes sync writes for one release: its product, and its lists. Xbox
+ * and PlayStation sync take it too, since an Xbox PC title lands on the same
+ * `pc` release as Steam.
+ */
+export async function lockRelease(tx: Prisma.TransactionClient, releaseId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`steam:${releaseId}`}))`;
 }
 
