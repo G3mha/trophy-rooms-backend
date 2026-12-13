@@ -162,6 +162,25 @@ try {
     check("match: no release on a candidate platform", matched.has("gears"), false);
     check("match: no candidate platforms", matched.has("nowhere"), false);
     check("match: unknown title", matched.has("unknown"), false);
+
+    const original = await gameOn("Resident Evil 2", ["pc"]);
+    const remake = await gameOn("Resident Evil 2", ["pc", "xbox-series"]);
+    const fifa = await gameOn("FIFA 21", ["xbox-one"]);
+    const re3 = await gameOn("Resident Evil 3", ["pc"]);
+    const both = await gameOn("Spider Game", ["ps4", "ps5"]);
+    const walked = await matchTitles(prisma, [
+      { id: "re2-xbox", name: "RESIDENT EVIL 2", platforms: ["xbox-series", "xbox-one", "pc"] },
+      { id: "re2-pc", name: "RESIDENT EVIL 2", platforms: ["pc"] },
+      { id: "fifa", name: "FIFA 21 Xbox One", platforms: ["xbox-series", "xbox-one"] },
+      { id: "re3", name: "RESIDENT EVIL 3 for Windows", platforms: ["pc"] },
+      { id: "spider", name: "Spider Game PS4 & PS5", platforms: ["ps5", "ps4"] },
+      { id: "spider-paren", name: "Spider Game (PS4)", platforms: ["ps4"] },
+    ]);
+    check("match: platforms are walked in order, and the only Game on the first one wins", walked.get("re2-xbox"), remake.releases["xbox-series"]!.id);
+    check("match: two Games on the same platform still never guess", [walked.has("re2-pc"), original.releases.pc !== undefined], [false, true]);
+    check("match: a platform tag on the name is ignored", [walked.get("fifa"), walked.get("re3"), walked.get("spider"), walked.get("spider-paren")], [
+      fifa.releases["xbox-one"]!.id, re3.releases.pc!.id, both.releases.ps5!.id, both.releases.ps4!.id,
+    ]);
   }
 
   console.log("Lists");
