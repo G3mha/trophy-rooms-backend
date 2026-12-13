@@ -88,18 +88,28 @@ export async function supabaseUserExists(supabaseId: string): Promise<boolean> {
   }
 }
 
-/// The SteamID64 of a user's Steam identity ("custom:steam", whose `sub`
-/// is the SteamID), or null when they have none.
-export function steamIdFromIdentities(
-  identities: Array<{ provider: string; identity_data?: { sub?: unknown } }> | undefined
-): string | null {
-  const sub = identities?.find((identity) => identity.provider === "custom:steam")?.identity_data?.sub;
-  return typeof sub === "string" && /^\d{17}$/.test(sub) ? sub : null;
+type Identities = Array<{ provider: string; identity_data?: { sub?: unknown } }> | undefined;
+
+/// The `sub` of a user's identity with this provider when it fits `pattern`, else null.
+function subFromIdentities(identities: Identities, provider: string, pattern: RegExp): string | null {
+  const sub = identities?.find((identity) => identity.provider === provider)?.identity_data?.sub;
+  return typeof sub === "string" && pattern.test(sub) ? sub : null;
 }
 
-/// The SteamID64 linked to a Supabase user, read from the admin API. Null
-/// when they have no Steam identity or Supabase can't answer.
-export async function steamIdFor(supabaseId: string): Promise<string | null> {
+/// The SteamID64 of a user's Steam identity ("custom:steam", whose `sub`
+/// is the SteamID), or null when they have none.
+export function steamIdFromIdentities(identities: Identities): string | null {
+  return subFromIdentities(identities, "custom:steam", /^\d{17}$/);
+}
+
+/// The XUID of a user's Xbox identity ("custom:xbox", whose `sub` is the
+/// XUID), or null when they have none.
+export function xuidFromIdentities(identities: Identities): string | null {
+  return subFromIdentities(identities, "custom:xbox", /^\d+$/);
+}
+
+/// A Supabase user's identities from the admin API, or null when Supabase can't answer.
+async function identitiesFor(supabaseId: string): Promise<Identities | null> {
   const response = await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${supabaseId}`, {
     headers: adminHeaders,
     signal: AbortSignal.timeout(10_000),
@@ -108,8 +118,19 @@ export async function steamIdFor(supabaseId: string): Promise<string | null> {
     logger.warn({ status: response.status, supabaseId }, "Could not read Supabase identities");
     return null;
   }
-  const user = (await response.json()) as { identities?: Parameters<typeof steamIdFromIdentities>[0] };
-  return steamIdFromIdentities(user.identities);
+  return ((await response.json()) as { identities?: Identities }).identities;
+}
+
+/// The SteamID64 linked to a Supabase user, read from the admin API. Null
+/// when they have no Steam identity or Supabase can't answer.
+export async function steamIdFor(supabaseId: string): Promise<string | null> {
+  return steamIdFromIdentities((await identitiesFor(supabaseId)) ?? undefined);
+}
+
+/// The XUID linked to a Supabase user, read from the admin API. Null when
+/// they have no Xbox identity or Supabase can't answer.
+export async function xuidFor(supabaseId: string): Promise<string | null> {
+  return xuidFromIdentities((await identitiesFor(supabaseId)) ?? undefined);
 }
 
 /// Ends every session of the token's user, on all devices. False when
