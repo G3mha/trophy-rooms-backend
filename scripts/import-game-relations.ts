@@ -6,9 +6,11 @@
  *   original. A remake the platform import didn't bring in goes through its
  *   filters and creation here (so do the remakes of those); one that fails
  *   them is reported.
- * - Remasters and ports are Releases of the original Game. One the platform
- *   import made a Game of its own is folded in: its Releases move under an
- *   Edition of the original and its Game is deleted. A Game older than the
+ * - Remasters, ports and expanded games (Ultimate Marvel vs. Capcom 3) are
+ *   Releases of the original Game. A remaster or port the platform import
+ *   made a Game of its own is folded in: its Releases move under an Edition
+ *   of the original and its Game is deleted. An expanded game that is a Game
+ *   of its own stays one. A Game older than the
  *   original, or one anything hangs off (runs, copies, products, buylist
  *   items, lists, DLC, relations, showcases), is reported and left alone. A
  *   remaster or port not in the catalog gets Releases on the platforms where
@@ -117,10 +119,12 @@ const getOrSet = <K, V>(map: Map<K, V>, key: K, make: () => V): V => {
   map.set(key, value);
   return value;
 };
+// An expanded game (Ultimate Marvel vs. Capcom 3, FIFA 14's PS4 version) is named like a port
 const remastersAndPorts = (row: IgdbRelatedRow | undefined) =>
   [
     ...(row?.remasters ?? []).map((id) => ({ kind: "remaster" as const, id })),
     ...(row?.ports ?? []).map((id) => ({ kind: "port" as const, id })),
+    ...(row?.expanded_games ?? []).map((id) => ({ kind: "expanded" as const, id })),
   ].sort((a, b) => a.id - b.id);
 
 // ---------------------------------------------------------------------------
@@ -352,7 +356,8 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
     if (!model.games.has(original.id)) continue;
     for (const { kind, id } of remastersAndPorts(related.get(original.igdbId!))) {
       const sourceId = model.gameIdByIgdbId.get(id);
-      if (!sourceId || sourceId === original.id) continue;
+      // An expanded game the catalog has as its own Game was curated that way (Metal Slug XX)
+      if (!sourceId || sourceId === original.id || kind === "expanded") continue;
       const source = model.games.get(sourceId)!;
       const name = details.get(id)?.version_title?.trim() || (kind === "remaster" ? "Remastered" : editionName(source.title, original.title));
       const target = editionOf(model, original.id, name);
@@ -528,7 +533,7 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
             skip(id, "", "not-on-igdb");
           } else if (looksNonRetail(asCandidate(port))) {
             skip(id, port.name, "non-retail");
-          } else if (isCuratedPhysicalExtras(id)) {
+          } else if (isCuratedPhysicalExtras(id) || (kind === "expanded" && isPhysicalExtrasEdition(port.name, game.title, port.version_title))) {
             listExtra("physical-extras", port);
           } else if (isEmulatedReRelease(port.name, game.title, port.version_title)) {
             listExtra("emulated-re-release", port);

@@ -549,10 +549,11 @@ export interface IgdbRelatedRow {
   dlcs?: number[];
   expansions?: number[];
   standalone_expansions?: number[];
+  expanded_games?: number[];
 }
 
 export function fetchRelatedGames(ids: number[]): Promise<IgdbRelatedRow[]> {
-  return fetchGamesByIds<IgdbRelatedRow>(ids, "id, remakes, remasters, ports, dlcs, expansions, standalone_expansions");
+  return fetchGamesByIds<IgdbRelatedRow>(ids, "id, remakes, remasters, ports, dlcs, expansions, standalone_expansions, expanded_games");
 }
 
 /** The game a cover image belongs to, or null when IGDB has no such cover. */
