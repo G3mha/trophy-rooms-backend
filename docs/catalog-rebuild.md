@@ -53,7 +53,7 @@ The script stops at the first step that exits non-zero and names it. Fix the cau
 | 01 | Platforms | `seed-platforms.ts` | Platforms and which devices play which |
 | 02 | Launch dates | `import-platform-release-dates.ts` | One PlatformRelease per platform and region |
 | 03 | Platform games | `import-platform-games.ts --plan-out` | Games, Standard Editions, Releases and ReleaseDates from IGDB |
-| 04 | Game relations | `import-game-relations.ts --extras-out` | Remakes, remasters, ports, editions and DLC from IGDB |
+| 04 | Game relations | `import-game-relations.ts --extras-out` | Remakes, remasters, ports, expanded games, editions and DLC from IGDB |
 | 05 | Curated catalog | `apply-curated-catalog.ts --switch2-plan` | Special and Switch 2 Editions, covers, dates, removals, compilations as Products |
 | 06 | Game relations again | `import-game-relations.ts --extras-out` | The same for the Games step 05 created |
 | 07 | Achievement lists | `import-achievement-lists.ts` | Hand-written and PSN lists |
@@ -83,9 +83,11 @@ Neo Geo (neo-geo)
   skip: 43 (no-shipped-release 36, non-retail 7)
 ```
 
-`create` is a new Game. `join` is a new Release of a Game another platform already brought in. `skip` gives the reasons. The plan CSV has one row per game with its `action` and `reason`. Switch 2 games whose Game is on Switch are `needs-edition-name` rows there, and step 05 names them.
+`create` is a new Game. `join` is a new Release of a Game another platform already brought in. `skip` gives the reasons. The plan CSV has one row per game with its `action` and `reason`. Switch 2 games whose Game is on Switch are `needs-edition-name` rows there, and step 05 names them. PlayStation VR and VR2 games are PS4 and PS5 games, so they come in with those platforms.
 
 ### 04 Game relations
+
+An IGDB expanded game (Ultimate Marvel vs. Capcom 3, FIFA 14 on PS4) is handled like a port: an Edition of the original Game named past the original's name, or the default Edition when the names match. One the catalog already has as a Game of its own, such as curated Metal Slug XX, stays one.
 
 The closing line counts what it wrote (for example `remake-game 3, edition 98, release 303, remake-of 3`). Then come the IGDB entries it skipped, each with its reason (`no-shipped-release`, `below-quality-bar`, `no-catalog-platform`). A skip isn't a failure. Read them for a game you expected to see.
 
