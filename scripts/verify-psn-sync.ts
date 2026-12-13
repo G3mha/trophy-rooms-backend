@@ -12,12 +12,54 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import { check, finish, resetDatabase } from "./lib/verify.js";
+import type { User } from "@prisma/client";
+import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
 
 process.env.PSN_NPSSO = "fake-npsso";
 
 const { psnApi, PsnBusyError, PsnUnavailableError, setPsnClient } = await import("../src/lib/psn/api.js");
 type PsnClient = import("../src/lib/psn/api.js").PsnClient;
+type PsnApi = import("../src/lib/psn/api.js").PsnApi;
+const { memoryLinkStore, startPlayStationLink, unlinkPlayStation, verifyPlayStationLink } = await import("../src/lib/psn/link.js");
+const { memoryConsoleStore } = await import("../src/lib/console-sync/store.js");
+const { setPsnDeps, psnDeps } = await import("../src/lib/psn/deps.js");
+
+let counter = 0;
+const n = () => ++counter;
+const newUser = () => prisma.user.create({ data: { supabaseId: `psn-user-${n()}` } });
+
+/** A fake Sony that knows these profiles, by Online ID; About Me can change between calls. */
+function fakeSony(profiles: Array<{ accountId: string; onlineId: string; aboutMe: string }>, extra: Partial<PsnApi> = {}): PsnApi {
+  return {
+    async profileByOnlineId(onlineId) {
+      return profiles.find((p) => p.onlineId.toLowerCase() === onlineId.toLowerCase()) ?? null;
+    },
+    async profileByAccountId(accountId) {
+      const p = profiles.find((profile) => profile.accountId === accountId);
+      return p ? { onlineId: p.onlineId, aboutMe: p.aboutMe } : null;
+    },
+    async titles() {
+      return [];
+    },
+    async groups() {
+      return [];
+    },
+    async trophies() {
+      return [];
+    },
+    async earned() {
+      return [];
+    },
+    ...extra,
+  };
+}
+
+/** Installs fake deps and returns them. */
+function useDeps(psn: PsnApi) {
+  setPsnDeps({ psn, links: memoryLinkStore(), store: memoryConsoleStore() });
+  return psnDeps()!;
+}
+const message = (result: { error: { message: string } } | object) => ("error" in result ? result.error.message : null);
 
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
 const tokens = (expiresIn = 3600) => ({ accessToken: `access-${Math.random()}`, expiresIn, idToken: "", refreshToken: "refresh", refreshTokenExpiresIn: 5_000_000, scope: "", tokenType: "bearer" });
@@ -131,7 +173,71 @@ try {
     ]));
     check("groups read their names", await psnApi.groups("NPWR1_00", "trophy"), [{ groupId: "default", name: "Base" }, { groupId: "001", name: "The DLC" }]);
   }
+
+  console.log("Linking");
+  {
+    const me = { accountId: "acct-1", onlineId: "Trophy_Hunter", aboutMe: "Hello" };
+    const taken = { accountId: "acct-2", onlineId: "SomeoneElse", aboutMe: "" };
+    const deps = useDeps(fakeSony([me, taken]));
+    const u = await newUser();
+    const other = await newUser();
+    await prisma.user.update({ where: { id: other.id }, data: { psnAccountId: "acct-2", psnOnlineId: "SomeoneElse" } });
+
+    check("link: a malformed Online ID is refused", [message(await startPlayStationLink(prisma, deps, u, "a b")), message(await startPlayStationLink(prisma, deps, u, "x"))], [
+      "Enter your PlayStation Online ID.", "Enter your PlayStation Online ID.",
+    ]);
+    check("link: an unknown Online ID is refused", message(await startPlayStationLink(prisma, deps, u, "Nobody_Here")), "Couldn’t find that PlayStation Online ID.");
+    check("link: an account linked to someone else is refused", message(await startPlayStationLink(prisma, deps, u, "someoneelse")), "That PlayStation account is already linked to another Trophy Rooms account.");
+    check("link: verifying with no code started says it expired", message(await verifyPlayStationLink(prisma, deps, u)), "Your code expired. Start linking again.");
+
+    const started = await startPlayStationLink(prisma, deps, u, " trophy_hunter ");
+    const code = "code" in started ? started.code : "";
+    check("link: the code looks like TR-XXXXXX, and Sony's spelling of the ID comes back", ["onlineId" in started ? started.onlineId : null, /^TR-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/.test(code)], ["Trophy_Hunter", true]);
+    check("link: a profile without the code isn't linked", message(await verifyPlayStationLink(prisma, deps, u)), "Couldn’t find the code in your About Me. Save it on PlayStation, then check again in a minute.");
+    me.aboutMe = `Hello ${code.toLowerCase()} there`;
+    check("link: the code in About Me links the account", message(await verifyPlayStationLink(prisma, deps, u)), null);
+    const linked = await prisma.user.findUniqueOrThrow({ where: { id: u.id } });
+    check("link: the account ID and Online ID are saved", [linked.psnAccountId, linked.psnOnlineId], ["acct-1", "Trophy_Hunter"]);
+    check("link: the code works once", message(await verifyPlayStationLink(prisma, deps, u)), "Your code expired. Start linking again.");
+
+    const tries = await newUser();
+    const someone = { accountId: "acct-3", onlineId: "Persistent", aboutMe: "" };
+    const triesDeps = useDeps(fakeSony([someone]));
+    await startPlayStationLink(prisma, triesDeps, tries, "Persistent");
+    const results: Array<string | null> = [];
+    for (let i = 0; i < 11; i++) results.push(message(await verifyPlayStationLink(prisma, triesDeps, tries)));
+    check("link: ten checks per code, then start again", [results.slice(0, 10).every((r) => r?.startsWith("Couldn’t find the code")), results[10]], [true, "Too many checks. Start linking again."]);
+
+    const shared = { accountId: "acct-4", onlineId: "Shared", aboutMe: "" };
+    const raceDeps = useDeps(fakeSony([shared]));
+    const first = await newUser();
+    const second = await newUser();
+    const a = await startPlayStationLink(prisma, raceDeps, first, "Shared");
+    const b = await startPlayStationLink(prisma, raceDeps, second, "Shared");
+    shared.aboutMe = `${"code" in a ? a.code : ""} ${"code" in b ? b.code : ""}`;
+    check("link: when two people race, the second is told it's taken", [message(await verifyPlayStationLink(prisma, raceDeps, first)), message(await verifyPlayStationLink(prisma, raceDeps, second))], [
+      null, "That PlayStation account is already linked to another Trophy Rooms account.",
+    ]);
+
+    const run = await prisma.run.create({
+      data: { userId: u.id, releaseId: (await prisma.release.create({ data: { edition: { create: { name: "S", slug: `s-${n()}`, isDefault: true, game: { create: { title: "Kept", slug: `kept-${n()}` } } } }, platform: { create: { name: "PS5", slug: `ps5-${n()}`, kind: "CONSOLE" } } } })).id, status: "PLAYING", psnCommunicationId: "NPWR1_00" },
+    });
+    await unlinkPlayStation(prisma, u);
+    const unlinked = await prisma.user.findUniqueOrThrow({ where: { id: u.id } });
+    check("unlink: clears the link and keeps imported runs", [unlinked.psnAccountId, unlinked.psnOnlineId, (await prisma.run.count({ where: { id: run.id } }))], [null, null, 1]);
+
+    await prisma.user.update({ where: { id: u.id }, data: { psnOnlineId: "Trophy_Hunter" } });
+    const seen = async (viewer: User) => (await gql<{ user: { playStationOnlineId: string | null } }>(viewer, `{ user(id: "${u.id}") { playStationOnlineId } }`)).user.playStationOnlineId;
+    check("graphql: playStationOnlineId is only for the user themself", [await seen(u), await seen(other)], ["Trophy_Hunter", null]);
+    useDeps(fakeSony([{ accountId: "acct-9", onlineId: "ViaGraph", aboutMe: "" }]));
+    const viaGraph = await newUser();
+    const startedByGraph = await gql<{ startPlayStationLink: { success: boolean; code: string | null; onlineId: string | null } }>(viaGraph, `mutation { startPlayStationLink(onlineId: "ViaGraph") { success code onlineId error { message } } }`);
+    check("graphql: startPlayStationLink returns the code", [startedByGraph.startPlayStationLink.success, /^TR-/.test(startedByGraph.startPlayStationLink.code ?? ""), startedByGraph.startPlayStationLink.onlineId], [true, true, "ViaGraph"]);
+    const verifiedByGraph = await gql<{ verifyPlayStationLink: { success: boolean; error: { message: string } | null } }>(viaGraph, `mutation { verifyPlayStationLink { success error { message } } }`);
+    check("graphql: verifyPlayStationLink reports the missing code", verifiedByGraph.verifyPlayStationLink.error?.message, "Couldn’t find the code in your About Me. Save it on PlayStation, then check again in a minute.");
+  }
 } finally {
+  setPsnDeps(null);
   setPsnClient(null);
   await finish();
 }

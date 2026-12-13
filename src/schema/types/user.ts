@@ -157,6 +157,11 @@ builder.prismaObject("User", {
       nullable: true,
       resolve: (user, _args, ctx) => (ctx.user?.id === user.id ? user.xboxSyncedAt : null),
     }),
+    playStationOnlineId: t.field({
+      type: "String",
+      nullable: true,
+      resolve: (user, _args, ctx) => (ctx.user?.id === user.id ? user.psnOnlineId : null),
+    }),
     // Public, like the trophies and runs on a profile
     trophyCount: t.int({
       nullable: false,

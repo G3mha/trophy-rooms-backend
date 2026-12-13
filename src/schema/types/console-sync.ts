@@ -73,3 +73,21 @@ export async function withReleases<Status>(db: Prisma.TransactionClient, preview
   const byId = new Map(releases.map((release) => [release.id, release]));
   return { ...preview, games: preview.games.map((game) => ({ ...game, release: byId.get(game.releaseId)! })) };
 }
+
+export const PlayStationLinkStartRef = builder
+  .objectRef<{ success: boolean; error: MutationError | null; code: string | null; onlineId: string | null }>("PlayStationLinkStart")
+  .implement({
+    fields: (t) => ({
+      success: t.exposeBoolean("success", required),
+      error: t.field({ type: MutationErrorRef, nullable: true, resolve: (result) => result.error }),
+      code: t.exposeString("code", { nullable: true, description: "Goes in the PlayStation profile's About Me, for 30 minutes." }),
+      onlineId: t.exposeString("onlineId", { nullable: true, description: "The Online ID as PlayStation spells it." }),
+    }),
+  });
+
+export const PlayStationLinkResultRef = builder.objectRef<{ success: boolean; error: MutationError | null }>("PlayStationLinkResult").implement({
+  fields: (t) => ({
+    success: t.exposeBoolean("success", required),
+    error: t.field({ type: MutationErrorRef, nullable: true, resolve: (result) => result.error }),
+  }),
+});

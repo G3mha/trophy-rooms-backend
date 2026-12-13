@@ -562,6 +562,7 @@ type Mutation {
   setReleaseDate(date: DateTime!, region: Region!, releaseId: ID!): CatalogMutationResult
   setRunAchievement(achievementId: ID!, earned: Boolean!, runId: ID!): RunMutationResult
   setUserRole(role: UserRole!, userId: ID!): UserRoleMutationResult
+  startPlayStationLink(onlineId: String!): PlayStationLinkStart!
   suspendUser(reason: String, userId: ID!): ModerationResult!
 
   """
@@ -574,6 +575,7 @@ type Mutation {
   """
   syncXboxGames(ids: [String!]!): SyncResult!
   unblockUser(userId: ID!): ModerationResult!
+  unlinkPlayStation: PlayStationLinkResult!
   unsuspendUser(userId: ID!): ModerationResult!
   updateAchievement(id: ID!, input: UpdateAchievementInput!): CatalogMutationResult
   updateAchievementSet(id: ID!, input: UpdateAchievementSetInput!): CatalogMutationResult
@@ -590,6 +592,7 @@ type Mutation {
   updateRelease(id: ID!, input: UpdateReleaseInput!): CatalogMutationResult
   updateRun(id: ID!, input: UpdateRunInput!): RunMutationResult
   updateSellListItem(id: ID!, input: UpdateSellListItemInput!): SellListMutationResult
+  verifyPlayStationLink: PlayStationLinkResult!
 }
 
 type MutationError {
@@ -661,6 +664,21 @@ type PlaySessionMutationResult {
   error: MutationError
   session: PlaySession
   success: Boolean
+}
+
+type PlayStationLinkResult {
+  error: MutationError
+  success: Boolean!
+}
+
+type PlayStationLinkStart {
+  """Goes in the PlayStation profile's About Me, for 30 minutes."""
+  code: String
+  error: MutationError
+
+  """The Online ID as PlayStation spells it."""
+  onlineId: String
+  success: Boolean!
 }
 
 type PlayStats {
@@ -1290,6 +1308,7 @@ type User {
   isBlockedByMe: Boolean!
   linkShinyRadar: Boolean
   name: String
+  playStationOnlineId: String
   role: UserRole
   shinyRadarUrl: String
   showcase(list: ShowcaseList!): [Game!]
