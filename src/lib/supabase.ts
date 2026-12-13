@@ -112,6 +112,26 @@ export async function steamIdFor(supabaseId: string): Promise<string | null> {
   return steamIdFromIdentities(user.identities);
 }
 
+/// Ends every session of the token's user, on all devices. False when
+/// Supabase didn't confirm.
+export async function signOutEverywhere(accessToken: string): Promise<boolean> {
+  try {
+    const response = await fetch(`${SUPABASE_URL}/auth/v1/logout?scope=global`, {
+      method: "POST",
+      headers: { apikey: SUPABASE_SECRET_KEY, Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      logger.error({ status: response.status }, "Could not sign out everywhere");
+      return false;
+    }
+    return true;
+  } catch (error) {
+    logger.error({ error }, "Could not sign out everywhere");
+    return false;
+  }
+}
+
 /// Permanently deletes a user from Supabase Auth via the admin API.
 export async function deleteSupabaseUser(supabaseId: string): Promise<boolean> {
   try {
