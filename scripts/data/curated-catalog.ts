@@ -1822,7 +1822,8 @@ export const editions: CuratedEdition[] = [
     title: "Street Fighter 6",
     name: "Years 1-2 Fighters Edition",
     cover: { igdbSlugs: ["street-fighter-6-years-1-2-fighters-edition"] },
-    releases: [{ platform: "switch-2", moveFrom: "Standard", date: "2025-06-05" }],
+    // #343673 is IGDB's Switch 2 entry, an expanded game import-game-relations.ts adds under Standard
+    releases: [{ platform: "switch-2", igdbId: 343673, moveFrom: "Standard", date: "2025-06-05" }],
   },
   // PS5 and Xbox Series from import-all-platform-editions.ts
   {
