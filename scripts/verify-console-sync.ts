@@ -12,13 +12,14 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import { AchievementSetType, AchievementSetVisibility, AchievementTier, ExternalSource, PlatformKind } from "@prisma/client";
-import { check, finish, prisma, resetDatabase } from "./lib/verify.js";
+import { AchievementSetType, AchievementSetVisibility, AchievementTier, ExternalSource, PlatformKind, PlayMethod, ProductFormat, Region, RunStatus } from "@prisma/client";
+import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
 
 const { memoryConsoleStore, previewGames } = await import("../src/lib/console-sync/store.js");
 const { matchTitles } = await import("../src/lib/console-sync/match.js");
 const { normalizeForSearch } = await import("../src/lib/normalize-search.js");
 const { ensureExternalLists } = await import("../src/lib/console-sync/lists.js");
+const { consoleStatusFor, importConsoleTitle, runConsoleBatch } = await import("../src/lib/console-sync/import.js");
 type ConsoleEntry = import("../src/lib/console-sync/store.js").ConsoleEntry;
 type ExternalList = import("../src/lib/console-sync/lists.js").ExternalList;
 
@@ -256,6 +257,124 @@ try {
     const racing = await gameOn("Racing", ["xbox-series"]);
     await Promise.all([1, 2].map(() => ensureExternalLists(prisma, ExternalSource.XBOX, target(racing, "xbox-series"), [incoming("600", ["Lap", "Win"])])));
     check("lists: two calls at once make one list", (await listsOf(racing.game.id)).map((l) => l.achievements.length), [2]);
+  }
+
+  console.log("Import");
+  {
+    const now = new Date("2026-06-15T12:00:00Z");
+    const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
+    check("status: played in the last 14 days", [consoleStatusFor(daysAgo(3), now), consoleStatusFor(daysAgo(20), now), consoleStatusFor(null, now)], [
+      RunStatus.PLAYING, RunStatus.PAUSED, RunStatus.PAUSED,
+    ]);
+
+    const u = await prisma.user.create({ data: { supabaseId: `console-${n()}` } });
+    const fresh = await gameOn("Fresh", ["xbox-series"]);
+    const release = fresh.releases["xbox-series"]!;
+    const made = await importConsoleTitle(prisma, u.id, { source: ExternalSource.XBOX, releaseId: release.id, lastPlayedAt: daysAgo(3), tag: { xboxTitleId: "700" }, unlocks: [] }, now);
+    const newRun = await prisma.run.findUniqueOrThrow({ where: { id: made.runId } });
+    check(
+      "import: a new run has no copy, the release's platform, NATIVE, the tag and a status",
+      [newRun.copyId, newRun.deviceId, newRun.method, newRun.xboxTitleId, newRun.status, made.ticked, made.trophyEarned],
+      [null, (await platform("xbox-series")).id, PlayMethod.NATIVE, "700", RunStatus.PLAYING, 0, false]
+    );
+
+    const owned = await gameOn("Owned", ["xbox-one"]);
+    const ownedRelease = owned.releases["xbox-one"]!;
+    const product = await prisma.product.create({
+      data: { name: "Owned", platformId: (await platform("xbox-one")).id, format: ProductFormat.DISC, region: Region.WORLDWIDE, releases: { connect: { id: ownedRelease.id } } },
+    });
+    const copy = await prisma.copy.create({ data: { userId: u.id, productId: product.id } });
+    await prisma.run.create({ data: { userId: u.id, releaseId: ownedRelease.id, status: RunStatus.PAUSED, createdAt: daysAgo(100) } });
+    const latest = await prisma.run.create({
+      data: { userId: u.id, releaseId: ownedRelease.id, status: RunStatus.COMPLETED, copyId: copy.id, method: PlayMethod.BACKWARD_COMPATIBLE, createdAt: daysAgo(10) },
+    });
+    const reused = await importConsoleTitle(prisma, u.id, { source: ExternalSource.XBOX, releaseId: ownedRelease.id, lastPlayedAt: daysAgo(1), tag: { xboxTitleId: "701" }, unlocks: [] }, now);
+    const after = await prisma.run.findUniqueOrThrow({ where: { id: latest.id } });
+    check("import: reuses the latest run whatever its copy, and leaves it as it is", [reused.runId, after.status, after.copyId, after.method, after.xboxTitleId], [
+      latest.id, RunStatus.COMPLETED, copy.id, PlayMethod.BACKWARD_COMPATIBLE, null,
+    ]);
+
+    const ticks = await gameOn("Ticks", ["ps5"]);
+    const ticksRelease = ticks.releases.ps5!;
+    await ensureExternalLists(prisma, ExternalSource.PSN, target(ticks, "ps5"), [
+      { title: "PlayStation Trophies", countsTowardTrophy: true, achievements: [ach("NPWR9_00:0", "All", AchievementTier.PLATINUM), ach("NPWR9_00:1", "First"), ach("NPWR9_00:2", "Second")] },
+      { title: "Extra", countsTowardTrophy: false, achievements: [ach("NPWR9_00:3", "Bonus")] },
+    ]);
+    const t1 = new Date("2026-01-01T00:00:00Z");
+    const t2 = new Date("2026-02-01T00:00:00Z");
+    const unlocks = [
+      { externalId: "NPWR9_00:0", unlockedAt: t2 },
+      { externalId: "NPWR9_00:1", unlockedAt: t1 },
+      { externalId: "NPWR9_00:2", unlockedAt: t2 },
+    ];
+    const tag = { xboxTitleId: "unused" };
+    const bonusOnly = await importConsoleTitle(prisma, u.id, { source: ExternalSource.PSN, releaseId: ticksRelease.id, lastPlayedAt: null, tag, unlocks: [{ externalId: "NPWR9_00:3", unlockedAt: t1 }] }, now);
+    check("import: a tick in a non-gating list earns no trophy", [bonusOnly.ticked, bonusOnly.trophyEarned], [1, false]);
+    const full = await importConsoleTitle(prisma, u.id, { source: ExternalSource.PSN, releaseId: ticksRelease.id, lastPlayedAt: null, tag, unlocks }, now);
+    const ticked = await prisma.runAchievement.findMany({ where: { runId: full.runId }, select: { earnedAt: true, achievement: { select: { title: true } } }, orderBy: { achievement: { title: "asc" } } });
+    const fullRun = await prisma.run.findUniqueOrThrow({ where: { id: full.runId } });
+    check("import: ticks dated by unlock, the Platinum never ticked", ticked.map((t) => [t.achievement.title, t.earnedAt.toISOString()]), [
+      ["Bonus", t1.toISOString()], ["First", t1.toISOString()], ["Second", t2.toISOString()],
+    ]);
+    check("import: the trophy is dated at the last gating unlock", [full.ticked, full.trophyEarned, fullRun.completedAt?.toISOString()], [2, true, t2.toISOString()]);
+    const again = await importConsoleTitle(prisma, u.id, { source: ExternalSource.PSN, releaseId: ticksRelease.id, lastPlayedAt: null, tag, unlocks }, now);
+    check("import: a second import ticks nothing", [again.runId, again.ticked, again.trophyEarned], [full.runId, 0, false]);
+  }
+
+  console.log("Batch");
+  {
+    const store = memoryConsoleStore();
+    const u = await prisma.user.create({ data: { supabaseId: `console-${n()}` } });
+    await store.savePreview("xbox", u.id, ["a", "b", "c"].map((id) => entry(id, `r-${id}`, null)));
+    const imported: string[] = [];
+    const batch = (ids: string[], failOn: string | null = null, stopsBatch = false) =>
+      runConsoleBatch(prisma, store, "xbox", u.id, ids, {
+        refresh: "Open Xbox sync again to refresh your games.",
+        syncedAtField: "xboxSyncedAt",
+        importOne: async (e) => {
+          imported.push(e.id);
+          if (e.id === failOn) throw new Error("boom");
+          return { runId: `run-${e.id}`, ticked: 1, trophyEarned: false };
+        },
+        errorFor: () => ({ message: "Nope.", stopsBatch }),
+      });
+    const refused = async (ids: string[]) => {
+      const result = await batch(ids);
+      return "error" in result ? result.error.message : null;
+    };
+    check("batch: 0 or 11 IDs are refused", [await refused([]), await refused(Array.from({ length: 11 }, (_, i) => `x${i}`))], [
+      "Pick between 1 and 10 games.", "Pick between 1 and 10 games.",
+    ]);
+    check("batch: an ID missing from the preview is refused", await refused(["a", "zzz"]), "Open Xbox sync again to refresh your games.");
+    check("batch: all failing leaves the synced time alone", [await batch(["a"], "a").then((r) => ("games" in r ? r.games[0]?.error : null)), (await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).xboxSyncedAt], ["Nope.", null]);
+    imported.length = 0;
+    const once = await batch(["a", "a"]);
+    check("batch: a repeated ID is imported once", [imported, "games" in once ? once.games.length : -1], [["a"], 1]);
+
+    imported.length = 0;
+    const oneFails = await batch(["a", "b", "c"], "b");
+    check("batch: one failure, the others import", "games" in oneFails ? oneFails.games.map((g) => [g.id, g.runId, g.error]) : null, [
+      ["a", "run-a", null], ["b", null, "Nope."], ["c", "run-c", null],
+    ]);
+    check("batch: the user's synced time is set", (await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).xboxSyncedAt !== null, true);
+    check("batch: successes are marked synced", [...(await store.lastSyncs("xbox", u.id)).keys()].sort(), ["a", "c"]);
+
+    imported.length = 0;
+    const stopped = await batch(["a", "b", "c"], "b", true);
+    check("batch: a failure that stops the batch skips the rest", ["games" in stopped ? stopped.games.map((g) => [g.id, g.error]) : null, imported], [
+      [["a", null], ["b", "Nope."], ["c", "Nope."]], ["a", "b"],
+    ]);
+  }
+
+  console.log("Activity feed");
+  {
+    const fed = await gameOn("Fed", ["xbox-one"]);
+    const u = await prisma.user.create({ data: { supabaseId: `console-${n()}` } });
+    const manual = await prisma.run.create({ data: { userId: u.id, releaseId: fed.releases["xbox-one"]!.id, status: RunStatus.PLAYING } });
+    const synced = await prisma.run.create({ data: { userId: u.id, releaseId: fed.releases["xbox-one"]!.id, status: RunStatus.PLAYING, xboxTitleId: "800" } });
+    const ids = (await gql<{ recentRunActivity: { id: string }[] }>(null, `{ recentRunActivity(limit: 50) { id } }`)).recentRunActivity.map((e) => e.id);
+    check("feed: a manual run's start is in it", ids.includes(`run-${manual.id}-started`), true);
+    check("feed: a run Xbox sync created isn't", ids.includes(`run-${synced.id}-started`), false);
   }
 } finally {
   await finish();

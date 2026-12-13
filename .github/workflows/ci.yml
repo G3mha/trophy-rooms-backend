@@ -118,3 +118,6 @@ jobs:
 
       - name: Run verify-steam-sync
         run: npx tsx scripts/verify-steam-sync.ts
+
+      - name: Run verify-console-sync
+        run: npx tsx scripts/verify-console-sync.ts
