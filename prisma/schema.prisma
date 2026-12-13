@@ -451,6 +451,7 @@ model Achievement {
   // to keep `prisma migrate diff` clean
   searchVector     Unsupported("tsvector")? @default(dbgenerated("to_tsvector('english'::regconfig, ((COALESCE(title, ''::text) || ' '::text) || COALESCE(description, ''::text)))")) @map("search_vector")
   runs             RunAchievement[]
+  externalIds      ExternalAchievement[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -458,6 +459,29 @@ model Achievement {
   @@unique([achievementSetId, title])
   @@unique([achievementSetId, steamApiName])
   @@index([searchVector], type: Gin)
+}
+
+enum ExternalSource {
+  XBOX
+  PSN
+}
+
+// An achievement's ID on a console platform, written when Xbox or PlayStation
+// sync creates or maps it; ticks from that platform find achievements by it.
+// A row per platform list, since one of our lists can be linked to a PS4 and a
+// PS5 release whose trophy IDs differ.
+model ExternalAchievement {
+  id            String         @id @default(cuid())
+  achievement   Achievement    @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  achievementId String
+  source        ExternalSource
+  // "<titleId>:<achievementId>" for Xbox, "<npCommunicationId>:<trophyId>" for PlayStation
+  externalId    String
+
+  createdAt DateTime @default(now())
+
+  @@unique([achievementId, source, externalId])
+  @@index([source, externalId])
 }
 
 // ---------------------------------------------------------------------------
@@ -484,6 +508,8 @@ model User {
   // Off by default. When on, the public profile links to the person's
   // Shiny Radar profile if they have one
   linkShinyRadar   Boolean                @default(false)
+  // The last Xbox sync that imported a game
+  xboxSyncedAt     DateTime?
   socialLinks      UserSocialLink[]
   showcaseEntries  ProfileShowcaseEntry[]
   copies           Copy[]
@@ -556,6 +582,8 @@ model Run {
   notes        String?
   // Set when Steam sync created this run; the feed's started entries skip it
   steamAppId   Int?
+  // Set when Xbox sync created this run; the feed's started entries skip it
+  xboxTitleId  String?
 
   achievements RunAchievement[]
   playSessions PlaySession[]
