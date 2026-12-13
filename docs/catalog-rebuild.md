@@ -59,8 +59,9 @@ The script stops at the first step that exits non-zero and names it. Fix the cau
 | 07 | Achievement lists | `import-achievement-lists.ts` | Hand-written and PSN lists |
 | 08 | RetroAchievements lists | `import-retroachievements-lists.ts` | One list per RetroAchievements set, plus its Platinum |
 | 09 | Restore | `restore-from-app-cache.ts --owner-file` | The owner's runs, copies and buylist |
+| 10 | Release search names | `import-release-search-names.ts` | Each Release's IGDB name and alternative names, which console sync matches by |
 
-Every step gets the database URL as `DATABASE_URL` and `DIRECT_URL` in its environment, never on its command line. Steps 02 to 09 print `Database host:` near the top of their logs, so check that line first. Step 01 doesn't print it.
+Every step gets the database URL as `DATABASE_URL` and `DIRECT_URL` in its environment, never on its command line. Steps 02 to 10 print `Database host:` near the top of their logs, so check that line first. Step 01 doesn't print it.
 
 ### 01 Platforms
 
@@ -142,6 +143,10 @@ It needs the whole catalog, so it only runs when every step before it exited 0. 
 `review.csv` columns: `kind, title, platform, edition, reason`. Each row is a cached library, collection or buylist entry that didn't match one Release or Product, and wasn't written, or a guess that was restored and is worth a look (a Switch copy played on Switch 2, an entry put on a Game's only Edition, or on another Edition's Release when the cached one has none on the platform). Hand it to the owner.
 
 `cover-ids.json` caches IGDB's answer for each cover image id, misses included. Never run the restore with a broken IGDB connection, because a cached miss is never retried. Delete an entry to look it up again.
+
+### 10 Release search names
+
+It runs whether or not the restore did. It asks IGDB for the name and alternative names of every Release's IGDB id and writes them, normalized, to `Release.searchNames`. Xbox and PlayStation sync fall back on them when no Game has a title's name, so "The Last of Us™ Remastered" finds The Last of Us' Remastered Edition. It only fills Releases with no names yet, and a rerun only asks again about the few IGDB ids with no Latin name. On the full catalog it takes about 30 seconds.
 
 ## Partial runs
 
