@@ -1,0 +1,1 @@
+ALTER TABLE "User" ADD COLUMN "linkShinyRadar" BOOLEAN NOT NULL DEFAULT false;

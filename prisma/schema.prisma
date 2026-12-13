@@ -481,6 +481,9 @@ model User {
   suspensionReason String?
   // The last Steam sync that imported a game; the Sync page shows it
   steamSyncedAt    DateTime?
+  // Off by default. When on, the public profile links to the person's
+  // Shiny Radar profile if they have one
+  linkShinyRadar   Boolean                @default(false)
   socialLinks      UserSocialLink[]
   showcaseEntries  ProfileShowcaseEntry[]
   copies           Copy[]
