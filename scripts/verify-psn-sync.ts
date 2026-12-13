@@ -40,7 +40,8 @@ function fakeSony(profiles: Array<{ accountId: string; onlineId: string; aboutMe
     },
     async profileByAccountId(accountId) {
       const p = profiles.find((profile) => profile.accountId === accountId);
-      return p ? { onlineId: p.onlineId, aboutMe: p.aboutMe } : null;
+      // Like Sony: the account-ID lookup always leaves About Me empty (the spike saw it)
+      return p ? { onlineId: p.onlineId, aboutMe: "" } : null;
     },
     async titles() {
       return [];
@@ -260,6 +261,14 @@ try {
     check("link: the code in About Me links the account", message(await verifyPlayStationLink(prisma, deps, u)), null);
     const linked = await prisma.user.findUniqueOrThrow({ where: { id: u.id } });
     check("link: the account ID and Online ID are saved", [linked.psnAccountId, linked.psnOnlineId], ["acct-1", "Trophy_Hunter"]);
+    const renamed = await newUser();
+    const before = { accountId: "acct-5", onlineId: "Renamer", aboutMe: "" };
+    const renameDeps = useDeps(fakeSony([before]));
+    const renameStart = await startPlayStationLink(prisma, renameDeps, renamed, "Renamer");
+    // Someone else now holds that Online ID, with the code in their About Me
+    before.accountId = "acct-6";
+    before.aboutMe = "code" in renameStart ? renameStart.code : "";
+    check("link: the Online ID must still be the same account", message(await verifyPlayStationLink(prisma, renameDeps, renamed)), "Couldn’t find the code in your About Me. Save it on PlayStation, then check again in a minute.");
     check("link: the code works once", message(await verifyPlayStationLink(prisma, deps, u)), "Your code expired. Start linking again.");
 
     const tries = await newUser();

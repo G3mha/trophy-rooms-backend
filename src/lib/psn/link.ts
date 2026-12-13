@@ -122,9 +122,11 @@ export async function verifyPlayStationLink(db: PrismaClient, deps: LinkDeps, us
   }
   await deps.links.save(user.id, { ...pending, checks: pending.checks + 1 });
 
-  const profile = await reachSony(() => deps.psn.profileByAccountId(pending.accountId));
+  // Only the Online ID lookup returns About Me (the account-ID one leaves it
+  // empty), so read that and check the Online ID still names the same account
+  const profile = await reachSony(() => deps.psn.profileByOnlineId(pending.onlineId));
   if (refused(profile)) return profile;
-  if (!profile?.aboutMe.toUpperCase().includes(pending.code)) {
+  if (profile?.accountId !== pending.accountId || !profile.aboutMe.toUpperCase().includes(pending.code)) {
     return refuse(ErrorCode.VALIDATION_ERROR, "Couldn’t find the code in your About Me. Save it on PlayStation, then check again in a minute.");
   }
   try {

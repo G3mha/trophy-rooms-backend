@@ -48,6 +48,7 @@ export interface PsnTrophy {
 
 export interface PsnApi {
   profileByOnlineId(onlineId: string): Promise<{ accountId: string; onlineId: string; aboutMe: string } | null>;
+  /** Sony leaves About Me empty here: read it with profileByOnlineId. */
   profileByAccountId(accountId: string): Promise<{ onlineId: string; aboutMe: string } | null>;
   /** "PRIVATE" when the user's trophies aren't visible to us. */
   titles(accountId: string): Promise<PsnTitle[] | "PRIVATE">;
