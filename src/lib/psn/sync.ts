@@ -43,7 +43,7 @@ export async function previewPlayStation(db: PrismaClient, deps: PsnDeps, user: 
     .filter(({ platforms }) => platforms.length > 0);
   if (ours.length === 0) return empty("NO_GAMES");
 
-  const matched = await matchTitles(db, ours.map(({ title, platforms }) => ({ id: title.npCommunicationId, name: title.name, platforms })));
+  const matched = await matchTitles(db, ours.map(({ title, platforms }) => ({ id: title.npCommunicationId, name: title.name, platforms, playedAt: title.lastPlayedAt })));
   const entries: ConsoleEntry[] = [];
   const unmatched: PlayStationPreview["unmatched"] = [];
   for (const { title } of ours) {

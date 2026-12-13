@@ -226,6 +226,21 @@ try {
     check("names: keys are Latin names only, once each", searchNamesFor(["Witcher 3", "巫师3：狂猎", "WITCHER 3", "", "Ведьмак 3"]), ["witcher3"]);
   }
 
+  console.log("Matching by when a title was last played");
+  {
+    const dated = async (title: string, date: string) => {
+      const made = await gameOn(title, ["ps4"]);
+      await prisma.releaseDate.create({ data: { releaseId: made.releases.ps4!.id, region: Region.NORTH_AMERICA, date: new Date(date) } });
+      return made;
+    };
+    const remake = await dated("Twin Horror", "2019-01-25");
+    await dated("Twin Horror", "2025-08-19");
+    const played = (id: string, playedAt?: Date) => ({ id, name: "TWIN HORROR", platforms: ["ps4"], playedAt });
+    const matched = await matchTitles(prisma, [played("before-port", new Date("2021-06-22")), played("after-both", new Date("2026-01-01")), played("unknown")]);
+    check("played: a release out after the title was last played can't be the one played", matched.get("before-port"), remake.releases.ps4!.id);
+    check("played: two Games that both fit the date never guess", [matched.has("after-both"), matched.has("unknown")], [false, false]);
+  }
+
   console.log("Lists");
   {
     const created = await gameOn("Created", ["xbox-series"]);

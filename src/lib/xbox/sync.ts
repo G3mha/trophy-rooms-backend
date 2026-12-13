@@ -91,7 +91,12 @@ export async function previewXbox(db: PrismaClient, deps: XboxSyncDeps, user: Sy
   // An Xbox 360 game, even one played on an Xbox One, is the 360 release, which sync can't read yet
   const matched = await matchTitles(
     db,
-    games.map((title) => ({ id: title.titleId, name: title.name, platforms: title.devices.includes("Xbox360") ? [] : platformSlugs(XBOX_PLATFORMS, title.devices) }))
+    games.map((title) => ({
+      id: title.titleId,
+      name: title.name,
+      platforms: title.devices.includes("Xbox360") ? [] : platformSlugs(XBOX_PLATFORMS, title.devices),
+      playedAt: title.lastPlayedAt,
+    }))
   );
   const entries: ConsoleEntry[] = [];
   const unmatched: XboxPreview["unmatched"] = [];

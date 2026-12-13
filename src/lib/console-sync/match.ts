@@ -47,7 +47,7 @@ export function searchNamesFor(names: string[]): string[] {
   return [...new Set(names.map(normalizeForSearch).filter((key) => /[a-z]/.test(key)))];
 }
 
-type Release = { id: string; slug: string; isDefault: boolean; createdAt: Date };
+type Release = { id: string; slug: string; isDefault: boolean; createdAt: Date; firstDate: Date | null };
 type Candidate = { releases: Release[] };
 
 /** Search key → one Candidate per Game with a release under that key. */
@@ -67,12 +67,17 @@ function candidatesByKey(rows: Array<{ gameId: string; keys: string[]; release: 
 
 /**
  * Walks the title's platforms in order. On the first one any candidate Game
- * has a release on, exactly one Game must be there, or it's ambiguous. Its
- * default Edition's release wins, then the oldest.
+ * has a release on, exactly one Game must be there, or it's ambiguous. When
+ * several are, a Game whose releases there all came out after the title was
+ * last played is ruled out. The default Edition's release wins, then the oldest.
  */
-function pick(candidates: Candidate[], platforms: string[]): string | "AMBIGUOUS" | null {
+function pick(candidates: Candidate[], platforms: string[], playedAt?: Date | null): string | "AMBIGUOUS" | null {
   for (const slug of platforms) {
-    const here = candidates.filter((candidate) => candidate.releases.some((release) => release.slug === slug));
+    let here = candidates.filter((candidate) => candidate.releases.some((release) => release.slug === slug));
+    if (here.length > 1 && playedAt) {
+      here = here.filter((candidate) => candidate.releases.some((release) => release.slug === slug && !(release.firstDate && release.firstDate > playedAt)));
+      if (here.length === 0) return "AMBIGUOUS";
+    }
     if (here.length > 1) return "AMBIGUOUS";
     const [only] = here;
     if (!only) continue;
@@ -85,9 +90,9 @@ function pick(candidates: Candidate[], platforms: string[]): string | "AMBIGUOUS
 }
 
 /** The first of the title's keys that picks a release, stopping at an ambiguous one. */
-function firstMatch(byKey: Map<string, Candidate[]>, title: { name: string; platforms: string[] }): string | "AMBIGUOUS" | null {
+function firstMatch(byKey: Map<string, Candidate[]>, title: { name: string; platforms: string[]; playedAt?: Date | null }): string | "AMBIGUOUS" | null {
   for (const key of titleKeys(title.name)) {
-    const found = pick(byKey.get(key) ?? [], title.platforms);
+    const found = pick(byKey.get(key) ?? [], title.platforms, title.playedAt);
     if (found) return found;
   }
   return null;
@@ -101,12 +106,17 @@ function firstMatch(byKey: Map<string, Candidate[]>, title: { name: string; plat
  */
 export async function matchTitles(
   db: PrismaClient,
-  titles: Array<{ id: string; name: string; platforms: string[] }>
+  titles: Array<{ id: string; name: string; platforms: string[]; playedAt?: Date | null }>
 ): Promise<Map<string, string>> {
   const keys = [...new Set(titles.flatMap((title) => titleKeys(title.name)).filter(Boolean))];
   const slugs = [...new Set(titles.flatMap((title) => title.platforms))];
   const onSlugs = { platform: { slug: { in: slugs } } };
-  const releaseFields = { id: true, createdAt: true, platform: { select: { slug: true } } } as const;
+  const releaseFields = {
+    id: true,
+    createdAt: true,
+    platform: { select: { slug: true } },
+    releaseDates: { select: { date: true }, orderBy: { date: "asc" }, take: 1 },
+  } as const;
   const [games, named] = await Promise.all([
     db.game.findMany({
       where: { searchTitle: { in: keys } },
@@ -117,8 +127,8 @@ export async function matchTitles(
       select: { ...releaseFields, searchNames: true, edition: { select: { gameId: true, isDefault: true } } },
     }),
   ]);
-  const asRelease = (release: { id: string; createdAt: Date; platform: { slug: string } }, isDefault: boolean): Release => ({
-    id: release.id, slug: release.platform.slug, isDefault, createdAt: release.createdAt,
+  const asRelease = (release: { id: string; createdAt: Date; platform: { slug: string }; releaseDates: Array<{ date: Date }> }, isDefault: boolean): Release => ({
+    id: release.id, slug: release.platform.slug, isDefault, createdAt: release.createdAt, firstDate: release.releaseDates[0]?.date ?? null,
   });
   const byTitle = candidatesByKey(
     games.flatMap((game) =>
@@ -137,3 +147,4 @@ export async function matchTitles(
   }
   return matched;
 }
+
