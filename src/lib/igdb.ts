@@ -143,8 +143,9 @@ export const IGDB_PLATFORM_MAP: Record<string, number[]> = {
   "ps1": [7],
   "ps2": [8],
   "ps3": [9],
-  "ps4": [48],
-  "ps5": [167],
+  // PlayStation VR and VR2 games are PS4 and PS5 games; the console comes first
+  "ps4": [48, 165],
+  "ps5": [167, 390],
   "psp": [38],
   "vita": [46],
 

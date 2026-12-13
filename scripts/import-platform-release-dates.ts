@@ -94,7 +94,7 @@ export async function importPlatformLaunchDates(
     ...new Set(
       platforms
         .filter((platform) => !WORLDWIDE_RELEASES[platform.slug])
-        .flatMap((platform) => IGDB_PLATFORM_MAP[platform.slug] ?? [])
+        .flatMap((platform) => IGDB_PLATFORM_MAP[platform.slug]?.slice(0, 1) ?? [])
     ),
   ];
   const igdbPlatforms = await fetchPlatformVersions(igdbIds);
@@ -110,10 +110,9 @@ export async function importPlatformLaunchDates(
     if (worldwide) {
       planned = [{ region: "WW", ...worldwide }];
     } else {
-      // A slug mapped to several IGDB platforms has no single launch to take
-      const [igdbId, ...otherIds] = IGDB_PLATFORM_MAP[platform.slug] ?? [];
-      const igdbPlatform =
-        igdbId !== undefined && otherIds.length === 0 ? igdbById.get(igdbId) : undefined;
+      // A slug's first IGDB platform is its console; the rest (PlayStation VR) are add-ons with no launch of their own
+      const [igdbId] = IGDB_PLATFORM_MAP[platform.slug] ?? [];
+      const igdbPlatform = igdbId !== undefined ? igdbById.get(igdbId) : undefined;
       if (!igdbPlatform) {
         unresolved.push(`${platform.name} (${platform.slug})`);
         continue;
