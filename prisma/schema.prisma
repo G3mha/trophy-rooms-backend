@@ -252,6 +252,9 @@ model Release {
   igdbId      Int?
   coverUrl    String? // over the game's cover
   description String? // over the game's description, e.g. a port's own text
+  // normalizeForSearch of igdbId's IGDB name and alternative names, for
+  // console sync titles named after a port or edition ("The Last of Us Remastered")
+  searchNames String[] @default([])
 
   releaseDates    ReleaseDate[]
   dlcs            DLC[]            @relation("DLCReleases")
@@ -267,6 +270,7 @@ model Release {
   @@unique([editionId, platformId])
   @@index([platformId])
   @@index([igdbId])
+  @@index([searchNames], type: Gin)
 }
 
 model ReleaseDate {
