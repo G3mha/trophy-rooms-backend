@@ -479,6 +479,8 @@ model User {
   // their writes, except deleting their account
   suspendedAt      DateTime?
   suspensionReason String?
+  // The last Steam sync that imported a game; the Sync page shows it
+  steamSyncedAt    DateTime?
   socialLinks      UserSocialLink[]
   showcaseEntries  ProfileShowcaseEntry[]
   copies           Copy[]

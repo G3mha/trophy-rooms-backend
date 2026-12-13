@@ -134,6 +134,12 @@ builder.prismaObject("User", {
           ? user.role
           : UserRole.USER,
     }),
+    // Only for the user themself: when they sync is their business
+    steamSyncedAt: t.field({
+      type: "DateTime",
+      nullable: true,
+      resolve: (user, _args, ctx) => (ctx.user?.id === user.id ? user.steamSyncedAt : null),
+    }),
     // Public, like the trophies and runs on a profile
     trophyCount: t.int({
       nullable: false,

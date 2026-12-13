@@ -190,6 +190,11 @@ export async function syncSteamApps(
       .markSynced(user.id, entry.appId, new Date())
       .catch((error: unknown) => logger.warn({ appId: entry.appId, error }, "Could not record a Steam sync time"));
   }
+  if (games.some((game) => !game.error)) {
+    await db.user
+      .update({ where: { id: user.id }, data: { steamSyncedAt: new Date() } })
+      .catch((error: unknown) => logger.warn({ userId: user.id, error }, "Could not record the user's Steam sync time"));
+  }
   return { games };
 }
 

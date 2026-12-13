@@ -1245,6 +1245,7 @@ type User {
   showcase(list: ShowcaseList!): [Game!]
   socialLinks: [UserSocialLink!]
   stats: UserStats!
+  steamSyncedAt: DateTime
   suspendedAt: DateTime
   suspensionReason: String
   trophyCount: Int!

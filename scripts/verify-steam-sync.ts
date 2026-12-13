@@ -393,9 +393,13 @@ try {
     check("11 games is refused", [code(await sync(me, Array.from({ length: 11 }, (_, i) => i + 1))), (await sync(me, Array.from({ length: 11 }, (_, i) => i + 1))).error?.field], ["VALIDATION_ERROR", "appIds"]);
     check("an app outside the preview is refused", code(await sync(me, [243470, 4242])), "VALIDATION_ERROR");
     check("refusals write nothing", [await prisma.product.count(), await prisma.copy.count()], [0, 0]);
+    const syncedAt = async (u: User | null) =>
+      (await gql<{ user: { steamSyncedAt: string | null } }>(u, `{ user(id: "${me.id}") { steamSyncedAt } }`)).user.steamSyncedAt;
+    check("refusals record no sync time", await syncedAt(me), null);
 
     let result = await sync(me, [243470]);
     check("the first import succeeds", [result.success, result.games.map((g) => [g.appId, g.error])], [true, [[243470, null]]]);
+    check("it records the sync time, which only the user sees", [(await syncedAt(me)) !== null, await syncedAt(await user()), await syncedAt(null)], [true, null, null]);
     const product = await prisma.product.findFirstOrThrow({ where: { releases: { some: { id: dogs.release.id } } }, include: { releases: true } });
     check("it makes a Steam product", [product.name, product.format, product.storefront, product.region, product.createdByUserId, product.releases.map((r) => r.id)], [
       "Watch_Dogs", "DIGITAL", "Steam", "WORLDWIDE", null, [dogs.release.id],
@@ -451,6 +455,10 @@ try {
       await prisma.run.count({ where: { userId: flaky.id, releaseId: failing.release.id } }),
     ], [0, 0]);
     check("the rest of the batch goes on", result.games.find((g) => g.appId === 243470)?.error, null);
+    const allFailed = await user();
+    await look(allFailed);
+    await sync(allFailed, [111]);
+    check("a sync where every game fails records no time", (await prisma.user.findUniqueOrThrow({ where: { id: allFailed.id } })).steamSyncedAt, null);
     setSteamSyncDeps(null);
   }
 
