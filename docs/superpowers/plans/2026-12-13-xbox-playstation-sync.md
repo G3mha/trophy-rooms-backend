@@ -491,4 +491,19 @@ If Task 1's gate stopped Xbox, Task 3 becomes `4_psn_sync` with `ExternalAchieve
 
 ## Spike results
 
-(Filled in by Tasks 1 and 2.)
+### Xbox (Task 1, 2026-12-13)
+
+- **Gate passed.** A new Entra app for personal accounts got `XboxLive.signin` with no Partner Center step. Microsoft's token lasts 1 hour; XSTS lasts 16 hours (we keep it 1).
+- **XSTS claims:** `gtg`, `xid`, `uhs`, `agg`, `usr`, `utr`, `prv`, `ugc`.
+- **Title history:** 44 titles, all `type` "Game". `devices` included `Win32` (PC games the Xbox app only noticed, no achievements), `Android`, `iOS`, `PC`, `XboxOne`, `XboxSeries`, and `Xbox360` on backward-compatible titles (always with `XboxOne`/`XboxSeries`; no 360-only titles). Product IDs (`productIdsWithDeviceTypes`) came back empty, so IGDB matching by product ID isn't possible from title history.
+- **Achievements (contract 2):** no `rarity` field. Gamerscore values 10, 20, 30, 40 and 50. Locked secret achievements still carry a real `description`.
+- **Changes made (commits 64bc61c, 7869a42):**
+  - Titles with none of `XboxSeries`, `XboxOne`, `PC`, `Xbox360` are left out of the preview (Win32, phone).
+  - Any title with `Xbox360` is unmatched, so a backward-compatible game never lands on an Xbox One release.
+  - Gamerscore tiers changed from the pinned 50/20 to GOLD 50+, SILVER 30+, else BRONZE, so Bronze stays the most common.
+  - Matching walks the title's platforms in order and needs exactly one Game on the first platform that has any (Resident Evil 2's remake over the 1998 original), and retries a name without a trailing platform tag ("FIFA 21 Xbox One").
+- **Match rate:** 17 of 32 Xbox and PC titles. 7 of the 15 unmatched are Xbox 360 titles; the rest are a demo, an app hub, and titles the local catalog has under another name or not at all.
+
+### PlayStation (Task 2)
+
+(Waiting for the owner's Online ID.)
