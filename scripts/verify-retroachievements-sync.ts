@@ -1,0 +1,311 @@
+/**
+ * Check RetroAchievements sync (src/lib/retroachievements/): the client
+ * through a fake transport, the rules, linking with a Motto code, the preview
+ * and the import, with RA and Redis swapped for fakes.
+ *
+ *   scripts/local-db.sh reset trophy_test
+ *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
+ *   npx prisma migrate deploy
+ *   DATABASE_URL=… DIRECT_URL=… npx tsx scripts/verify-retroachievements-sync.ts
+ *
+ * It empties every table first. Exits non-zero if any check fails.
+ */
+
+import { AchievementSetType, AchievementTier, PlatformKind, PlayMethod, type User } from "@prisma/client";
+import { check, finish, prisma, resetDatabase, run as gql } from "./lib/verify.js";
+
+process.env.RETROACHIEVEMENTS_API_KEY = "fake-key";
+
+const { raApi, RaBusyError, RaUnavailableError, setRaTransport } = await import("../src/lib/retroachievements/api.js");
+type RaApi = import("../src/lib/retroachievements/api.js").RaApi;
+type RaAchievement = import("../src/lib/retroachievements/api.js").RaAchievement;
+type RaUserGame = import("../src/lib/retroachievements/api.js").RaUserGame;
+const { raAchievements, raDate, raNames } = await import("../src/lib/retroachievements/rules.js");
+const { memoryLinkStore } = await import("../src/lib/psn/link.js");
+const { memoryConsoleStore } = await import("../src/lib/console-sync/store.js");
+const { raDeps, setRaDeps } = await import("../src/lib/retroachievements/deps.js");
+const { startRetroAchievementsLink, unlinkRetroAchievements, verifyRetroAchievementsLink } = await import("../src/lib/retroachievements/link.js");
+const { previewRetroAchievements, syncRetroAchievements } = await import("../src/lib/retroachievements/sync.js");
+const { normalizeForSearch } = await import("../src/lib/normalize-search.js");
+
+let counter = 0;
+const n = () => ++counter;
+const newUser = () => prisma.user.create({ data: { supabaseId: `ra-user-${n()}` } });
+const linked = (ulid = `ULID${n()}`, username = "Syncer") => prisma.user.create({ data: { supabaseId: `ra-user-${n()}`, raUlid: ulid, raUsername: username } });
+const message = (result: { error: { message: string } } | object) => ("error" in result ? result.error.message : null);
+const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
+
+type FakeProfile = { ulid: string; username: string; motto: string };
+
+/** A fake RA: profiles by username or ULID, one account's games, and each game's achievements with the user's dates. */
+function fakeRa(opts: { profiles?: FakeProfile[]; games?: RaUserGame[] | Error; sets?: Record<number, RaAchievement[]>; failGame?: Record<number, Error> } = {}): RaApi {
+  return {
+    async profile(user) {
+      return opts.profiles?.find((p) => p.ulid === user || p.username.toLowerCase() === user.toLowerCase()) ?? null;
+    },
+    async games() {
+      if (opts.games instanceof Error) throw opts.games;
+      return opts.games ?? [];
+    },
+    async game(_ulid, gameId) {
+      if (opts.failGame?.[gameId]) throw opts.failGame[gameId];
+      return opts.sets?.[gameId] ?? [];
+    },
+  };
+}
+
+function useDeps(ra: RaApi) {
+  setRaDeps({ ra, links: memoryLinkStore(), store: memoryConsoleStore() });
+  return raDeps()!;
+}
+
+const platforms = new Map<string, string>();
+async function platformId(slug: string) {
+  if (!platforms.has(slug)) platforms.set(slug, (await prisma.platform.create({ data: { name: `Platform ${slug}`, slug, kind: PlatformKind.CONSOLE } })).id);
+  return platforms.get(slug)!;
+}
+
+/** A Game with a default Edition and one release on each slug; returns the releases by slug. */
+async function catalogGame(title: string, slugs: string[], searchNames: string[] = []) {
+  const id = n();
+  const game = await prisma.game.create({ data: { title, slug: `ra-game-${id}`, searchTitle: normalizeForSearch(title) } });
+  const edition = await prisma.edition.create({ data: { gameId: game.id, name: "Standard", slug: `standard-${id}`, isDefault: true } });
+  const releases: Record<string, { id: string }> = {};
+  for (const slug of slugs) releases[slug] = await prisma.release.create({ data: { editionId: edition.id, platformId: await platformId(slug), searchNames: searchNames.map(normalizeForSearch) } });
+  return { game, releases };
+}
+
+const NES = 7;
+const SNES = 3;
+const userGame = (gameId: number, title: string, consoleId = NES, extra: Partial<RaUserGame> = {}): RaUserGame => ({
+  gameId, title, consoleId, total: 3, earned: 1, lastUnlockAt: new Date("2026-12-01T00:00:00Z"), ...extra,
+});
+const achievement = (ID: number, Title: string, extra: Partial<RaAchievement> = {}): RaAchievement => ({
+  ID, Title, Description: `About ${Title}`, Points: 5, BadgeName: `${ID}00`, DisplayOrder: ID, ...extra,
+});
+
+try {
+  await resetDatabase();
+
+  console.log("RetroAchievements client");
+  {
+    const asked: string[] = [];
+    let answer: (endpoint: string, params: Record<string, string>) => { status: number; body: unknown } = () => ({ status: 200, body: {} });
+    setRaTransport(async (endpoint, params) => {
+      asked.push(`${endpoint} ${new URLSearchParams(params)}`);
+      return answer(endpoint, params);
+    });
+
+    const row = (i: number) => ({ GameID: i, Title: `Game ${i}`, ConsoleID: NES, MaxPossible: 10, NumAwarded: 2, MostRecentAwardedDate: "2023-10-27T02:52:34+00:00" });
+    answer = (_endpoint, params) => ({ status: 200, body: { Count: 0, Total: 501, Results: params.o === "0" ? Array.from({ length: 500 }, (_v, i) => row(i + 1)) : [row(501)] } });
+    const games = await raApi.games("ULID1");
+    check("games reads every page of 500", [games.length, asked], [501, ["API_GetUserCompletionProgress.php u=ULID1&c=500&o=0", "API_GetUserCompletionProgress.php u=ULID1&c=500&o=500"]]);
+    check("games reads a row", json(games[0]), json({ gameId: 1, title: "Game 1", consoleId: NES, total: 10, earned: 2, lastUnlockAt: new Date("2023-10-27T02:52:34Z") }));
+
+    answer = () => ({ status: 200, body: { ULID: "ULID9", User: "Hunter", Motto: "Hi TR-AAAAAA" } });
+    check("profile reads the ULID, username and Motto", await raApi.profile("hunter"), { ulid: "ULID9", username: "Hunter", motto: "Hi TR-AAAAAA" });
+    answer = () => ({ status: 404, body: [] });
+    check("an unknown user is null", await raApi.profile("nobody"), null);
+    const failure = async () => raApi.profile("x").then(() => "none", (error: unknown) => (error instanceof RaBusyError ? "busy" : error instanceof RaUnavailableError ? "unavailable" : "other"));
+    answer = () => ({ status: 401, body: null });
+    check("a key RA refuses is RaUnavailableError", await failure(), "unavailable");
+    answer = () => ({ status: 429, body: null });
+    check("slow down is RaBusyError", await failure(), "busy");
+    answer = () => ({ status: 503, body: null });
+    check("a server error is RaBusyError", await failure(), "busy");
+
+    answer = () => ({ status: 200, body: { Achievements: [] } });
+    check("a game without achievements has none", await raApi.game("ULID1", 5), []);
+    answer = () => ({ status: 200, body: { Achievements: { "7": { ID: 7, Title: "Seven", DateEarned: "2016-03-12 17:47:29" } } } });
+    check("a game's achievements come as a list", await raApi.game("ULID1", 5), [{ ID: 7, Title: "Seven", DateEarned: "2016-03-12 17:47:29" }]);
+
+    setRaTransport(null);
+    delete process.env.RETROACHIEVEMENTS_API_KEY;
+    check("no key is RaUnavailableError", await raApi.profile("x").then(() => null, (error: unknown) => error instanceof RaUnavailableError), true);
+    process.env.RETROACHIEVEMENTS_API_KEY = "fake-key";
+  }
+
+  console.log("Rules");
+  {
+    check("RA dates without an offset are UTC", [raDate("2016-03-12 17:47:29")?.toISOString(), raDate("2023-10-27T02:52:34+00:00")?.toISOString(), raDate(""), raDate("nope")], [
+      "2016-03-12T17:47:29.000Z", "2023-10-27T02:52:34.000Z", null, null,
+    ]);
+    check("names: a trailing article moves back", raNames("Legend of Lost Woods, The: Deep Forest"), ["The Legend of Lost Woods: Deep Forest"]);
+    check("names: each | alternative", raNames("Mountain Climb | Twin Peaks: Mountain"), ["Mountain Climb", "Twin Peaks: Mountain"]);
+    check("names: hacks and subsets have none", [raNames("~Hack~ Star Quest"), raNames("Star Quest [Subset - Bonus]")], [null, null]);
+    check("a set as a list: display order, repeats numbered, untitled dropped, tiers by points", raAchievements(9, [
+      achievement(3, "Jump", { DisplayOrder: 2, Points: 25 }),
+      achievement(1, "Jump", { DisplayOrder: 1, Points: 10 }),
+      achievement(2, " ", { DisplayOrder: 0 }),
+      achievement(4, "Run", { DisplayOrder: 3, BadgeName: "", Description: "" }),
+    ]), [
+      { externalId: "9:1", title: "Jump", description: "About Jump", tier: AchievementTier.SILVER, iconUrl: "https://media.retroachievements.org/Badge/100.png" },
+      { externalId: "9:3", title: "Jump (2)", description: "About Jump", tier: AchievementTier.GOLD, iconUrl: "https://media.retroachievements.org/Badge/300.png" },
+      { externalId: "9:4", title: "Run", description: null, tier: AchievementTier.BRONZE, iconUrl: null },
+    ]);
+  }
+
+  console.log("Linking");
+  {
+    const me = { ulid: "ULID-ME", username: "Trophy_Hunter", motto: "Hello" };
+    const deps = useDeps(fakeRa({ profiles: [me, { ulid: "ULID-TAKEN", username: "SomeoneElse", motto: "" }] }));
+    const u = await newUser();
+    const other = await linked("ULID-TAKEN", "SomeoneElse");
+
+    check("link: a malformed username is refused", [message(await startRetroAchievementsLink(prisma, deps, u, "a b")), message(await startRetroAchievementsLink(prisma, deps, u, "x"))], [
+      "Enter your RetroAchievements username.", "Enter your RetroAchievements username.",
+    ]);
+    check("link: an unknown username is refused", message(await startRetroAchievementsLink(prisma, deps, u, "Nobody")), "Couldn’t find that RetroAchievements user.");
+    check("link: an account linked to someone else is refused", message(await startRetroAchievementsLink(prisma, deps, u, "someoneelse")), "That RetroAchievements account is already linked to another Trophy Rooms account.");
+    check("link: verifying with no code started says it expired", message(await verifyRetroAchievementsLink(prisma, deps, u)), "Your code expired. Start linking again.");
+
+    const started = await startRetroAchievementsLink(prisma, deps, u, " trophy_hunter ");
+    const code = "code" in started ? started.code : "";
+    check("link: a TR- code, and RA's spelling of the username", ["username" in started ? started.username : null, /^TR-[A-Z2-9]{6}$/.test(code)], ["Trophy_Hunter", true]);
+    check("link: a Motto without the code isn't linked", message(await verifyRetroAchievementsLink(prisma, deps, u)), "Couldn’t find the code in your Motto. Save it on RetroAchievements, then check again in a minute.");
+    me.motto = `gg ${code.toLowerCase()}`;
+    check("link: the code in the Motto links the account", message(await verifyRetroAchievementsLink(prisma, deps, u)), null);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: u.id } });
+    check("link: the ULID and username are saved", [after.raUlid, after.raUsername], ["ULID-ME", "Trophy_Hunter"]);
+    check("link: the code works once", message(await verifyRetroAchievementsLink(prisma, deps, u)), "Your code expired. Start linking again.");
+
+    const runRelease = (await catalogGame("Kept", ["nes"])).releases.nes!;
+    const kept = await prisma.run.create({ data: { userId: u.id, releaseId: runRelease.id, status: "PLAYING", raGameId: 1 } });
+    await unlinkRetroAchievements(prisma, u);
+    const unlinked = await prisma.user.findUniqueOrThrow({ where: { id: u.id } });
+    check("unlink: clears the link and keeps imported runs", [unlinked.raUlid, unlinked.raUsername, await prisma.run.count({ where: { id: kept.id } })], [null, null, 1]);
+
+    const seen = async (viewer: User) => (await gql<{ user: { retroAchievementsUsername: string | null } }>(viewer, `{ user(id: "${other.id}") { retroAchievementsUsername } }`)).user.retroAchievementsUsername;
+    check("graphql: retroAchievementsUsername is only for the user themself", [await seen(other), await seen(u)], ["SomeoneElse", null]);
+  }
+
+  console.log("Preview");
+  {
+    const status = async (games: RaUserGame[] | Error, user?: User) => {
+      useDeps(fakeRa({ games }));
+      return (await previewRetroAchievements(prisma, raDeps()!, user ?? (await linked()))).status;
+    };
+    check("preview: not linked", await status([], await newUser()), "NOT_LINKED");
+    check("preview: RA refuses our key", await status(new RaUnavailableError("401")), "UNAVAILABLE");
+    check("preview: RA is busy", await status(new RaBusyError("429")), "UNAVAILABLE");
+    check("preview: only games without a set is no games", await status([userGame(1, "Empty", NES, { total: 0, earned: 0 })]), "NO_GAMES");
+
+    const woods = await catalogGame("The Legend of Lost Woods: Deep Forest", ["snes"]);
+    const peaks = await catalogGame("Mountain Climb", ["nes"], ["Twin Peaks: Mountain"]);
+    await catalogGame("Red Version", ["nes"]);
+    useDeps(fakeRa({
+      games: [
+        userGame(10, "Legend of Lost Woods, The: Deep Forest", SNES, { lastUnlockAt: new Date("2026-11-01T00:00:00Z") }),
+        userGame(11, "Mountain Climb | Twin Peaks: Mountain", NES, { lastUnlockAt: new Date("2026-12-05T00:00:00Z") }),
+        userGame(12, "Red Version | Blue Version"),
+        userGame(13, "~Hack~ Mountain Climb"),
+        userGame(14, "Mountain Climb", 27),
+      ],
+    }));
+    const ready = await previewRetroAchievements(prisma, raDeps()!, await linked());
+    check("preview: matched games newest first under our names", [ready.status, ready.games.map((g) => [g.id, g.releaseId, g.name])], [
+      "READY", [["11", peaks.releases.nes!.id, "Mountain Climb"], ["10", woods.releases.snes!.id, "The Legend of Lost Woods: Deep Forest"]],
+    ]);
+    check("preview: a | title with a name we don't have, a hack and a console we don't have are unmatched", ready.unmatched.map((g) => g.id), ["13", "14", "12"]);
+  }
+
+  console.log("Sync");
+  {
+    const t1 = "2026-09-01 10:00:00";
+    const t2 = "2026-09-02 10:00:00";
+    const u = await linked("ULID-SYNC", "OldName");
+    const fresh = await catalogGame("Star Quest", ["nes"]);
+    const sets: Record<number, RaAchievement[]> = {
+      20: [achievement(1, "Begin", { Points: 10, DateEarned: t1, DateEarnedHardcore: t1 }), achievement(2, "Finish", { Points: 25, DateEarned: t2 })],
+    };
+    const ra = fakeRa({ profiles: [{ ulid: "ULID-SYNC", username: "NewName", motto: "" }], games: [userGame(20, "Star Quest")], sets });
+    useDeps(ra);
+    await previewRetroAchievements(prisma, raDeps()!, u);
+    const result = await syncRetroAchievements(prisma, raDeps()!, u, ["20"]);
+    const list = await prisma.achievementSet.findMany({
+      where: { gameId: fresh.game.id },
+      select: { title: true, type: true, countsTowardTrophy: true, achievements: { select: { title: true, tier: true }, orderBy: { title: "asc" } } },
+    });
+    check("sync: a new set becomes a gating RetroAchievements list", list, [
+      { title: "RetroAchievements list", type: AchievementSetType.OFFICIAL, countsTowardTrophy: true, achievements: [{ title: "Begin", tier: AchievementTier.SILVER }, { title: "Finish", tier: AchievementTier.GOLD }] },
+    ]);
+    const run = await prisma.run.findFirstOrThrow({ where: { userId: u.id }, select: { method: true, deviceId: true, raGameId: true, completedAt: true } });
+    check("sync: softcore unlocks tick too, the run is emulated on no device, and the trophy is dated by the last unlock", [
+      "games" in result ? result.games.map((g) => [g.ticked, g.trophyEarned, g.error]) : null, run,
+    ], [[[2, true, null]], { method: PlayMethod.EMULATOR, deviceId: null, raGameId: 20, completedAt: new Date("2026-09-02T10:00:00Z") }]);
+    const renamed = await prisma.user.findUniqueOrThrow({ where: { id: u.id } });
+    check("sync: the username refreshes and the sync time is kept", [renamed.raUsername, renamed.raSyncedAt !== null], ["NewName", true]);
+    const again = await syncRetroAchievements(prisma, raDeps()!, renamed, ["20"]);
+    check("sync: a second sync ticks nothing new and adds no list", ["games" in again ? again.games[0]?.ticked : null, await prisma.achievementSet.count({ where: { gameId: fresh.game.id } })], [0, 1]);
+
+    // The list scripts' list: the same titles, a repeat numbered " (2)"
+    const curated = await catalogGame("Jump Land", ["nes"]);
+    await prisma.achievementSet.create({
+      data: {
+        title: "RetroAchievements list", gameId: curated.game.id, type: "OFFICIAL", visibility: "PUBLIC",
+        releases: { connect: { id: curated.releases.nes!.id } },
+        achievements: { create: [{ title: "Jump" }, { title: "Jump (2)" }, { title: "Run" }, { title: "Jump Master", tier: AchievementTier.PLATINUM }] },
+      },
+    });
+    // A curated completionist list RA's set doesn't restate
+    const house = await catalogGame("House Rules", ["nes"]);
+    await prisma.achievementSet.create({
+      data: {
+        title: "Completionist", gameId: house.game.id, type: "COMPLETIONIST", visibility: "PUBLIC",
+        releases: { connect: { id: house.releases.nes!.id } },
+        achievements: { create: [{ title: "Every room" }, { title: "Every key" }] },
+      },
+    });
+    useDeps(fakeRa({
+      games: [userGame(30, "Jump Land"), userGame(31, "House Rules")],
+      sets: {
+        30: [achievement(1, "Jump", { DateEarned: t1 }), achievement(2, "Jump", { DateEarned: t1 }), achievement(3, "Run")],
+        31: [achievement(1, "Beat it", { DateEarned: t1 }), achievement(2, "No damage")],
+      },
+    }));
+    const other = await linked();
+    await previewRetroAchievements(prisma, raDeps()!, other);
+    const mapped = await syncRetroAchievements(prisma, raDeps()!, other, ["30", "31"]);
+    check("sync: maps onto the scripts' RetroAchievements list by title, repeats included", [
+      await prisma.achievementSet.count({ where: { gameId: curated.game.id } }), "games" in mapped ? mapped.games[0]?.ticked : null,
+    ], [1, 2]);
+    const houseLists = await prisma.achievementSet.findMany({ where: { gameId: house.game.id }, orderBy: { title: "asc" }, select: { title: true, countsTowardTrophy: true } });
+    check("sync: beside a curated gating list, the RetroAchievements list doesn't gate", houseLists, [
+      { title: "Completionist", countsTowardTrophy: true }, { title: "RetroAchievements list", countsTowardTrophy: false },
+    ]);
+
+    await catalogGame("Busy One", ["nes"]);
+    await catalogGame("Busy Two", ["nes"]);
+    await catalogGame("Busy Three", ["nes"]);
+    useDeps(fakeRa({ games: [userGame(41, "Busy One"), userGame(42, "Busy Two"), userGame(43, "Busy Three")], failGame: { 42: new RaBusyError("429") } }));
+    const busyUser = await linked();
+    await previewRetroAchievements(prisma, raDeps()!, busyUser);
+    const busy = await syncRetroAchievements(prisma, raDeps()!, busyUser, ["41", "42", "43"]);
+    check("sync: RA saying slow down stops the batch", "games" in busy ? busy.games.map((g) => g.error) : null, [
+      null, "RetroAchievements is busy right now. Try again in a few minutes.", "RetroAchievements is busy right now. Try again in a few minutes.",
+    ]);
+    check("sync: refused when not linked", message(await syncRetroAchievements(prisma, raDeps()!, await newUser(), ["41"])), "Link RetroAchievements first.");
+    check("sync: refused for a game not in the preview", message(await syncRetroAchievements(prisma, raDeps()!, busyUser, ["99"])), "Open RetroAchievements sync again to refresh your games.");
+  }
+
+  console.log("RetroAchievements GraphQL");
+  {
+    const u = await prisma.user.create({ data: { supabaseId: `ra-user-${n()}`, raUlid: "ULID-GRAPH", raUsername: "Grapher", raSyncedAt: new Date("2026-12-10T00:00:00Z") } });
+    const release = await catalogGame("Graph Quest", ["nes"]);
+    useDeps(fakeRa({ games: [userGame(50, "Graph Quest")] }));
+    check("graphql: the preview needs a signed-in user", await gql(null, "{ retroAchievementsSyncPreview { status } }").then(() => null, (error: Error) => error.message), "Sign in to do that.");
+    const preview = await gql<{ retroAchievementsSyncPreview: unknown }>(u, "{ retroAchievementsSyncPreview { status games { id release { id } } unmatched { id } } }");
+    check("graphql: the preview carries its releases", preview.retroAchievementsSyncPreview, { status: "READY", games: [{ id: "50", release: { id: release.releases.nes!.id } }], unmatched: [] });
+    const synced = await gql<{ syncRetroAchievementsGames: unknown }>(u, `mutation { syncRetroAchievementsGames(ids: ["50"]) { success error { message } games { id ticked } } }`);
+    check("graphql: syncRetroAchievementsGames imports", synced.syncRetroAchievementsGames, { success: true, error: null, games: [{ id: "50", ticked: 0 }] });
+    const signedOut = await gql<{ startRetroAchievementsLink: { error: { message: string } | null } }>(null, `mutation { startRetroAchievementsLink(username: "x") { success error { message } } }`);
+    check("graphql: linking needs a signed-in user", signedOut.startRetroAchievementsLink.error?.message, "Sign in to link RetroAchievements.");
+    const me = await gql<{ me: { retroAchievementsSyncedAt: string | null } }>(u, "{ me { retroAchievementsSyncedAt } }");
+    check("graphql: retroAchievementsSyncedAt is the user's own", me.me.retroAchievementsSyncedAt !== null, true);
+  }
+} finally {
+  setRaDeps(null);
+  setRaTransport(null);
+  await finish();
+}
