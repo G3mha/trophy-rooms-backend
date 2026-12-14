@@ -25,7 +25,8 @@ export interface PlayStationPreview {
 /**
  * Trophy lists Sony names so no catalog name matches, by npCommunicationId: the
  * release with that IGDB id on that platform. An add-on list is a game's DLC
- * trophies under a list of their own, so none of its groups gates.
+ * trophies under a list of their own, so none of its groups gates, and the
+ * preview shows it on its game's row when the game is in the list too.
  */
 export const PSN_ALIASES: Record<string, { igdbId: number; platform: string; addOn?: true }> = {
   NPWR12903_00: { igdbId: 14389, platform: "ps4" }, // "Friday the 13: The Game": Friday the 13th: The Game
@@ -74,11 +75,24 @@ export async function previewPlayStation(db: PrismaClient, deps: PsnDeps, user: 
       npServiceName: title.npServiceName,
     });
   }
-  entries.sort((a, b) => (b.lastPlayedAt ?? "").localeCompare(a.lastPlayedAt ?? ""));
+  const bases = new Map(entries.filter((entry) => !PSN_ALIASES[entry.id]?.addOn).map((entry) => [entry.releaseId, entry]));
+  const rows: ConsoleEntry[] = [];
+  for (const entry of entries) {
+    const base = PSN_ALIASES[entry.id]?.addOn ? bases.get(entry.releaseId) : undefined;
+    if (!base) {
+      rows.push(entry);
+      continue;
+    }
+    base.addOns = [...(base.addOns ?? []), entry];
+    base.earned += entry.earned;
+    base.total += entry.total;
+    if ((entry.lastPlayedAt ?? "") > (base.lastPlayedAt ?? "")) base.lastPlayedAt = entry.lastPlayedAt;
+  }
+  rows.sort((a, b) => (b.lastPlayedAt ?? "").localeCompare(a.lastPlayedAt ?? ""));
   unmatched.sort((a, b) => a.name.localeCompare(b.name));
-  const releases = await db.release.findMany({ where: { id: { in: entries.map((entry) => entry.releaseId) } }, select: { id: true, edition: { select: { game: { select: { title: true } } } } } });
+  const releases = await db.release.findMany({ where: { id: { in: rows.map((entry) => entry.releaseId) } }, select: { id: true, edition: { select: { game: { select: { title: true } } } } } });
   const gameTitles = new Map(releases.map((release) => [release.id, release.edition.game.title]));
-  const games = await previewGames(deps.store, "psn", user.id, entries);
+  const games = await previewGames(deps.store, "psn", user.id, rows);
   // Show our name, not the trophy list's ("Injustice 2 Trophies", "DRIVECLUB™"); an add-on list shares its game's release, so it keeps Sony's
   return { status: "READY", games: games.map((game) => (PSN_ALIASES[game.id]?.addOn ? game : { ...game, name: gameTitles.get(game.releaseId) ?? game.name })), unmatched };
 }
@@ -113,7 +127,12 @@ export async function syncPlayStation(
   return runConsoleBatch(db, deps.store, "psn", user.id, ids, {
     refresh: "Open PlayStation sync again to refresh your games.",
     syncedAtField: "psnSyncedAt",
-    importOne: (entry) => importTitle(db, deps, user.id, accountId, entry),
+    importOne: async (entry) => {
+      const result = await importTitle(db, deps, user.id, accountId, entry);
+      // Add-on lists never gate, so they only add ticks
+      for (const addOn of entry.addOns ?? []) result.ticked += (await importTitle(db, deps, user.id, accountId, addOn)).ticked;
+      return result;
+    },
     errorFor: (error) => {
       if (error instanceof PsnBusyError) return { message: BUSY, stopsBatch: true };
       if (error instanceof PsnUnavailableError) return { message: UNAVAILABLE, stopsBatch: true };

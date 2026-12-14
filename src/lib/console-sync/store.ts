@@ -20,9 +20,11 @@ export interface ConsoleEntry {
   total: number;
   /** PlayStation only: which trophy service the title's calls need. */
   npServiceName?: "trophy" | "trophy2";
+  /** PlayStation only: add-on trophy lists of the same release, shown on this row and imported with it. */
+  addOns?: ConsoleEntry[];
 }
 
-export type PreviewGame = Omit<ConsoleEntry, "npServiceName"> & { synced: boolean; playedSinceSync: boolean };
+export type PreviewGame = Omit<ConsoleEntry, "npServiceName" | "addOns"> & { synced: boolean; playedSinceSync: boolean };
 
 export interface ConsoleStore {
   /** Kept 15 minutes. */
@@ -91,7 +93,7 @@ export function memoryConsoleStore(): ConsoleStore {
 export async function previewGames(store: ConsoleStore, source: ConsoleSource, userId: string, entries: ConsoleEntry[]): Promise<PreviewGame[]> {
   await store.savePreview(source, userId, entries);
   const lastSyncs = await store.lastSyncs(source, userId);
-  return entries.map(({ npServiceName: _service, ...entry }) => {
+  return entries.map(({ npServiceName: _service, addOns: _addOns, ...entry }) => {
     const syncedAt = lastSyncs.get(entry.id);
     const playedAt = entry.lastPlayedAt ? Date.parse(entry.lastPlayedAt) : null;
     return { ...entry, synced: syncedAt !== undefined, playedSinceSync: syncedAt !== undefined && playedAt !== null && playedAt > syncedAt };
