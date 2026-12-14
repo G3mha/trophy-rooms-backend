@@ -1,6 +1,6 @@
 /**
  * Importing console titles: one title becomes a run with its unlocks ticked,
- * and a batch runs up to 10 of them from the user's latest preview. Neither
+ * and a batch runs up to 10 of them from the user's latest preview. No
  * service says how a game was bought, so sync never creates a copy.
  */
 
@@ -20,7 +20,7 @@ export function consoleStatusFor(lastPlayedAt: Date | null, now: Date): RunStatu
 }
 
 /** Marks a run sync created, so the feed's started entries skip it. */
-export type RunTag = { xboxTitleId: string } | { psnCommunicationId: string };
+export type RunTag = { xboxTitleId: string } | { psnCommunicationId: string } | { raGameId: number };
 
 export interface Unlock {
   externalId: string;
@@ -31,14 +31,22 @@ export interface Unlock {
 /**
  * In one transaction holding the release's sync lock: the user's latest run
  * of the release, whatever its copy, left as it is; else a new run with no
- * copy on the release's own platform. Then the unlocks get ticked, found
- * through ExternalAchievement, never a Platinum, and the run settles with its
- * last gating unlock as the trophy date.
+ * copy, played natively on the release's own platform unless `play` says
+ * otherwise. Then the unlocks get ticked, found through ExternalAchievement,
+ * never a Platinum, and the run settles with its last gating unlock as the
+ * trophy date.
  */
 export async function importConsoleTitle(
   db: PrismaClient,
   userId: string,
-  input: { source: ExternalSource; releaseId: string; lastPlayedAt: Date | null; tag: RunTag; unlocks: Unlock[] },
+  input: {
+    source: ExternalSource;
+    releaseId: string;
+    lastPlayedAt: Date | null;
+    tag: RunTag;
+    unlocks: Unlock[];
+    play?: { method: PlayMethod; deviceId: string | null };
+  },
   now: Date = new Date()
 ): Promise<{ runId: string; ticked: number; trophyEarned: boolean }> {
   return db.$transaction(
@@ -57,8 +65,8 @@ export async function importConsoleTitle(
             data: {
               userId,
               releaseId: release.id,
-              deviceId: release.platformId,
-              method: PlayMethod.NATIVE,
+              deviceId: input.play ? input.play.deviceId : release.platformId,
+              method: input.play?.method ?? PlayMethod.NATIVE,
               status: consoleStatusFor(input.lastPlayedAt, now),
               ...input.tag,
             },
@@ -114,7 +122,7 @@ export async function runConsoleBatch(
   ids: string[],
   opts: {
     refresh: string;
-    syncedAtField: "xboxSyncedAt" | "psnSyncedAt";
+    syncedAtField: "xboxSyncedAt" | "psnSyncedAt" | "raSyncedAt";
     importOne(entry: ConsoleEntry): Promise<Omit<SyncGameResult, "id" | "error">>;
     errorFor(error: unknown): { message: string; stopsBatch: boolean };
   }

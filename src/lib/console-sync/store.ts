@@ -1,5 +1,5 @@
 /**
- * What Xbox and PlayStation sync keep between requests, like Steam's store:
+ * What Xbox, PlayStation and RetroAchievements sync keep between requests, like Steam's store:
  * the last preview per user, so a sync only accepts titles the server matched
  * itself, and each title's last sync time, so the preview can flag titles
  * played since.
@@ -7,11 +7,11 @@
 
 import { getRedis } from "../redis.js";
 
-export type ConsoleSource = "xbox" | "psn";
+export type ConsoleSource = "xbox" | "psn" | "ra";
 
 /** One matched title as the preview saw it. */
 export interface ConsoleEntry {
-  /** Xbox titleId or PlayStation npCommunicationId. */
+  /** Xbox titleId, PlayStation npCommunicationId or RetroAchievements game ID. */
   id: string;
   name: string;
   releaseId: string;

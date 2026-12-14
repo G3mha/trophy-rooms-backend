@@ -91,12 +91,12 @@ async function runEntries(prisma: PrismaClient, limit: number, hidden: string[])
   } satisfies Prisma.RunSelect;
   type Row = Prisma.RunGetPayload<{ select: typeof select }>;
   const done = { status: RunStatus.COMPLETED, ...notHidden(hidden) };
-  // Runs a sync created (steamAppId, xboxTitleId or psnCommunicationId set) have
+  // Runs a sync created (steamAppId, xboxTitleId, psnCommunicationId or raGameId set) have
   // no start worth announcing.
   // The completed time is completedAt or, when that's null, finishedAt, so
   // each source is queried on its own and merged below.
   const [started, byCompletedAt, byFinishedAt] = await Promise.all([
-    prisma.run.findMany({ where: { status: { not: RunStatus.BACKLOG }, steamAppId: null, xboxTitleId: null, psnCommunicationId: null, ...notHidden(hidden) }, take: limit, orderBy: [{ createdAt: "desc" }, { id: "asc" }], select }),
+    prisma.run.findMany({ where: { status: { not: RunStatus.BACKLOG }, steamAppId: null, xboxTitleId: null, psnCommunicationId: null, raGameId: null, ...notHidden(hidden) }, take: limit, orderBy: [{ createdAt: "desc" }, { id: "asc" }], select }),
     prisma.run.findMany({ where: { ...done, completedAt: { not: null } }, take: limit, orderBy: [{ completedAt: "desc" }, { id: "asc" }], select }),
     prisma.run.findMany({ where: { ...done, completedAt: null, finishedAt: { not: null } }, take: limit, orderBy: [{ finishedAt: "desc" }, { id: "asc" }], select }),
   ]);
