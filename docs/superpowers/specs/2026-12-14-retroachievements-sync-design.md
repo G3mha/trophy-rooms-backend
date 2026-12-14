@@ -99,7 +99,8 @@ achievements or fewer, and RA won't change v1. Measured on 2026-12-14:
   ones, 105 had no unlock, 33 had no set, and 1 was a small set.
 
 RA's v2 API (`api.retroachievements.org/v2`, `X-API-Key`) lists them all and
-has real last-played dates, but RA hasn't announced or documented it yet.
+has real last-played dates, but RA hasn't announced or documented it yet. The
+owner chose to stay on v1 until RA announces v2.
 
 ## What changes
 
