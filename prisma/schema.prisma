@@ -468,10 +468,12 @@ model Achievement {
 enum ExternalSource {
   XBOX
   PSN
+  RETROACHIEVEMENTS
 }
 
-// An achievement's ID on a console platform, written when Xbox or PlayStation
-// sync creates or maps it; ticks from that platform find achievements by it.
+// An achievement's ID on a console platform, written when Xbox, PlayStation or
+// RetroAchievements sync creates or maps it; ticks from that platform find
+// achievements by it.
 // A row per platform list, since one of our lists can be linked to a PS4 and a
 // PS5 release whose trophy IDs differ.
 model ExternalAchievement {
@@ -479,7 +481,8 @@ model ExternalAchievement {
   achievement   Achievement    @relation(fields: [achievementId], references: [id], onDelete: Cascade)
   achievementId String
   source        ExternalSource
-  // "<titleId>:<achievementId>" for Xbox, "<npCommunicationId>:<trophyId>" for PlayStation
+  // "<titleId>:<achievementId>" for Xbox, "<npCommunicationId>:<trophyId>" for PlayStation,
+  // "<gameId>:<achievementId>" for RetroAchievements
   externalId    String
 
   createdAt DateTime @default(now())
@@ -520,6 +523,12 @@ model User {
   psnOnlineId      String?
   // The last PlayStation sync that imported a game
   psnSyncedAt      DateTime?
+  // The RetroAchievements account linked by a Motto code: its ULID never
+  // changes; the username refreshes on each sync, since RA allows renames
+  raUlid           String?                @unique
+  raUsername       String?
+  // The last RetroAchievements sync that imported a game
+  raSyncedAt       DateTime?
   socialLinks      UserSocialLink[]
   showcaseEntries  ProfileShowcaseEntry[]
   copies           Copy[]
@@ -596,6 +605,8 @@ model Run {
   xboxTitleId        String?
   // Set when PlayStation sync created this run; the feed's started entries skip it
   psnCommunicationId String?
+  // Set when RetroAchievements sync created this run; the feed's started entries skip it
+  raGameId           Int?
 
   achievements RunAchievement[]
   playSessions PlaySession[]
