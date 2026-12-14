@@ -23,5 +23,6 @@ assert.equal(isOwnAvatarPath(uid, uid), false);
 assert.equal(socialProfileUrl(SocialNetwork.TWITCH, "mario_64"), "https://www.twitch.tv/mario_64");
 assert.equal(socialProfileUrl(SocialNetwork.YOUTUBE, "Major Nelson"), "https://www.youtube.com/@Major%20Nelson");
 assert.equal(socialProfileUrl(SocialNetwork.PSN, "mario_64"), null);
+assert.equal(socialProfileUrl(SocialNetwork.RETROACHIEVEMENTS, "gemhadventures"), "https://retroachievements.org/user/gemhadventures");
 
 console.log("profile validation OK");
