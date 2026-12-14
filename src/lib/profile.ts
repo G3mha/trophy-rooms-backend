@@ -19,6 +19,7 @@ const PROFILE_URLS: Partial<Record<SocialNetwork, (handle: string) => string>> =
   [SocialNetwork.YOUTUBE]: (h) => `https://www.youtube.com/@${h}`,
   [SocialNetwork.TWITCH]: (h) => `https://www.twitch.tv/${h}`,
   [SocialNetwork.STEAM]: (h) => `https://steamcommunity.com/id/${h}`,
+  [SocialNetwork.RETROACHIEVEMENTS]: (h) => `https://retroachievements.org/user/${h}`,
 };
 
 export function socialProfileUrl(network: SocialNetwork, handle: string): string | null {

@@ -1,0 +1,3 @@
+-- AlterEnum
+ALTER TYPE "SocialNetwork" ADD VALUE 'RETROACHIEVEMENTS';
+

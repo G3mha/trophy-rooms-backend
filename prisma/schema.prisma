@@ -147,6 +147,7 @@ enum SocialNetwork {
   PSN
   XBOX
   NINTENDO
+  RETROACHIEVEMENTS
 }
 
 enum SellListItemStatus {
