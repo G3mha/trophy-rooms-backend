@@ -181,7 +181,9 @@ type ConsoleSyncGame {
   """Achievements or trophies earned on the platform."""
   earned: Int!
 
-  """Xbox titleId or PlayStation npCommunicationId."""
+  """
+  Xbox titleId, PlayStation npCommunicationId or RetroAchievements game ID.
+  """
   id: String!
   lastPlayedAt: DateTime
 
@@ -563,12 +565,18 @@ type Mutation {
   setRunAchievement(achievementId: ID!, earned: Boolean!, runId: ID!): RunMutationResult
   setUserRole(role: UserRole!, userId: ID!): UserRoleMutationResult
   startPlayStationLink(onlineId: String!): PlayStationLinkStart!
+  startRetroAchievementsLink(username: String!): RetroAchievementsLinkStart!
   suspendUser(reason: String, userId: ID!): ModerationResult!
 
   """
   Imports 1 to 10 titles from the latest playStationSyncPreview as runs, with their trophies ticked.
   """
   syncPlayStationGames(ids: [String!]!): SyncResult!
+
+  """
+  Imports 1 to 10 games from the latest retroAchievementsSyncPreview as runs, with their unlocks ticked.
+  """
+  syncRetroAchievementsGames(ids: [String!]!): SyncResult!
 
   """
   Imports 1 to 10 apps from the latest steamSyncPreview as Steam copies and runs, with their unlocks ticked.
@@ -581,6 +589,7 @@ type Mutation {
   syncXboxGames(ids: [String!]!): SyncResult!
   unblockUser(userId: ID!): ModerationResult!
   unlinkPlayStation: PlayStationLinkResult!
+  unlinkRetroAchievements: RetroAchievementsLinkResult!
   unsuspendUser(userId: ID!): ModerationResult!
   updateAchievement(id: ID!, input: UpdateAchievementInput!): CatalogMutationResult
   updateAchievementSet(id: ID!, input: UpdateAchievementSetInput!): CatalogMutationResult
@@ -598,6 +607,7 @@ type Mutation {
   updateRun(id: ID!, input: UpdateRunInput!): RunMutationResult
   updateSellListItem(id: ID!, input: UpdateSellListItemInput!): SellListMutationResult
   verifyPlayStationLink: PlayStationLinkResult!
+  verifyRetroAchievementsLink: RetroAchievementsLinkResult!
 }
 
 type MutationError {
@@ -827,6 +837,7 @@ type Query {
   release(id: ID!): Release
   reportQueue: [ReportGroup!]!
   reportsFor(target: ReportTarget!, targetId: ID!): [Report!]!
+  retroAchievementsSyncPreview: RetroAchievementsSyncPreview!
   run(id: ID!): Run
   sellListItem(id: ID!): SellListItem
   sellListStats: SellListStats
@@ -967,6 +978,35 @@ enum ReportTarget {
   LIST
   PRODUCT
   USER
+}
+
+type RetroAchievementsLinkResult {
+  error: MutationError
+  success: Boolean!
+}
+
+type RetroAchievementsLinkStart {
+  """Goes in the RetroAchievements profile's Motto, for 30 minutes."""
+  code: String
+  error: MutationError
+  success: Boolean!
+
+  """The username as RetroAchievements spells it."""
+  username: String
+}
+
+type RetroAchievementsSyncPreview {
+  """Started games with a set, matched to a release, last unlock first."""
+  games: [ConsoleSyncGame!]!
+  status: RetroAchievementsSyncStatus!
+  unmatched: [SyncUnmatchedGame!]!
+}
+
+enum RetroAchievementsSyncStatus {
+  NOT_LINKED
+  NO_GAMES
+  READY
+  UNAVAILABLE
 }
 
 type Run {
@@ -1331,6 +1371,8 @@ type User {
   name: String
   playStationOnlineId: String
   playStationSyncedAt: DateTime
+  retroAchievementsSyncedAt: DateTime
+  retroAchievementsUsername: String
   role: UserRole
   shinyRadarUrl: String
   showcase(list: ShowcaseList!): [Game!]
