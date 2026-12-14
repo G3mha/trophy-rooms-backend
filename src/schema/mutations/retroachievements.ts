@@ -2,40 +2,25 @@ import { builder } from "../builder.js";
 import { createMutationError, ErrorCode } from "../../lib/errors.js";
 import { MAX_TITLES_PER_SYNC } from "../../lib/console-sync/import.js";
 import { raDeps } from "../../lib/retroachievements/deps.js";
-import { startRetroAchievementsLink, unlinkRetroAchievements, verifyRetroAchievementsLink } from "../../lib/retroachievements/link.js";
+import { linkRetroAchievements, unlinkRetroAchievements } from "../../lib/retroachievements/link.js";
 import { syncRetroAchievements } from "../../lib/retroachievements/sync.js";
-import { RetroAchievementsLinkResultRef, RetroAchievementsLinkStartRef, SyncResultRef } from "../types/console-sync.js";
+import { RetroAchievementsLinkResultRef, SyncResultRef } from "../types/console-sync.js";
 
 const signedOut = () => createMutationError(ErrorCode.UNAUTHORIZED, "Sign in to link RetroAchievements.");
 const unavailable = () => createMutationError(ErrorCode.INTERNAL_ERROR, "RetroAchievements sync isn’t available right now.");
 
-// Step 1 of linking: a code for the user's Motto
-builder.mutationField("startRetroAchievementsLink", (t) =>
-  t.field({
-    type: RetroAchievementsLinkStartRef,
-    nullable: false,
-    args: { username: t.arg.string({ required: true }) },
-    resolve: async (_root, { username }, ctx) => {
-      if (!ctx.user) return { success: false, error: signedOut(), code: null, username: null };
-      const deps = raDeps();
-      if (!deps) return { success: false, error: unavailable(), code: null, username: null };
-      const result = await startRetroAchievementsLink(ctx.prisma, deps, ctx.user, username);
-      return "error" in result ? { success: false, error: result.error, code: null, username: null } : { success: true, error: null, ...result };
-    },
-  })
-);
-
-// Step 2: links the account once its Motto holds the code
-builder.mutationField("verifyRetroAchievementsLink", (t) =>
+// Checks the username and the user's own web API key with RetroAchievements, then keeps them
+builder.mutationField("linkRetroAchievements", (t) =>
   t.field({
     type: RetroAchievementsLinkResultRef,
     nullable: false,
-    resolve: async (_root, _args, ctx) => {
+    args: { username: t.arg.string({ required: true }), apiKey: t.arg.string({ required: true }) },
+    resolve: async (_root, { username, apiKey }, ctx) => {
       if (!ctx.user) return { success: false, error: signedOut() };
       const deps = raDeps();
       if (!deps) return { success: false, error: unavailable() };
-      const result = await verifyRetroAchievementsLink(ctx.prisma, deps, ctx.user);
-      return "error" in result ? { success: false, error: result.error } : { success: true, error: null };
+      const result = await linkRetroAchievements(ctx.prisma, deps, ctx.user, username, apiKey);
+      return "error" in result ? { success: false, error: result.error } : { success: true, error: null, username: result.username };
     },
   })
 );

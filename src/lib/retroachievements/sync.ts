@@ -12,21 +12,29 @@ import { matchTitles } from "../console-sync/match.js";
 import { previewGames, type ConsoleEntry, type PreviewGame } from "../console-sync/store.js";
 import { createMutationError, ErrorCode, type MutationError } from "../errors.js";
 import { gatingSetsWhere } from "../trophies.js";
-import { RaBusyError, RaUnavailableError } from "./api.js";
+import { RaBusyError, RaKeyError, RaUnavailableError } from "./api.js";
 import type { RaDeps } from "./deps.js";
+import { openRaKey } from "./key.js";
 import { RA_LIST_TITLE, RA_PLATFORMS, raAchievements, raDate, raNames } from "./rules.js";
 
-type SyncUser = Pick<User, "id" | "raUlid" | "raUsername">;
+type SyncUser = Pick<User, "id" | "raUlid" | "raUsername" | "raApiKey">;
 
 export interface RetroAchievementsPreview {
-  status: "READY" | "NOT_LINKED" | "NO_GAMES" | "UNAVAILABLE";
+  status: "READY" | "NOT_LINKED" | "KEY_REFUSED" | "NO_GAMES" | "UNAVAILABLE";
   games: PreviewGame[];
   unmatched: Array<{ id: string; name: string }>;
 }
 
 const BUSY = "RetroAchievements is busy right now. Try again in a few minutes.";
 const UNAVAILABLE = "RetroAchievements sync isn’t available right now.";
+const KEY_REFUSED = "RetroAchievements didn’t accept your API key. Link RetroAchievements again with your current key.";
 const raDown = (error: unknown) => error instanceof RaUnavailableError || error instanceof RaBusyError;
+
+/** The linked account's ULID and opened key, or null when either is missing or the key can't be opened. */
+function account(user: SyncUser): { ulid: string; key: string } | null {
+  const key = user.raApiKey ? openRaKey(user.raApiKey) : null;
+  return user.raUlid && key ? { ulid: user.raUlid, key } : null;
+}
 
 /**
  * Matches the linked account's started games that have a set to releases and
@@ -36,11 +44,13 @@ const raDown = (error: unknown) => error instanceof RaUnavailableError || error 
  */
 export async function previewRetroAchievements(db: PrismaClient, deps: RaDeps, user: SyncUser): Promise<RetroAchievementsPreview> {
   const empty = (status: RetroAchievementsPreview["status"]): RetroAchievementsPreview => ({ status, games: [], unmatched: [] });
-  if (!user.raUlid) return empty("NOT_LINKED");
+  const linked = account(user);
+  if (!linked) return empty("NOT_LINKED");
   let started;
   try {
-    started = (await deps.ra.games(user.raUlid)).filter((game) => game.total > 0);
+    started = (await deps.ra.games(linked.key, linked.ulid)).filter((game) => game.total > 0);
   } catch (error) {
+    if (error instanceof RaKeyError) return empty("KEY_REFUSED");
     if (raDown(error)) return empty("UNAVAILABLE");
     throw error;
   }
@@ -73,20 +83,21 @@ export async function previewRetroAchievements(db: PrismaClient, deps: RaDeps, u
   return { status: "READY", games: games.map((game) => ({ ...game, name: gameTitles.get(game.releaseId) ?? game.name })), unmatched };
 }
 
-/** Imports up to 10 games from the user's latest preview. RA being busy or refusing our key stops the batch. */
+/** Imports up to 10 games from the user's latest preview. RA being busy or refusing the key stops the batch. */
 export async function syncRetroAchievements(
   db: PrismaClient,
   deps: RaDeps,
   user: SyncUser,
   ids: string[]
 ): Promise<{ error: MutationError } | { games: SyncGameResult[] }> {
-  const ulid = user.raUlid;
-  if (!ulid) return { error: createMutationError(ErrorCode.VALIDATION_ERROR, "Link RetroAchievements first.") };
+  const linked = account(user);
+  if (!linked) return { error: createMutationError(ErrorCode.VALIDATION_ERROR, "Link RetroAchievements first.") };
   // People can rename on RA; the ULID stays
   try {
-    const profile = await deps.ra.profile(ulid);
+    const profile = await deps.ra.profile(linked.key, linked.ulid);
     if (profile && profile.username !== user.raUsername) await db.user.update({ where: { id: user.id }, data: { raUsername: profile.username } });
   } catch (error) {
+    if (error instanceof RaKeyError) return { error: createMutationError(ErrorCode.VALIDATION_ERROR, KEY_REFUSED) };
     if (error instanceof RaBusyError) return { error: createMutationError(ErrorCode.INTERNAL_ERROR, BUSY) };
     if (error instanceof RaUnavailableError) return { error: createMutationError(ErrorCode.INTERNAL_ERROR, UNAVAILABLE) };
     throw error;
@@ -94,8 +105,9 @@ export async function syncRetroAchievements(
   return runConsoleBatch(db, deps.store, "ra", user.id, ids, {
     refresh: "Open RetroAchievements sync again to refresh your games.",
     syncedAtField: "raSyncedAt",
-    importOne: (entry) => importGame(db, deps, user.id, ulid, entry),
+    importOne: (entry) => importGame(db, deps, user.id, linked, entry),
     errorFor: (error) => {
+      if (error instanceof RaKeyError) return { message: KEY_REFUSED, stopsBatch: true };
       if (error instanceof RaBusyError) return { message: BUSY, stopsBatch: true };
       if (error instanceof RaUnavailableError) return { message: UNAVAILABLE, stopsBatch: true };
       return { message: "Couldn’t import this game.", stopsBatch: false };
@@ -109,9 +121,9 @@ export async function syncRetroAchievements(
  * gating list, since a fan-made set shouldn't raise that bar. The run is
  * emulated, on a device RA doesn't name.
  */
-async function importGame(db: PrismaClient, deps: RaDeps, userId: string, ulid: string, entry: ConsoleEntry) {
+async function importGame(db: PrismaClient, deps: RaDeps, userId: string, linked: { ulid: string; key: string }, entry: ConsoleEntry) {
   const gameId = Number(entry.id);
-  const achievements = await deps.ra.game(ulid, gameId);
+  const achievements = await deps.ra.game(linked.key, linked.ulid, gameId);
   const set = raAchievements(gameId, achievements);
   const known = await knownExternalIds(db, ExternalSource.RETROACHIEVEMENTS, entry.releaseId);
   if (set.some((a) => !known.has(a.externalId))) {

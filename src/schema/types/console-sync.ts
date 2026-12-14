@@ -18,7 +18,7 @@ export const PlayStationSyncStatusEnum = builder.enumType("PlayStationSyncStatus
 });
 
 export const RetroAchievementsSyncStatusEnum = builder.enumType("RetroAchievementsSyncStatus", {
-  values: ["READY", "NOT_LINKED", "NO_GAMES", "UNAVAILABLE"] as const,
+  values: ["READY", "NOT_LINKED", "KEY_REFUSED", "NO_GAMES", "UNAVAILABLE"] as const,
 });
 
 // What the Release object needs loaded up front
@@ -120,20 +120,12 @@ export const PlayStationLinkResultRef = builder.objectRef<{ success: boolean; er
   }),
 });
 
-export const RetroAchievementsLinkStartRef = builder
-  .objectRef<{ success: boolean; error: MutationError | null; code: string | null; username: string | null }>("RetroAchievementsLinkStart")
+export const RetroAchievementsLinkResultRef = builder
+  .objectRef<{ success: boolean; error: MutationError | null; username?: string | null }>("RetroAchievementsLinkResult")
   .implement({
     fields: (t) => ({
       success: t.exposeBoolean("success", required),
       error: t.field({ type: MutationErrorRef, nullable: true, resolve: (result) => result.error }),
-      code: t.exposeString("code", { nullable: true, description: "Goes in the RetroAchievements profile's Motto, for 30 minutes." }),
-      username: t.exposeString("username", { nullable: true, description: "The username as RetroAchievements spells it." }),
+      username: t.string({ nullable: true, description: "After linking: the username as RetroAchievements spells it.", resolve: (result) => result.username ?? null }),
     }),
   });
-
-export const RetroAchievementsLinkResultRef = builder.objectRef<{ success: boolean; error: MutationError | null }>("RetroAchievementsLinkResult").implement({
-  fields: (t) => ({
-    success: t.exposeBoolean("success", required),
-    error: t.field({ type: MutationErrorRef, nullable: true, resolve: (result) => result.error }),
-  }),
-});

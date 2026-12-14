@@ -548,6 +548,7 @@ type Mutation {
   deleteProduct(id: ID!): CatalogMutationResult
   deleteRelease(id: ID!): CatalogMutationResult
   deleteRun(id: ID!): RunMutationResult
+  linkRetroAchievements(apiKey: String!, username: String!): RetroAchievementsLinkResult!
   logPlaySession(input: LogPlaySessionInput!): PlaySessionMutationResult
   markAsPurchased(id: ID!, input: MarkAsPurchasedInput!): BuylistMutationResult
   markAsSold(id: ID!, input: MarkAsSoldInput!): SellListMutationResult
@@ -565,7 +566,6 @@ type Mutation {
   setRunAchievement(achievementId: ID!, earned: Boolean!, runId: ID!): RunMutationResult
   setUserRole(role: UserRole!, userId: ID!): UserRoleMutationResult
   startPlayStationLink(onlineId: String!): PlayStationLinkStart!
-  startRetroAchievementsLink(username: String!): RetroAchievementsLinkStart!
   suspendUser(reason: String, userId: ID!): ModerationResult!
 
   """
@@ -607,7 +607,6 @@ type Mutation {
   updateRun(id: ID!, input: UpdateRunInput!): RunMutationResult
   updateSellListItem(id: ID!, input: UpdateSellListItemInput!): SellListMutationResult
   verifyPlayStationLink: PlayStationLinkResult!
-  verifyRetroAchievementsLink: RetroAchievementsLinkResult!
 }
 
 type MutationError {
@@ -983,15 +982,8 @@ enum ReportTarget {
 type RetroAchievementsLinkResult {
   error: MutationError
   success: Boolean!
-}
 
-type RetroAchievementsLinkStart {
-  """Goes in the RetroAchievements profile's Motto, for 30 minutes."""
-  code: String
-  error: MutationError
-  success: Boolean!
-
-  """The username as RetroAchievements spells it."""
+  """After linking: the username as RetroAchievements spells it."""
   username: String
 }
 
@@ -1003,6 +995,7 @@ type RetroAchievementsSyncPreview {
 }
 
 enum RetroAchievementsSyncStatus {
+  KEY_REFUSED
   NOT_LINKED
   NO_GAMES
   READY

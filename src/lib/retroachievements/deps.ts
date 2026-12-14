@@ -1,16 +1,13 @@
 /**
- * What RetroAchievements linking and sync reach outside the database: RA
- * (with our key), the pending link codes, and the preview store. Checks swap
- * them all with setRaDeps.
+ * What RetroAchievements linking and sync reach outside the database: RA and
+ * the preview store. Checks swap them with setRaDeps.
  */
 
 import { memoryConsoleStore, redisConsoleStore, type ConsoleStore } from "../console-sync/store.js";
-import { memoryLinkStore, redisLinkStore, type LinkStore } from "../psn/link.js";
 import { raApi, type RaApi } from "./api.js";
 
 export interface RaDeps {
   ra: RaApi;
-  links: LinkStore;
   store: ConsoleStore;
 }
 
@@ -21,15 +18,18 @@ export function setRaDeps(next: RaDeps | null): void {
   override = next;
 }
 
-let local: Omit<RaDeps, "ra"> | null = null;
+let localStore: ConsoleStore | null = null;
 
-/** The override, else RA with Redis. Without Redis, a local server keeps everything in memory; production returns null. */
+/**
+ * The override, else RA with Redis. Null without RA_KEY_SECRET, since no key
+ * can be kept or opened. Without Redis, a local server keeps previews in
+ * memory; production returns null.
+ */
 export function raDeps(): RaDeps | null {
   if (override) return override;
-  const links = redisLinkStore("ra-link");
+  if (!process.env.RA_KEY_SECRET) return null;
   const store = redisConsoleStore();
-  if (links && store) return { ra: raApi, links, store };
+  if (store) return { ra: raApi, store };
   if (process.env.NODE_ENV === "production") return null;
-  local ??= { links: memoryLinkStore(), store: memoryConsoleStore() };
-  return { ra: raApi, ...local };
+  return { ra: raApi, store: (localStore ??= memoryConsoleStore()) };
 }
