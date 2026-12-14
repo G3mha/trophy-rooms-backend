@@ -76,7 +76,11 @@ export async function previewPlayStation(db: PrismaClient, deps: PsnDeps, user: 
   }
   entries.sort((a, b) => (b.lastPlayedAt ?? "").localeCompare(a.lastPlayedAt ?? ""));
   unmatched.sort((a, b) => a.name.localeCompare(b.name));
-  return { status: "READY", games: await previewGames(deps.store, "psn", user.id, entries), unmatched };
+  const releases = await db.release.findMany({ where: { id: { in: entries.map((entry) => entry.releaseId) } }, select: { id: true, edition: { select: { game: { select: { title: true } } } } } });
+  const gameTitles = new Map(releases.map((release) => [release.id, release.edition.game.title]));
+  const games = await previewGames(deps.store, "psn", user.id, entries);
+  // Show our name, not the trophy list's ("Injustice 2 Trophies", "DRIVECLUB™"); an add-on list shares its game's release, so it keeps Sony's
+  return { status: "READY", games: games.map((game) => (PSN_ALIASES[game.id]?.addOn ? game : { ...game, name: gameTitles.get(game.releaseId) ?? game.name })), unmatched };
 }
 
 export const PSN_LIST_TITLE = "PlayStation Trophies";

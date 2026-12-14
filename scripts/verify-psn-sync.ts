@@ -326,14 +326,14 @@ try {
     useDeps(sonyWith({
       titles: [
         psnTitle("NPWR10_00", "ASTRO BOT", ["PS5"], { lastPlayedAt: new Date("2026-11-01T00:00:00Z") }),
-        psnTitle("NPWR11_00", "Hand Held", ["PS4", "PSVITA"], { lastPlayedAt: new Date("2026-12-05T00:00:00Z") }),
+        psnTitle("NPWR11_00", "Hand Held Trophies", ["PS4", "PSVITA"], { lastPlayedAt: new Date("2026-12-05T00:00:00Z") }),
         psnTitle("NPWR12_00", "On PC", ["PSPC"]),
         psnTitle("NPWR13_00", "Not Ours", ["PS4"]),
       ],
     }).psn);
     const ready = await previewPlayStation(prisma, psnDeps()!, await linked());
-    check("preview: matched games newest first, other platforms left out", [ready.status, ready.games.map((g) => [g.id, g.releaseId])], [
-      "READY", [["NPWR11_00", vitaOnly.releases.vita!.id], ["NPWR10_00", ps5.releases.ps5!.id]],
+    check("preview: matched games newest first under our names, other platforms left out", [ready.status, ready.games.map((g) => [g.id, g.releaseId, g.name])], [
+      "READY", [["NPWR11_00", vitaOnly.releases.vita!.id, "Hand Held"], ["NPWR10_00", ps5.releases.ps5!.id, "Astro Bot"]],
     ]);
     check("preview: unmatched titles", ready.unmatched, [{ id: "NPWR13_00", name: "Not Ours" }]);
   }
@@ -405,7 +405,7 @@ try {
       earned: { NPWR16339_00: [{ trophyId: 1, earnedAt: t1 }], NPWR17113_00: [{ trophyId: 1, earnedAt: t2 }] },
     }).psn);
     const aliased = await previewPlayStation(prisma, psnDeps()!, after);
-    check("aliases: Sony's own names match through the alias table", [aliased.games.map((g) => g.name).sort(), aliased.unmatched], [["Friday the 13: The Game", "HITMAN™ 2", "HITMAN™ 2 Expansion"], []]);
+    check("aliases: Sony's own names match through the alias table", [aliased.games.map((g) => g.name).sort(), aliased.unmatched], [["Friday the 13th: The Game", "HITMAN™ 2 Expansion", "Hitman 2"], []]);
     await syncPlayStation(prisma, psnDeps()!, after, ["NPWR16339_00", "NPWR17113_00"]);
     const hitmanLists = await prisma.achievementSet.findMany({ where: { gameId: hitman.game.id }, orderBy: { countsTowardTrophy: "desc" }, select: { title: true, countsTowardTrophy: true, _count: { select: { achievements: true } } } });
     check("aliases: an add-on list goes on the game's release under its own name and never gates", hitmanLists, [
