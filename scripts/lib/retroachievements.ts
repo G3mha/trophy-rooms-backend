@@ -9,13 +9,13 @@
  * it, and nothing logs the URL.
  */
 
-import { AchievementTier } from "@prisma/client";
+import type { RaAchievement } from "../../src/lib/retroachievements/api.js";
+import { MEDIA, raAchievements } from "../../src/lib/retroachievements/rules.js";
 import type { AchievementData } from "./achievement-lists.js";
 
-export const RA_LIST_TITLE = "RetroAchievements list";
-export const MEDIA = "https://media.retroachievements.org";
-// Where the API's BadgeName points: achievement icons no one writes by hand
-export const BADGES = `${MEDIA}/Badge/`;
+// Shared with RetroAchievements sync, so a synced set maps onto these lists by title
+export { BADGES, MEDIA, RA_LIST_TITLE, tierForPoints } from "../../src/lib/retroachievements/rules.js";
+export type { RaAchievement };
 
 /** One row of scripts/data/retroachievements-games.ts, written by find-retroachievements-ids.ts. */
 export interface RetroAchievementsGame {
@@ -55,14 +55,6 @@ export interface RaGameListEntry {
   ConsoleName: string;
   ImageIcon: string;
   NumAchievements: number;
-}
-export interface RaAchievement {
-  ID: number;
-  Title?: string;
-  Description?: string;
-  Points?: number;
-  BadgeName?: string;
-  DisplayOrder?: number;
 }
 export interface RaGame {
   ID: number;
@@ -157,34 +149,7 @@ export const getGameExtended = async (gameId: number) => (await transport("API_G
 
 export const imageUrl = (path: string) => (path.startsWith("http") ? path : MEDIA + path);
 
-export function tierForPoints(points: number): AchievementTier {
-  if (points >= 25) return AchievementTier.GOLD;
-  if (points >= 10) return AchievementTier.SILVER;
-  return AchievementTier.BRONZE;
-}
-
-/**
- * An RA set as a list's achievements, the way the old imports built them:
- * RetroAchievements' display order (then id), titles trimmed and untitled ones
- * dropped, a repeated title suffixed " (2)", " (3)", tiers by points and the
- * badge as icon.
- */
+/** An RA set as a list's achievements, the way sync builds them (raAchievements), without RA's IDs. */
 export function achievementsOf(game: RaGame): AchievementData[] {
-  const seen = new Map<string, number>();
-  const last = Number.MAX_SAFE_INTEGER;
-  return Object.values(game.Achievements ?? {})
-    .filter((achievement) => achievement.Title?.trim())
-    .sort((left, right) => (left.DisplayOrder ?? last) - (right.DisplayOrder ?? last) || left.ID - right.ID)
-    .map((achievement) => {
-      const title = achievement.Title!.trim();
-      const count = (seen.get(title) ?? 0) + 1;
-      seen.set(title, count);
-      const badge = achievement.BadgeName?.trim();
-      return {
-        title: count === 1 ? title : `${title} (${count})`,
-        description: achievement.Description?.trim() || null,
-        tier: tierForPoints(achievement.Points ?? 0),
-        iconUrl: badge ? `${BADGES}${badge}.png` : null,
-      };
-    });
+  return raAchievements(game.ID, Object.values(game.Achievements ?? {})).map(({ externalId: _id, ...achievement }) => achievement);
 }
