@@ -4,7 +4,9 @@
 
 **Goal:** Link a RetroAchievements account, preview its started games against the catalog, and import the picked ones as runs with their unlocks ticked, on backend, web and iOS.
 
-**Architecture:** A new `src/lib/retroachievements/` beside `xbox/` and `psn/`, reusing `console-sync/` (preview store, batch import, list creation and title mapping, name matcher) and PlayStation's link-code flow with the RA Motto in place of About Me. Web and iOS reuse `ConsoleSync` and `ConsoleSyncView`.
+**Architecture:** A new `src/lib/retroachievements/` beside `xbox/` and `psn/`, reusing `console-sync/` (preview store, batch import, list creation and title mapping, name matcher, PlayStation's add-on rows for subsets). Each user links with their own web API key, kept sealed. Web and iOS reuse `ConsoleSync` and `ConsoleSyncView`.
+
+> **Revised 2026-12-14, after shipping.** The first build linked with a code in the RA Motto and read with our one key. Linking moved to username plus the user's own key (Tasks 2, 3, 5, 6 and 7 below describe what's live now), and subsets moved from "not matched" to optional lists (Task 4). The spec's History has the why.
 
 **Tech Stack:** Node, Prisma, Pothos GraphQL; Next.js with Apollo; SwiftUI.
 
@@ -43,39 +45,42 @@
 
 **Produces:**
 - `RaApi { profile(user: string): Promise<RaProfile | null>; games(ulid: string): Promise<RaUserGame[]>; game(ulid: string, gameId: number): Promise<RaAchievement[]> }`
-- `RaProfile { ulid; username; motto }`, `RaUserGame { gameId; title; consoleId; total; earned; lastUnlockAt: Date | null }`, `RaAchievement { id; title; description; points; badgeName; displayOrder; earnedAt: Date | null }`
-- `RaBusyError` (429, 5xx), `RaUnavailableError` (no key, 401/403, network); `setRaTransport(fn | null)`.
-- `rules.ts`: `tierForPoints(points)`, `raAchievements(gameId, achievements): ExternalAchievementInput[]` (display order then id, untitled dropped, repeat titles " (2)", badge icon, externalId `<gameId>:<id>`), `raNames(title): string[] | null` (null for "~…" and "[Subset"; split " | "; trailing article moved front), `RA_PLATFORMS: Record<number, string>`.
+- Every `RaApi` call takes the user's key first: `profile(key, user)`, `games(key, ulid)`, `game(key, ulid, gameId)`.
+- `RaProfile { ulid; username }`, `RaUserGame { gameId; title; consoleId; total; earned; lastUnlockAt: Date | null }`, `RaAchievement` as RA sends it (`ID`, `Title`, `Points`, `BadgeName`, `DisplayOrder`, `DateEarned`…)
+- `RaBusyError` (429, 5xx), `RaKeyError` (401, 403), `RaUnavailableError` (network, nonsense body); `setRaTransport(fn | null)`.
+- `rules.ts`: `tierForPoints(points)`, `raAchievements(gameId, achievements): ExternalAchievementInput[]` (display order then id, untitled dropped, repeat titles " (2)", badge icon, externalId `<gameId>:<id>`), `raTitle(title): { names; subset } | null` (null for "~…"; a subset's base names and its name; split " | "; trailing article moved front), `subsetListTitle`, `RA_PLATFORMS: Record<number, string>`.
+- `key.ts`: `sealRaKey(key)`, `openRaKey(sealed): string | null` (AES-256-GCM under `RA_KEY_SECRET`).
 
-- [ ] Checks in `scripts/verify-retroachievements-sync.ts` ("RetroAchievements client"): paging by `o` at 500, offset-less dates as UTC, 404 profile → null, 401 → RaUnavailableError, 429 → RaBusyError, `raNames` cases. `verify-retroachievements.ts` still passes. Commit.
+- [ ] Checks in `scripts/verify-retroachievements-sync.ts` ("RetroAchievements client"): paging by `o` at 500 with the user's key, offset-less dates as UTC, 404 profile → null, 401 → RaKeyError, 429 → RaBusyError, `raTitle` cases, sealing round trip. `verify-retroachievements.ts` still passes. Commit.
 
 ### Task 3: Linking
 
-**Files:** Create `src/lib/retroachievements/link.ts`, `src/lib/retroachievements/deps.ts`. Modify `src/lib/psn/link.ts` so the Redis link store takes a key prefix.
+**Files:** Create `src/lib/retroachievements/link.ts`, `src/lib/retroachievements/deps.ts`, `src/lib/retroachievements/key.ts`. Migration `9_retroachievements_api_key` (`User.raApiKey`, `raUlid` no longer unique, Motto links cleared).
 
-- [ ] `startRetroAchievementsLink(db, deps, user, username)` → `{ code, username }`; `verifyRetroAchievementsLink(db, deps, user)` checks the Motto (case-insensitive) and the ULID; `unlinkRetroAchievements(db, user)`. Same limits and refusals as PlayStation (30 minutes, 10 checks, one Trophy Rooms account per RA account).
-- [ ] Checks ("Linking"): bad username refused, unknown user, code in Motto links, taken account refused, unlink keeps runs. Commit.
+- [ ] `linkRetroAchievements(db, { ra }, user, username, apiKey)` → `{ username }`: username and key formats, then one `profile(key, username)` call; refusals for a malformed or shortened key, a key RA refuses, an unknown user, RA unreachable. `unlinkRetroAchievements(db, user)` clears the ULID, username and key. `raDeps()` is null without `RA_KEY_SECRET`.
+- [ ] Checks ("Linking"): bad username, shortened key, refused key, unknown user, busy RA, key kept sealed, a second account may link the same RA account, unlink keeps runs. Commit.
 
 ### Task 4: Preview and sync
 
 **Files:** Create `src/lib/retroachievements/sync.ts`.
 
-- [ ] `previewRetroAchievements(db, deps, user)` → `{ status: "READY" | "NOT_LINKED" | "NO_GAMES" | "UNAVAILABLE", games, unmatched }`. Leaves out games with no set; every `raNames` alternative must match one release; shows our Game's title.
+- [ ] `previewRetroAchievements(db, deps, user)` → `{ status: "READY" | "NOT_LINKED" | "KEY_REFUSED" | "NO_GAMES" | "UNAVAILABLE", games, unmatched }`. Leaves out games with no set; every `raTitle` name must match one release; shows our Game’s title.
 - [ ] `syncRetroAchievements(db, deps, user, ids)`: refreshes the username, then per game one `game()` call, `ensureExternalLists` with list "RetroAchievements list" gating unless the release has a non-custom gating list, then `importConsoleTitle` with EMULATOR and no device, ticking every `earnedAt`.
-- [ ] Checks ("Preview", "Sync"): article and " | " matching, new list gates, curated RA list mapped by title with " (2)", non-gating beside a completionist list, emulator run, softcore tick dated, second sync idempotent, busy stops the batch. Commit.
+- [ ] Subsets: a "[Subset - X]" game matches through its base game's names and rides on the base game's row (`ConsoleEntry.addOns`, as PlayStation add-ons do), or gets its own row under RA's name; its list is "Optional: X" and never gates.
+- [ ] Checks ("Preview", "Sync"): subsets on and off their base row, the optional list, article and " | " matching, new list gates, curated RA list mapped by title with " (2)", non-gating beside a completionist list, emulator run, softcore tick dated, second sync idempotent, busy stops the batch. Commit.
 
 ### Task 5: GraphQL
 
 **Files:** Modify `src/schema/types/{console-sync,user}.ts`, `src/schema/{queries,mutations}/index.ts`. Create `src/schema/queries/retroachievements.ts`, `src/schema/mutations/retroachievements.ts`.
 
-- [ ] `retroAchievementsSyncPreview`, `startRetroAchievementsLink(username)`, `verifyRetroAchievementsLink`, `unlinkRetroAchievements`, `syncRetroAchievementsGames(ids)`; `User.retroAchievementsUsername` and `User.retroAchievementsSyncedAt`, owner-only.
+- [ ] `retroAchievementsSyncPreview` (statuses READY, NOT_LINKED, KEY_REFUSED, NO_GAMES, UNAVAILABLE), `linkRetroAchievements(username, apiKey)`, `unlinkRetroAchievements`, `syncRetroAchievementsGames(ids)`; `User.retroAchievementsUsername` and `User.retroAchievementsSyncedAt`, owner-only.
 - [ ] Check ("GraphQL"): signed-out refusals and a preview through the schema. Lint, build, all sync checks. Commit, push.
 
 ### Task 6: Web
 
 **Files:** Modify `src/graphql/*`, `src/app/account/page.tsx`, `src/app/privacy/page.tsx`. Create `src/app/sync/retroachievements/page.tsx`.
 
-- [ ] Link form (username, code, "Check Motto"), then `ConsoleSync`; Account row with Link, Sync, Unlink; privacy paragraph naming RetroAchievements and what it receives. Lint, build, commit per piece, push.
+- [ ] Link form (username, web API key, a link to RA's settings), then `ConsoleSync`; `KEY_REFUSED` shows the form with a note; Account row with Link, Sync, Unlink; privacy paragraph naming RetroAchievements, the stored key and what RA receives. Lint, build, commit per piece, push.
 
 ### Task 7: iOS
 
