@@ -3,7 +3,7 @@ type Achievement {
   description: String
 
   """
-  Percent, 0 to 100; null when nobody has played a release the list links to
+  Percent, 0 to 100; null until 10 people have played a release the list links to
   """
   earnedPercent: Float
   iconUrl: String

@@ -1149,6 +1149,8 @@ try {
     await tick(replay.id, [x]);
     await newRun({ user: b, release: f.release });
     await newRun({ user: c, release: f.release }, RunStatus.BACKLOG);
+    // A share only shows from 10 players, so 7 more make the list's 3 players 10
+    for (let i = 0; i < 7; i++) await newRun({ user: await stranger(), release: f.release });
     await tick((await newRun({ user: d, release: elsewhere })).id, [x]);
     const lonely = await fixture();
     const unplayed = await list(lonely, { count: 1, platinum: true });
@@ -1162,7 +1164,7 @@ try {
           .map((row) => [row.id, row.earnedPercent])
       );
     const seenByB = await rarity(b);
-    check("1 of the list's 3 players ticked x, so earnedPercent is 33.3", Math.abs((seenByB[x.id] ?? 0) - 100 / 3) < 0.1, true);
+    check("1 of the list's 10 players ticked x, so earnedPercent is 10", seenByB[x.id], 10);
     check("nobody ticked y, so it's 0", seenByB[y.id], 0);
     const unplayedSeen = await rarity(b, lonely.game.id);
     check(
@@ -1183,7 +1185,7 @@ try {
       releaseSets.release.achievementSets.some((set) => set.achievements.some((row) => row.id === goal.id)),
       false
     );
-    check("the owner sees its earnedPercent", Math.abs(((await rarity(f.user))[goal.id] ?? 0) - 100 / 3) < 0.1, true);
+    check("the owner sees its earnedPercent", (await rarity(f.user))[goal.id], 10);
     const { loadEarnedPercent } = await import("../src/schema/types/achievement.js");
     check(
       "and earnedPercent itself resolves the draft for its owner only",
@@ -1206,9 +1208,14 @@ try {
     await tick(holding.id, [item]);
     await settleRun(prisma, holding.id);
     await newRun({ user: await stranger(), release: p.release });
-    const seen = await rarity(null, p.game.id);
     check("fixture: 1 of the 2 players holds the trophy", (await trophies(p)).length, 1);
-    check("a Platinum where 1 of 2 players holds the trophy shows 50", seen[platinum.id], 50);
+    check(
+      "under 10 players there's no share yet, earned or not",
+      Object.values(await rarity(null, p.game.id)),
+      [null, null]
+    );
+    for (let i = 0; i < 8; i++) await newRun({ user: await stranger(), release: p.release });
+    check("a Platinum where 1 of 10 players holds the trophy shows 10", (await rarity(null, p.game.id))[platinum.id], 10);
   }
 
   console.log("Sell list");

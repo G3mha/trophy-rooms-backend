@@ -40,7 +40,11 @@ async function listRarity(db: Db, user: User | null, setId: string): Promise<Rar
 // request reads fresh counts.
 const rarities = new WeakMap<object, Map<string, Promise<Rarity>>>();
 
-/** Achievement.earnedPercent: null when the list has no players, or the viewer can't see it. */
+// Below this many players a share says more about who happened to play than
+// about the trophy: with one player, every trophy reads 0% or 100%
+export const RARITY_MIN_PLAYERS = 10;
+
+/** Achievement.earnedPercent: null below RARITY_MIN_PLAYERS players, or when the viewer can't see the list. */
 export async function loadEarnedPercent(
   ctx: { prisma: Db; user: User | null },
   achievement: { id: string; achievementSetId: string }
@@ -57,7 +61,7 @@ export async function loadEarnedPercent(
     lists.set(achievement.achievementSetId, rarity);
   }
   const { players, earners } = await rarity;
-  return players ? (100 * (earners.get(achievement.id) ?? 0)) / players : null;
+  return players >= RARITY_MIN_PLAYERS ? (100 * (earners.get(achievement.id) ?? 0)) / players : null;
 }
 
 builder.prismaObject("Achievement", {
@@ -72,7 +76,7 @@ builder.prismaObject("Achievement", {
     // The share of the list's players who ticked it, 0 to 100
     earnedPercent: t.float({
       nullable: true,
-      description: "Percent, 0 to 100; null when nobody has played a release the list links to",
+      description: "Percent, 0 to 100; null until 10 people have played a release the list links to",
       resolve: (achievement, _args, ctx) => loadEarnedPercent(ctx, achievement),
     }),
   }),
