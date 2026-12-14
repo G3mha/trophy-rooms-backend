@@ -11,6 +11,7 @@ import { createMutationError, ErrorCode, type MutationError } from "../errors.js
 import { getRedis } from "../redis.js";
 import { PsnBusyError, PsnUnavailableError, type PsnApi } from "./api.js";
 
+/** A code waiting to show up on a profile. RetroAchievements keeps its ULID and username in accountId and onlineId. */
 export interface PendingLink {
   accountId: string;
   onlineId: string;
@@ -26,14 +27,14 @@ export interface LinkStore {
   drop(userId: string): Promise<void>;
 }
 
-const LINK_MS = 30 * 60 * 1000;
+export const LINK_MS = 30 * 60 * 1000;
 export const MAX_CHECKS = 10;
-const linkKey = (userId: string) => `psn-link:${userId}`;
 
-/** The Redis store, or null without Redis. A save keeps the code's own expiry. */
-export function redisLinkStore(): LinkStore | null {
+/** The Redis store under `prefix`, or null without Redis. A save keeps the code's own expiry. */
+export function redisLinkStore(prefix = "psn-link"): LinkStore | null {
   const redis = getRedis();
   if (!redis) return null;
+  const linkKey = (userId: string) => `${prefix}:${userId}`;
   return {
     async load(userId) {
       const raw = await redis.get(linkKey(userId));
