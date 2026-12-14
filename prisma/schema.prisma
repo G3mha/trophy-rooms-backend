@@ -523,10 +523,14 @@ model User {
   psnOnlineId      String?
   // The last PlayStation sync that imported a game
   psnSyncedAt      DateTime?
-  // The RetroAchievements account linked by a Motto code: its ULID never
-  // changes; the username refreshes on each sync, since RA allows renames
-  raUlid           String?                @unique
+  // The linked RetroAchievements account: its ULID never changes; the
+  // username refreshes on each sync, since RA allows renames. Not unique: RA
+  // has no call that says whose a key is, so nothing proves ownership
+  raUlid           String?
   raUsername       String?
+  // The user's own RetroAchievements web API key, sealed with RA_KEY_SECRET
+  // (lib/retroachievements/key.ts); sync reads with it, as RA asks
+  raApiKey         String?
   // The last RetroAchievements sync that imported a game
   raSyncedAt       DateTime?
   socialLinks      UserSocialLink[]
