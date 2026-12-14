@@ -22,7 +22,7 @@ const { raApi, RaBusyError, RaKeyError, RaUnavailableError, setRaTransport } = a
 type RaApi = import("../src/lib/retroachievements/api.js").RaApi;
 type RaAchievement = import("../src/lib/retroachievements/api.js").RaAchievement;
 type RaUserGame = import("../src/lib/retroachievements/api.js").RaUserGame;
-const { raAchievements, raDate, raNames } = await import("../src/lib/retroachievements/rules.js");
+const { raAchievements, raDate, raTitle } = await import("../src/lib/retroachievements/rules.js");
 const { openRaKey, sealRaKey } = await import("../src/lib/retroachievements/key.js");
 const { memoryConsoleStore } = await import("../src/lib/console-sync/store.js");
 const { raDeps, setRaDeps } = await import("../src/lib/retroachievements/deps.js");
@@ -157,9 +157,10 @@ try {
     check("RA dates without an offset are UTC", [raDate("2016-03-12 17:47:29")?.toISOString(), raDate("2023-10-27T02:52:34+00:00")?.toISOString(), raDate(""), raDate("nope")], [
       "2016-03-12T17:47:29.000Z", "2023-10-27T02:52:34.000Z", null, null,
     ]);
-    check("names: a trailing article moves back", raNames("Legend of Lost Woods, The: Deep Forest"), ["The Legend of Lost Woods: Deep Forest"]);
-    check("names: each | alternative", raNames("Mountain Climb | Twin Peaks: Mountain"), ["Mountain Climb", "Twin Peaks: Mountain"]);
-    check("names: hacks and subsets have none", [raNames("~Hack~ Star Quest"), raNames("Star Quest [Subset - Bonus]")], [null, null]);
+    check("names: a trailing article moves back", raTitle("Legend of Lost Woods, The: Deep Forest"), { names: ["The Legend of Lost Woods: Deep Forest"], subset: null });
+    check("names: each | alternative", raTitle("Mountain Climb | Twin Peaks: Mountain")?.names, ["Mountain Climb", "Twin Peaks: Mountain"]);
+    check("names: a subset gives its base game's names and its own name", raTitle("Legend of Lost Woods, The [Subset - Bonus Rooms]"), { names: ["The Legend of Lost Woods"], subset: "Bonus Rooms" });
+    check("names: hacks have none", raTitle("~Hack~ Star Quest"), null);
     check("a set as a list: display order, repeats numbered, untitled dropped, tiers by points", raAchievements(9, [
       achievement(3, "Jump", { DisplayOrder: 2, Points: 25 }),
       achievement(1, "Jump", { DisplayOrder: 1, Points: 10 }),
@@ -228,13 +229,21 @@ try {
         userGame(12, "Red Version | Blue Version"),
         userGame(13, "~Hack~ Mountain Climb"),
         userGame(14, "Mountain Climb", 27),
+        userGame(15, "Mountain Climb [Subset - Speedruns]", NES, { total: 4, earned: 2, lastUnlockAt: new Date("2026-12-07T00:00:00Z") }),
+        userGame(16, "Legend of Lost Woods, The: Deep Forest [Subset - Bonus]", SNES, { total: 5, earned: 0, lastUnlockAt: null }),
       ],
     }));
     const ready = await previewRetroAchievements(prisma, raDeps()!, await linked());
-    check("preview: matched games newest first under our names", [ready.status, ready.games.map((g) => [g.id, g.releaseId, g.name])], [
-      "READY", [["11", peaks.releases.nes!.id, "Mountain Climb"], ["10", woods.releases.snes!.id, "The Legend of Lost Woods: Deep Forest"]],
+    check("preview: a subset rides on its base game's row, which counts both", [ready.status, ready.games.map((g) => [g.id, g.releaseId, g.name, g.earned, g.total, g.lastPlayedAt])], [
+      "READY", [
+        ["11", peaks.releases.nes!.id, "Mountain Climb", 3, 7, "2026-12-07T00:00:00.000Z"],
+        ["10", woods.releases.snes!.id, "The Legend of Lost Woods: Deep Forest", 1, 8, "2026-11-01T00:00:00.000Z"],
+      ],
     ]);
     check("preview: a | title with a name we don't have, a hack and a console we don't have are unmatched", ready.unmatched.map((g) => g.id), ["13", "14", "12"]);
+    useDeps(fakeRa({ games: [userGame(17, "Mountain Climb [Subset - Speedruns]", NES)] }));
+    const alone = await previewRetroAchievements(prisma, raDeps()!, await linked());
+    check("preview: a subset without its base game gets its own row under RA's name", alone.games.map((g) => [g.id, g.name]), [["17", "Mountain Climb [Subset - Speedruns]"]]);
   }
 
   console.log("Sync");
@@ -267,6 +276,19 @@ try {
     check("sync: the username refreshes and the sync time is kept", [renamed.raUsername, renamed.raSyncedAt !== null], ["NewName", true]);
     const again = await syncRetroAchievements(prisma, raDeps()!, renamed, ["20"]);
     check("sync: a second sync ticks nothing new and adds no list", ["games" in again ? again.games[0]?.ticked : null, await prisma.achievementSet.count({ where: { gameId: fresh.game.id } })], [0, 1]);
+    // A subset on Star Quest's row: its own optional list, and its unlocks ticked too
+    sets[21] = [achievement(1, "Speedy", { DateEarned: t1 }), achievement(2, "Speedier")];
+    useDeps(fakeRa({ profiles: [{ ulid: "ULID-SYNC", username: "NewName" }], games: [userGame(20, "Star Quest"), userGame(21, "Star Quest [Subset - Speedruns]")], sets }));
+    const subsetUser = await linked();
+    const subsetPreview = await previewRetroAchievements(prisma, raDeps()!, subsetUser);
+    const subsetSync = await syncRetroAchievements(prisma, raDeps()!, subsetUser, subsetPreview.games.map((g) => g.id));
+    const optional = await prisma.achievementSet.findMany({ where: { gameId: fresh.game.id }, orderBy: { title: "asc" }, select: { title: true, countsTowardTrophy: true, _count: { select: { achievements: true } } } });
+    check("sync: a subset becomes an optional list that never gates, synced with its base game", [
+      subsetPreview.games.map((g) => g.id), "games" in subsetSync ? subsetSync.games.map((g) => [g.id, g.ticked, g.trophyEarned]) : null, optional,
+    ], [["20"], [["20", 3, true]], [
+      { title: "Optional: Speedruns", countsTowardTrophy: false, _count: { achievements: 2 } },
+      { title: "RetroAchievements list", countsTowardTrophy: true, _count: { achievements: 2 } },
+    ]]);
 
     // The list scripts' list: the same titles, a repeat numbered " (2)"
     const curated = await catalogGame("Jump Land", ["nes"]);
