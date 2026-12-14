@@ -463,6 +463,9 @@ try {
     const psn = await prisma.run.create({ data: { userId: u.id, releaseId: fed.releases["xbox-one"]!.id, status: RunStatus.PLAYING, psnCommunicationId: "NPWR1_00" } });
     const again = (await gql<{ recentRunActivity: { id: string }[] }>(null, `{ recentRunActivity(limit: 50) { id } }`)).recentRunActivity.map((e) => e.id);
     check("feed: a run PlayStation sync created isn't", again.includes(`run-${psn.id}-started`), false);
+    const ra = await prisma.run.create({ data: { userId: u.id, releaseId: fed.releases["xbox-one"]!.id, status: RunStatus.PLAYING, raGameId: 1446 } });
+    const third = (await gql<{ recentRunActivity: { id: string }[] }>(null, `{ recentRunActivity(limit: 50) { id } }`)).recentRunActivity.map((e) => e.id);
+    check("feed: a run RetroAchievements sync created isn't", third.includes(`run-${ra.id}-started`), false);
   }
 } finally {
   await finish();
