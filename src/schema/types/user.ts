@@ -167,6 +167,16 @@ builder.prismaObject("User", {
       nullable: true,
       resolve: (user, _args, ctx) => (ctx.user?.id === user.id ? user.psnSyncedAt : null),
     }),
+    retroAchievementsUsername: t.field({
+      type: "String",
+      nullable: true,
+      resolve: (user, _args, ctx) => (ctx.user?.id === user.id ? user.raUsername : null),
+    }),
+    retroAchievementsSyncedAt: t.field({
+      type: "DateTime",
+      nullable: true,
+      resolve: (user, _args, ctx) => (ctx.user?.id === user.id ? user.raSyncedAt : null),
+    }),
     // Public, like the trophies and runs on a profile
     trophyCount: t.int({
       nullable: false,
