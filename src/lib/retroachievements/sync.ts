@@ -3,6 +3,7 @@
  * catalog, then import the ones they pick as runs with every unlock ticked,
  * softcore included. A game's set becomes its "RetroAchievements list" the
  * first time anyone syncs it, or maps onto the one the list scripts imported.
+ * A subset becomes an optional list of its own that never gates the trophy.
  */
 
 import { AchievementSetType, ExternalSource, PlayMethod, type PrismaClient, type User } from "@prisma/client";
@@ -15,7 +16,7 @@ import { gatingSetsWhere } from "../trophies.js";
 import { RaBusyError, RaKeyError, RaUnavailableError } from "./api.js";
 import type { RaDeps } from "./deps.js";
 import { openRaKey } from "./key.js";
-import { RA_LIST_TITLE, RA_PLATFORMS, raAchievements, raDate, raNames } from "./rules.js";
+import { RA_LIST_TITLE, RA_PLATFORMS, raAchievements, raDate, raTitle, subsetListTitle } from "./rules.js";
 
 type SyncUser = Pick<User, "id" | "raUlid" | "raUsername" | "raApiKey">;
 
@@ -39,8 +40,9 @@ function account(user: SyncUser): { ulid: string; key: string } | null {
 /**
  * Matches the linked account's started games that have a set to releases and
  * keeps the matches for the sync. Every name of a " | " title has to land on
- * the same release, so a set never goes to the wrong one of two games. Writes
- * nothing to the database.
+ * the same release, so a set never goes to the wrong one of two games. A
+ * subset rides on its base game's row when that's in the list too, and syncs
+ * with it. Writes nothing to the database.
  */
 export async function previewRetroAchievements(db: PrismaClient, deps: RaDeps, user: SyncUser): Promise<RetroAchievementsPreview> {
   const empty = (status: RetroAchievementsPreview["status"]): RetroAchievementsPreview => ({ status, games: [], unmatched: [] });
@@ -56,7 +58,7 @@ export async function previewRetroAchievements(db: PrismaClient, deps: RaDeps, u
   }
   if (started.length === 0) return empty("NO_GAMES");
 
-  const candidates = started.map((game) => ({ game, names: raNames(game.title), platform: RA_PLATFORMS[game.consoleId] }));
+  const candidates = started.map((game) => ({ game, names: raTitle(game.title)?.names, platform: RA_PLATFORMS[game.consoleId] }));
   const matched = await matchTitles(
     db,
     candidates.flatMap(({ game, names, platform }) =>
@@ -74,13 +76,27 @@ export async function previewRetroAchievements(db: PrismaClient, deps: RaDeps, u
     }
     entries.push({ id: String(game.gameId), name: game.title, releaseId, lastPlayedAt: game.lastUnlockAt?.toISOString() ?? null, earned: game.earned, total: game.total });
   }
-  entries.sort((a, b) => (b.lastPlayedAt ?? "").localeCompare(a.lastPlayedAt ?? ""));
+  const isSubset = (entry: ConsoleEntry) => raTitle(entry.name)?.subset != null;
+  const bases = new Map(entries.filter((entry) => !isSubset(entry)).map((entry) => [entry.releaseId, entry]));
+  const rows: ConsoleEntry[] = [];
+  for (const entry of entries) {
+    const base = isSubset(entry) ? bases.get(entry.releaseId) : undefined;
+    if (!base) {
+      rows.push(entry);
+      continue;
+    }
+    base.addOns = [...(base.addOns ?? []), entry];
+    base.earned += entry.earned;
+    base.total += entry.total;
+    if ((entry.lastPlayedAt ?? "") > (base.lastPlayedAt ?? "")) base.lastPlayedAt = entry.lastPlayedAt;
+  }
+  rows.sort((a, b) => (b.lastPlayedAt ?? "").localeCompare(a.lastPlayedAt ?? ""));
   unmatched.sort((a, b) => a.name.localeCompare(b.name));
-  const releases = await db.release.findMany({ where: { id: { in: entries.map((entry) => entry.releaseId) } }, select: { id: true, edition: { select: { game: { select: { title: true } } } } } });
+  const releases = await db.release.findMany({ where: { id: { in: rows.map((entry) => entry.releaseId) } }, select: { id: true, edition: { select: { game: { select: { title: true } } } } } });
   const gameTitles = new Map(releases.map((release) => [release.id, release.edition.game.title]));
-  const games = await previewGames(deps.store, "ra", user.id, entries);
-  // Our name, not RA's ("Legend of Zelda, The: …")
-  return { status: "READY", games: games.map((game) => ({ ...game, name: gameTitles.get(game.releaseId) ?? game.name })), unmatched };
+  const games = await previewGames(deps.store, "ra", user.id, rows);
+  // Our name, not RA's ("Legend of Zelda, The: …"); a subset on a row of its own keeps RA's, which names the subset
+  return { status: "READY", games: games.map((game) => (isSubset(game) ? game : { ...game, name: gameTitles.get(game.releaseId) ?? game.name })), unmatched };
 }
 
 /** Imports up to 10 games from the user's latest preview. RA being busy or refusing the key stops the batch. */
@@ -105,7 +121,12 @@ export async function syncRetroAchievements(
   return runConsoleBatch(db, deps.store, "ra", user.id, ids, {
     refresh: "Open RetroAchievements sync again to refresh your games.",
     syncedAtField: "raSyncedAt",
-    importOne: (entry) => importGame(db, deps, user.id, linked, entry),
+    importOne: async (entry) => {
+      const result = await importGame(db, deps, user.id, linked, entry);
+      // Subsets never gate, so they only add ticks
+      for (const subset of entry.addOns ?? []) result.ticked += (await importGame(db, deps, user.id, linked, subset)).ticked;
+      return result;
+    },
     errorFor: (error) => {
       if (error instanceof RaKeyError) return { message: KEY_REFUSED, stopsBatch: true };
       if (error instanceof RaBusyError) return { message: BUSY, stopsBatch: true };
@@ -118,8 +139,8 @@ export async function syncRetroAchievements(
 /**
  * One game: its set and the user's unlocks in one call, so an RA failure
  * writes nothing. A new list gates unless the release already has a curated
- * gating list, since a fan-made set shouldn't raise that bar. The run is
- * emulated, on a device RA doesn't name.
+ * gating list, since a fan-made set shouldn't raise that bar; a subset's list
+ * never gates. The run is emulated, on a device RA doesn't name.
  */
 async function importGame(db: PrismaClient, deps: RaDeps, userId: string, linked: { ulid: string; key: string }, entry: ConsoleEntry) {
   const gameId = Number(entry.id);
@@ -131,9 +152,12 @@ async function importGame(db: PrismaClient, deps: RaDeps, userId: string, linked
       where: { id: entry.releaseId },
       select: { id: true, edition: { select: { gameId: true } }, platform: { select: { name: true } } },
     });
-    const curated = await db.achievementSet.count({ where: { AND: [gatingSetsWhere(release.id), { type: { not: AchievementSetType.CUSTOM } }] } });
+    const subset = raTitle(entry.name)?.subset;
+    const list = subset
+      ? { title: subsetListTitle(subset), countsTowardTrophy: false }
+      : { title: RA_LIST_TITLE, countsTowardTrophy: (await db.achievementSet.count({ where: { AND: [gatingSetsWhere(release.id), { type: { not: AchievementSetType.CUSTOM } }] } })) === 0 };
     await ensureExternalLists(db, ExternalSource.RETROACHIEVEMENTS, { id: release.id, gameId: release.edition.gameId, platformName: release.platform.name }, [
-      { title: RA_LIST_TITLE, countsTowardTrophy: curated === 0, achievements: set },
+      { ...list, achievements: set },
     ]);
   }
   return importConsoleTitle(db, userId, {

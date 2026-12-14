@@ -20,7 +20,7 @@ export interface ConsoleEntry {
   total: number;
   /** PlayStation only: which trophy service the title's calls need. */
   npServiceName?: "trophy" | "trophy2";
-  /** PlayStation only: add-on trophy lists of the same release, shown on this row and imported with it. */
+  /** PlayStation add-on trophy lists and RetroAchievements subsets of the same release, shown on this row and imported with it. */
   addOns?: ConsoleEntry[];
 }
 

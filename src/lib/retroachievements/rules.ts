@@ -2,8 +2,8 @@
  * The pure rules of RetroAchievements, shared by sync and the list scripts:
  * tiers by points, how a set becomes a list's achievements (built the same
  * way everywhere, so a synced set maps onto the lists the scripts imported by
- * title), RA's dates, how RA's game titles become names our catalog might
- * use, and RA's consoles as our platforms.
+ * title), RA's dates, how RA's game titles and subsets become names our
+ * catalog might use, and RA's consoles as our platforms.
  */
 
 import { AchievementTier } from "@prisma/client";
@@ -56,15 +56,24 @@ export function raDate(value: unknown): Date | null {
 }
 
 /**
- * The names an RA title might have in our catalog: each " | " alternative,
- * with a trailing article moved back ("Legend of Zelda, The: A Link to the
- * Past"). Null for hacks, homebrew, prototypes and the like ("~Hack~ …") and
- * subsets ("… [Subset - Bonus]"), which are never a catalog game's own set.
+ * How an RA title might be named in our catalog: each " | " alternative, with
+ * a trailing article moved back ("Legend of Zelda, The: A Link to the Past").
+ * A subset ("Breath of Fire III [Subset - Challenge Runs]") gives its base
+ * game's names and the subset's own name. Null for hacks, homebrew,
+ * prototypes and the like ("~Hack~ …"), which are never a catalog game's set.
  */
-export function raNames(title: string): string[] | null {
-  if (title.startsWith("~") || title.includes("[Subset")) return null;
-  return title.split(" | ").map((name) => name.trim().replace(/^(.+?), (The|A|An)(?=$|:| - )/i, "$2 $1"));
+export function raTitle(title: string): { names: string[]; subset: string | null } | null {
+  if (title.startsWith("~")) return null;
+  const subset = /\s*\[Subset\s*-\s*([^\]]+)\]\s*$/i.exec(title);
+  const base = subset ? title.slice(0, subset.index) : title;
+  return {
+    names: base.split(" | ").map((name) => name.trim().replace(/^(.+?), (The|A|An)(?=$|:| - )/i, "$2 $1")),
+    subset: subset?.[1]?.trim() ?? null,
+  };
 }
+
+/** A subset's list: optional, so it never gates the trophy. */
+export const subsetListTitle = (subset: string) => `Optional: ${subset}`;
 
 /** RetroAchievements console ID → platform slug, for the consoles our catalog has. */
 export const RA_PLATFORMS: Record<number, string> = {
