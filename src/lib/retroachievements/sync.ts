@@ -1,0 +1,138 @@
+/**
+ * RetroAchievements sync: preview a linked user's started RA games against the
+ * catalog, then import the ones they pick as runs with every unlock ticked,
+ * softcore included. A game's set becomes its "RetroAchievements list" the
+ * first time anyone syncs it, or maps onto the one the list scripts imported.
+ */
+
+import { AchievementSetType, ExternalSource, PlayMethod, type PrismaClient, type User } from "@prisma/client";
+import { importConsoleTitle, runConsoleBatch, type SyncGameResult } from "../console-sync/import.js";
+import { ensureExternalLists, knownExternalIds } from "../console-sync/lists.js";
+import { matchTitles } from "../console-sync/match.js";
+import { previewGames, type ConsoleEntry, type PreviewGame } from "../console-sync/store.js";
+import { createMutationError, ErrorCode, type MutationError } from "../errors.js";
+import { gatingSetsWhere } from "../trophies.js";
+import { RaBusyError, RaUnavailableError } from "./api.js";
+import type { RaDeps } from "./deps.js";
+import { RA_LIST_TITLE, RA_PLATFORMS, raAchievements, raDate, raNames } from "./rules.js";
+
+type SyncUser = Pick<User, "id" | "raUlid" | "raUsername">;
+
+export interface RetroAchievementsPreview {
+  status: "READY" | "NOT_LINKED" | "NO_GAMES" | "UNAVAILABLE";
+  games: PreviewGame[];
+  unmatched: Array<{ id: string; name: string }>;
+}
+
+const BUSY = "RetroAchievements is busy right now. Try again in a few minutes.";
+const UNAVAILABLE = "RetroAchievements sync isn’t available right now.";
+const raDown = (error: unknown) => error instanceof RaUnavailableError || error instanceof RaBusyError;
+
+/**
+ * Matches the linked account's started games that have a set to releases and
+ * keeps the matches for the sync. Every name of a " | " title has to land on
+ * the same release, so a set never goes to the wrong one of two games. Writes
+ * nothing to the database.
+ */
+export async function previewRetroAchievements(db: PrismaClient, deps: RaDeps, user: SyncUser): Promise<RetroAchievementsPreview> {
+  const empty = (status: RetroAchievementsPreview["status"]): RetroAchievementsPreview => ({ status, games: [], unmatched: [] });
+  if (!user.raUlid) return empty("NOT_LINKED");
+  let started;
+  try {
+    started = (await deps.ra.games(user.raUlid)).filter((game) => game.total > 0);
+  } catch (error) {
+    if (raDown(error)) return empty("UNAVAILABLE");
+    throw error;
+  }
+  if (started.length === 0) return empty("NO_GAMES");
+
+  const candidates = started.map((game) => ({ game, names: raNames(game.title), platform: RA_PLATFORMS[game.consoleId] }));
+  const matched = await matchTitles(
+    db,
+    candidates.flatMap(({ game, names, platform }) =>
+      names && platform ? names.map((name, i) => ({ id: `${game.gameId}#${i}`, name, platforms: [platform], playedAt: game.lastUnlockAt })) : []
+    )
+  );
+  const entries: ConsoleEntry[] = [];
+  const unmatched: RetroAchievementsPreview["unmatched"] = [];
+  for (const { game, names } of candidates) {
+    const releases = new Set((names ?? []).map((_name, i) => matched.get(`${game.gameId}#${i}`)));
+    const [releaseId] = releases;
+    if (releases.size !== 1 || !releaseId) {
+      unmatched.push({ id: String(game.gameId), name: game.title });
+      continue;
+    }
+    entries.push({ id: String(game.gameId), name: game.title, releaseId, lastPlayedAt: game.lastUnlockAt?.toISOString() ?? null, earned: game.earned, total: game.total });
+  }
+  entries.sort((a, b) => (b.lastPlayedAt ?? "").localeCompare(a.lastPlayedAt ?? ""));
+  unmatched.sort((a, b) => a.name.localeCompare(b.name));
+  const releases = await db.release.findMany({ where: { id: { in: entries.map((entry) => entry.releaseId) } }, select: { id: true, edition: { select: { game: { select: { title: true } } } } } });
+  const gameTitles = new Map(releases.map((release) => [release.id, release.edition.game.title]));
+  const games = await previewGames(deps.store, "ra", user.id, entries);
+  // Our name, not RA's ("Legend of Zelda, The: …")
+  return { status: "READY", games: games.map((game) => ({ ...game, name: gameTitles.get(game.releaseId) ?? game.name })), unmatched };
+}
+
+/** Imports up to 10 games from the user's latest preview. RA being busy or refusing our key stops the batch. */
+export async function syncRetroAchievements(
+  db: PrismaClient,
+  deps: RaDeps,
+  user: SyncUser,
+  ids: string[]
+): Promise<{ error: MutationError } | { games: SyncGameResult[] }> {
+  const ulid = user.raUlid;
+  if (!ulid) return { error: createMutationError(ErrorCode.VALIDATION_ERROR, "Link RetroAchievements first.") };
+  // People can rename on RA; the ULID stays
+  try {
+    const profile = await deps.ra.profile(ulid);
+    if (profile && profile.username !== user.raUsername) await db.user.update({ where: { id: user.id }, data: { raUsername: profile.username } });
+  } catch (error) {
+    if (error instanceof RaBusyError) return { error: createMutationError(ErrorCode.INTERNAL_ERROR, BUSY) };
+    if (error instanceof RaUnavailableError) return { error: createMutationError(ErrorCode.INTERNAL_ERROR, UNAVAILABLE) };
+    throw error;
+  }
+  return runConsoleBatch(db, deps.store, "ra", user.id, ids, {
+    refresh: "Open RetroAchievements sync again to refresh your games.",
+    syncedAtField: "raSyncedAt",
+    importOne: (entry) => importGame(db, deps, user.id, ulid, entry),
+    errorFor: (error) => {
+      if (error instanceof RaBusyError) return { message: BUSY, stopsBatch: true };
+      if (error instanceof RaUnavailableError) return { message: UNAVAILABLE, stopsBatch: true };
+      return { message: "Couldn’t import this game.", stopsBatch: false };
+    },
+  });
+}
+
+/**
+ * One game: its set and the user's unlocks in one call, so an RA failure
+ * writes nothing. A new list gates unless the release already has a curated
+ * gating list, since a fan-made set shouldn't raise that bar. The run is
+ * emulated, on a device RA doesn't name.
+ */
+async function importGame(db: PrismaClient, deps: RaDeps, userId: string, ulid: string, entry: ConsoleEntry) {
+  const gameId = Number(entry.id);
+  const achievements = await deps.ra.game(ulid, gameId);
+  const set = raAchievements(gameId, achievements);
+  const known = await knownExternalIds(db, ExternalSource.RETROACHIEVEMENTS, entry.releaseId);
+  if (set.some((a) => !known.has(a.externalId))) {
+    const release = await db.release.findUniqueOrThrow({
+      where: { id: entry.releaseId },
+      select: { id: true, edition: { select: { gameId: true } }, platform: { select: { name: true } } },
+    });
+    const curated = await db.achievementSet.count({ where: { AND: [gatingSetsWhere(release.id), { type: { not: AchievementSetType.CUSTOM } }] } });
+    await ensureExternalLists(db, ExternalSource.RETROACHIEVEMENTS, { id: release.id, gameId: release.edition.gameId, platformName: release.platform.name }, [
+      { title: RA_LIST_TITLE, countsTowardTrophy: curated === 0, achievements: set },
+    ]);
+  }
+  return importConsoleTitle(db, userId, {
+    source: ExternalSource.RETROACHIEVEMENTS,
+    releaseId: entry.releaseId,
+    lastPlayedAt: entry.lastPlayedAt ? new Date(entry.lastPlayedAt) : null,
+    tag: { raGameId: gameId },
+    play: { method: PlayMethod.EMULATOR, deviceId: null },
+    unlocks: achievements.flatMap((a) => {
+      const unlockedAt = raDate(a.DateEarned);
+      return unlockedAt ? [{ externalId: `${gameId}:${a.ID}`, unlockedAt }] : [];
+    }),
+  });
+}
