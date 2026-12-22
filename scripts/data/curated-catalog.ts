@@ -1665,9 +1665,9 @@ export const relations: CuratedRelation[] = [
     of: { game: "mario-luigi-bowser-s-inside-story", igdbId: 3363 },
     note: "import-mario-luigi-pass.ts: the 3DS remake",
   },
-  // Linked to Red while Yellow (#1512), IGDB's original for both, was an Edition of it (fetched 2026-12-22)
-  { game: "pokemon-lets-go-pikachu", igdbId: 25877, kind: "REMAKE_OF", of: { game: "pokemon-red-version", igdbId: 1561 }, note: "the Switch remake of Yellow" },
-  { game: "pokemon-lets-go-eevee", igdbId: 102873, kind: "REMAKE_OF", of: { game: "pokemon-red-version", igdbId: 1561 }, note: "the Switch remake of Yellow" },
+  // IGDB lists both under Yellow's remakes (fetched 2026-12-22)
+  { game: "pokemon-lets-go-pikachu", igdbId: 25877, kind: "REMAKE_OF", of: { game: "pokemon-yellow-version-special-pikachu-edition", igdbId: 1512 }, note: "the Switch remake of Yellow" },
+  { game: "pokemon-lets-go-eevee", igdbId: 102873, kind: "REMAKE_OF", of: { game: "pokemon-yellow-version-special-pikachu-edition", igdbId: 1512 }, note: "the Switch remake of Yellow" },
   // R19 (11b): the DS 3D remakes of Final Fantasy III and IV, whose originals IGDB lists them under (fetched 2026-12-09)
   { game: "final-fantasy-iii", igdbId: 393, kind: "REMAKE_OF", of: { game: "final-fantasy-iii-1", igdbId: 77234 }, note: "the DS 3D remake" },
   { game: "final-fantasy-iv", igdbId: 399, kind: "REMAKE_OF", of: { game: "final-fantasy-iv-1", igdbId: 16587 }, note: "the DS 3D remake" },
