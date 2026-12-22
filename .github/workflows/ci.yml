@@ -130,3 +130,9 @@ jobs:
 
       - name: Run verify-psn-sync
         run: npx tsx scripts/verify-psn-sync.ts
+
+      - name: Run verify-shared-profile
+        run: npx tsx scripts/verify-shared-profile.ts
+
+      - name: Run verify-account-deletion
+        run: npx tsx scripts/verify-account-deletion.ts
