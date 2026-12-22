@@ -43,6 +43,23 @@ builder.mutationField("deleteMyAccount", (t) =>
 
       const { supabaseId } = ctx.user;
 
+      // Shiny Radar shares this login and the profile, and its data goes with
+      // the login. So someone who uses it keeps both. Never delete when unsure.
+      let sharedLogin: boolean;
+      try {
+        sharedLogin = await usesShinyRadar(ctx.prisma, supabaseId);
+      } catch (error) {
+        logger.error({ supabaseId, error }, "Could not check whether the account uses Shiny Radar");
+        return {
+          success: false,
+          error: {
+            code: ErrorCode.INTERNAL_ERROR,
+            message: "Couldn’t check your account, so nothing was deleted. Try again in a moment.",
+            field: null,
+          },
+        };
+      }
+
       // Keyed by supabaseId, not id, so the second pass also catches a row
       // recreated under a new id. Everything personal cascades with the user.
       // Products and catalog sets they created stay with no creator (the FK
@@ -66,6 +83,7 @@ builder.mutationField("deleteMyAccount", (t) =>
             data: { frontImagePath: null, backImagePath: null },
           });
           await tx.user.deleteMany({ where: { supabaseId } });
+          if (!sharedLogin) await tx.sharedProfile.deleteMany({ where: { supabaseId } });
           return {
             releaseIds: releases.map((release) => release.id),
             products,
@@ -74,7 +92,7 @@ builder.mutationField("deleteMyAccount", (t) =>
 
       // Uploaded pictures first: nothing else is gone yet if this fails, so
       // the user can simply try again.
-      if (!(await pruneAvatars(supabaseId, null))) {
+      if (!sharedLogin && !(await pruneAvatars(supabaseId, null))) {
         return {
           success: false,
           error: {
@@ -110,22 +128,6 @@ builder.mutationField("deleteMyAccount", (t) =>
       }
       await invalidateAchievementCaches().catch(() => {});
 
-      // Shiny Radar shares this login, and its data goes with the login. So
-      // someone who uses it keeps the login. Never delete it when unsure.
-      let sharedLogin: boolean;
-      try {
-        sharedLogin = await usesShinyRadar(ctx.prisma, supabaseId);
-      } catch (error) {
-        logger.error({ supabaseId, error }, "Could not check whether the account uses Shiny Radar");
-        return {
-          success: false,
-          error: {
-            code: ErrorCode.INTERNAL_ERROR,
-            message: "Your account data was removed, but your sign-in couldn’t be deleted. Try again in a moment.",
-            field: null,
-          },
-        };
-      }
       if (sharedLogin) {
         // Without the identity's deletion nothing ends their sessions, so
         // end them here. The second pass still runs for a racing request.
