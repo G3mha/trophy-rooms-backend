@@ -10,7 +10,7 @@
  *   Releases of the original Game. A remaster or port the platform import
  *   made a Game of its own is folded in: its Releases move under an Edition
  *   of the original and its Game is deleted. An expanded game that is a Game
- *   of its own stays one. A Game older than the
+ *   of its own, or that the curated data makes one, stays one. A Game older than the
  *   original, or one anything hangs off (runs, copies, products, buylist
  *   items, lists, DLC, relations, showcases), is reported and left alone. A
  *   remaster or port not in the catalog gets Releases on the platforms where
@@ -70,6 +70,7 @@ import {
   curatedRemovals,
   datesByGame,
   editionName,
+  isCuratedGame,
   isCuratedPhysicalExtras,
   isEmulatedReRelease,
   isPhysicalExtrasEdition,
@@ -531,6 +532,9 @@ export async function importGameRelations(db: PrismaClient, options: RelationsOp
             if (!owners.has(game.id)) skip(id, port?.name ?? "", "release-of-another-game");
           } else if (!port) {
             skip(id, "", "not-on-igdb");
+          } else if (kind === "expanded" && isCuratedGame(id)) {
+            // As an Edition here, apply-curated-catalog.ts would find its Release and not make the Game
+            skip(id, port.name, "curated-game");
           } else if (looksNonRetail(asCandidate(port))) {
             skip(id, port.name, "non-retail");
           } else if (isCuratedPhysicalExtras(id) || (kind === "expanded" && isPhysicalExtrasEdition(port.name, game.title, port.version_title))) {

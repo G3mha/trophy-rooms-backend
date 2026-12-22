@@ -429,8 +429,12 @@ check(
 
 console.log("\nexpanded games and PlayStation VR");
 const [mvc3, umvc3, fifa14, fifa14NextGen, arkhamVr, beatSaber, mvc3Own, mvc3Collector] = [9_000_030, 9_000_031, 9_000_032, 9_000_033, 9_000_034, 9_000_035, 9_000_036, 9_000_037];
+// Real IGDB ids: the curated data makes Pokémon Crystal a Game of its own
+const [silver, crystal] = [1513, 1514];
 const art = (id: number) => ({ id, image_id: `co${id}` });
 games.push(
+  { id: silver, name: "Pokémon Silver Version", slug: "pokemon-silver-version", game_type: 0, platforms: [22], expanded_games: [crystal], cover: art(silver), rating_count: 10 } as FixtureGame,
+  { id: crystal, name: "Pokémon Crystal Version", slug: "pokemon-crystal-version", game_type: 10, platforms: [22], cover: art(crystal), rating_count: 10 } as FixtureGame,
   { id: mvc3, name: "Marvel vs. Capcom 3: Fate of Two Worlds", slug: "marvel-vs-capcom-3", game_type: 0, platforms: [9], expanded_games: [umvc3, mvc3Own, mvc3Collector], cover: art(mvc3), rating_count: 10 } as FixtureGame,
   { id: mvc3Collector, name: "Marvel vs. Capcom 3: Fate of Two Worlds - Collector's Edition", game_type: 10, platforms: [9], cover: art(mvc3Collector), rating_count: 10 } as FixtureGame,
   // IGDB calls it a main game too, so the platform import makes it a Game of its own
@@ -443,6 +447,8 @@ games.push(
 );
 releaseDates.push(
   ...[
+    [silver, 22],
+    [crystal, 22],
     [mvc3, 9],
     [mvc3Own, 9],
     [mvc3Collector, 9],
@@ -458,7 +464,7 @@ releaseDates.push(
 );
 await resetDatabase();
 await seedPlatforms(prisma, true);
-await importPlatformGames(prisma, { platforms: ["ps3", "ps4", "ps5", "pc"], apply: true });
+await importPlatformGames(prisma, { platforms: ["game-boy-color", "ps3", "ps4", "ps5", "pc"], apply: true });
 const expanded = await importGameRelations(prisma, { apply: true });
 check("an expanded game named like physical extras is listed for a Product, never made an Edition", expanded.extras.filter((row) => row.kind === "physical-extras" && row.parentIgdbId === mvc3).map((row) => row.igdbId), [mvc3Collector]);
 check("an expanded game is an Edition of its Game, named past the original's, with a Release where it shipped", await editionsOf("marvel-vs-capcom-3"), [
@@ -467,6 +473,9 @@ check("an expanded game is an Edition of its Game, named past the original's, wi
 ]);
 check("an expanded game the catalog has as its own Game stays its own Game", await editionsOf("mvc3-heroes-edition"), [
   { edition: "Standard (default)", releases: [`ps3 #${mvc3Own}`] },
+]);
+check("an expanded game the curated data makes a Game of its own is left to it, never made an Edition first", await editionsOf("pokemon-silver-version"), [
+  { edition: "Standard (default)", releases: [`game-boy-color #${silver}`] },
 ]);
 check("an expanded game with the original's name is a Release of the default Edition", await editionsOf("fifa-14"), [
   { edition: "Standard (default)", releases: [`ps3 #${fifa14}`, `ps4 #${fifa14NextGen}`] },

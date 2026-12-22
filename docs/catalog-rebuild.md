@@ -87,7 +87,7 @@ Neo Geo (neo-geo)
 
 ### 04 Game relations
 
-An IGDB expanded game (Ultimate Marvel vs. Capcom 3, FIFA 14 on PS4) is handled like a port: an Edition of the original Game named past the original's name, or the default Edition when the names match. One the catalog already has as a Game of its own, such as curated Metal Slug XX, stays one.
+An IGDB expanded game (Ultimate Marvel vs. Capcom 3, FIFA 14 on PS4) is handled like a port: an Edition of the original Game named past the original's name, or the default Edition when the names match. One the catalog already has as a Game of its own stays one, and one the curated data makes a Game, such as Metal Slug XX, is skipped as `curated-game` for step 05 to make.
 
 The closing line counts what it wrote (for example `remake-game 3, edition 98, release 303, remake-of 3`). Then come the IGDB entries it skipped, each with its reason (`no-shipped-release`, `below-quality-bar`, `no-catalog-platform`). A skip isn't a failure. Read them for a game you expected to see.
 

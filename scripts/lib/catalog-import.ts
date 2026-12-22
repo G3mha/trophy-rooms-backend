@@ -8,7 +8,7 @@
 
 import { Region } from "@prisma/client";
 import { normalizeForSearch } from "../../src/lib/normalize-search.js";
-import { physicalExtras, releaseFixes } from "../data/curated-catalog.js";
+import { games as curatedGames, physicalExtras, releaseFixes } from "../data/curated-catalog.js";
 import {
   isShippedRelease,
   meetsCatalogQualityBar,
@@ -145,6 +145,10 @@ export function isPhysicalExtrasEdition(name: string, parentName: string, versio
 // Physical extras under a content-variant name, by IGDB id (R43): the curated data's physicalExtras
 const CURATED_PHYSICAL_EXTRAS = new Set(physicalExtras.map((row) => row.igdbId));
 export const isCuratedPhysicalExtras = (igdbId: number) => CURATED_PHYSICAL_EXTRAS.has(igdbId);
+
+// Games the curated data makes, by IGDB id. An expanded game among them (Pokémon Emerald, Metal Slug X) is a Game of its own (R40)
+const CURATED_GAMES = new Set(curatedGames.map((entry) => entry.igdbId));
+export const isCuratedGame = (igdbId: number) => CURATED_GAMES.has(igdbId);
 
 /**
  * Emulated store re-releases (R32): a DIGITAL Product holding the original
