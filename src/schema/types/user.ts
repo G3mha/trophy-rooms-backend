@@ -7,7 +7,7 @@ import { publicSetWhere } from "../../lib/achievement-visibility.js";
 import { isBlockedByMe } from "../../lib/moderation.js";
 import { shinyRadarProfileUrl } from "../../lib/shiny-radar.js";
 import { gatingSetsWhere, notPlatinum } from "../../lib/trophies.js";
-import { ShowcaseListEnum } from "./profile.js";
+import { ShowcaseListEnum, SocialLinkObject } from "./profile.js";
 
 type Db = Prisma.TransactionClient;
 
@@ -66,15 +66,18 @@ builder.enumType(UserRole, {
   name: "UserRole",
 });
 
-const avatarUrl = (user: { avatarPath: string | null }) => (user.avatarPath ? signAvatarUrl(user.avatarPath) : null);
+// Kept in SharedProfile, which Shiny Radar reads too
+const profileName = { select: { profile: { select: { name: true } } } } as const;
+const profilePicture = { select: { profile: { select: { avatarPath: true } } } } as const;
+const avatarUrl = ({ profile }: { profile: { avatarPath: string | null } }) => (profile.avatarPath ? signAvatarUrl(profile.avatarPath) : null);
 
 // Who holds a trophy, for public lists: no email or role to gate
 export const PublicUserObject = builder.prismaObject("User", {
   variant: "PublicUser",
   fields: (t) => ({
     id: t.exposeID("id"),
-    name: t.exposeString("name", { nullable: true }),
-    avatarUrl: t.string({ nullable: true, resolve: avatarUrl }),
+    name: t.string({ nullable: true, ...profileName, resolve: (user) => user.profile.name }),
+    avatarUrl: t.string({ nullable: true, ...profilePicture, resolve: avatarUrl }),
   }),
 });
 
@@ -96,12 +99,16 @@ builder.prismaObject("User", {
           ? (user.email ?? "")
           : "",
     }),
-    name: t.exposeString("name", { nullable: true }),
-    bio: t.exposeString("bio", { nullable: true }),
+    name: t.string({ nullable: true, ...profileName, resolve: (user) => user.profile.name }),
+    bio: t.string({ nullable: true, select: { profile: { select: { bio: true } } }, resolve: (user) => user.profile.bio }),
     // Signed, short-lived URL into the private avatars bucket
-    avatarUrl: t.string({ nullable: true, resolve: avatarUrl }),
-    socialLinks: t.relation("socialLinks", {
-      query: { orderBy: { network: "asc" } },
+    avatarUrl: t.string({ nullable: true, ...profilePicture, resolve: avatarUrl }),
+    socialLinks: t.field({
+      type: [SocialLinkObject],
+      select: (_args, _ctx, nestedSelection) => ({
+        profile: { select: { socialLinks: nestedSelection({ orderBy: { network: "asc" } }) } },
+      }),
+      resolve: (user) => user.profile.socialLinks,
     }),
     // A pinned profile list in the order the user chose. Platinum and
     // collection entries whose trophy or copy is gone are left out.

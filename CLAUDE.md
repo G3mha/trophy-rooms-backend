@@ -110,3 +110,12 @@ That makes overlapping lists a problem. A game can ship two real lists that rest
 - A Run's copy, when set, must be a Copy of a Product that holds the Run's release.
 - A Product's platform may differ from its releases' platforms (Virtual Console, PS one Classics, compilations on newer hardware).
 - PlatformCompatibility only suggests devices and methods in pickers. Nothing rejects a Run because of it, and a device equal to the release's platform only preselects `NATIVE`.
+
+## Shared profile
+
+Name, bio, picture and social handles are in `SharedProfile`, one row per login, because Shiny Radar shows and edits the same ones. A `User` always has one, and a `SharedProfile` can exist without a `User`.
+
+- Create a `User` with `profile: { create: { supabaseId } }` (or `connectOrCreate`), never with a bare `supabaseId`: the foreign key refuses it.
+- Every change to these fields goes through `saveSharedProfile` in `src/lib/shared-profile.ts`, so the limits, word filter and picture cleanup exist once.
+- `/shared-profile` (`src/lib/shared-profile-route.ts`) is the plain HTTP API for Shiny Radar and the `shared-account` package. It never creates a `User`.
+- Deleting an account in one app keeps the profile and picture while the other app is used.

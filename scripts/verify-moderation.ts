@@ -39,7 +39,7 @@ async function fixtures() {
     data: { gameId: game.id, title: "Trophies", releases: { connect: { id: release.id } }, achievements: { create: { title: "Done" } } },
     include: { achievements: true },
   });
-  const user = (supabaseId: string, role: UserRole = UserRole.USER) => prisma.user.create({ data: { supabaseId, name: supabaseId, role } });
+  const user = (supabaseId: string, role: UserRole = UserRole.USER) => prisma.user.create({ data: { profile: { create: { supabaseId, name: supabaseId } }, role } });
   const [ana, ben, cai, admin] = [await user("ana"), await user("ben"), await user("cai"), await user("admin", UserRole.ADMIN)];
   for (const person of [ana, ben, cai]) {
     const earnedAt = new Date();
@@ -235,7 +235,7 @@ async function publicLists(viewer: User, gameId: string, releaseId: string) {
   console.log("suspension");
   await resetDatabase();
   const { ana, ben, cai, admin } = await fixtures();
-  const admin2 = await prisma.user.create({ data: { supabaseId: "admin2", name: "admin2", role: UserRole.ADMIN } });
+  const admin2 = await prisma.user.create({ data: { profile: { create: { supabaseId: "admin2", name: "admin2" } }, role: UserRole.ADMIN } });
   const fresh = (user: User) => prisma.user.findUniqueOrThrow({ where: { id: user.id } });
 
   const SUSPEND = `mutation($id: ID!, $reason: String) { suspendUser(userId: $id, reason: $reason) { success error { code message field } } }`;
@@ -289,7 +289,7 @@ async function publicLists(viewer: User, gameId: string, releaseId: string) {
   check("a normal user can't unsuspend", code(await mutate(ana, UNSUSPEND, ben.id)), "FORBIDDEN");
 
   // The account is gone after this, so it's a throwaway. Its Supabase call fails against the stub URL.
-  const dan = await prisma.user.create({ data: { supabaseId: "dan", name: "dan", suspendedAt: new Date() } });
+  const dan = await prisma.user.create({ data: { profile: { create: { supabaseId: "dan", name: "dan" } }, suspendedAt: new Date() } });
   check(
     "a suspended person can still delete their account",
     (await failure(dan, `mutation { deleteMyAccount { success error { message } } }`, {})) !== "Your account is suspended.",
@@ -301,7 +301,7 @@ async function publicLists(viewer: User, gameId: string, releaseId: string) {
   console.log("word filter");
   await resetDatabase();
   const { ana, game, platform, release } = await fixtures();
-  const trusted = await prisma.user.create({ data: { supabaseId: "trusted", name: "trusted", role: UserRole.TRUSTED } });
+  const trusted = await prisma.user.create({ data: { profile: { create: { supabaseId: "trusted", name: "trusted" } }, role: UserRole.TRUSTED } });
 
   type Out = { success: boolean; error: { code: string; field: string | null; message: string } | null };
   const call = async (user: User, source: string, variables: Record<string, unknown> = {}) =>
@@ -345,7 +345,7 @@ async function publicLists(viewer: User, gameId: string, releaseId: string) {
   console.log("admin queue");
   await resetDatabase();
   const { ana, ben, cai, admin, platform, release } = await fixtures();
-  await prisma.user.update({ where: { id: ben.id }, data: { bio: "rude", name: "Ben", avatarPath: "ben/a.png" } });
+  await prisma.user.update({ where: { id: ben.id }, data: { profile: { update: { bio: "rude", name: "Ben", avatarPath: "ben/a.png" } } } });
   const product = await prisma.product.create({
     data: {
       name: "Box",
@@ -406,7 +406,7 @@ async function publicLists(viewer: User, gameId: string, releaseId: string) {
 
   check("a normal user can't moderate", (await moderate(ana, "USER", ben.id, "CLEAR_BIO")).error?.code, "FORBIDDEN");
   check("clearing a bio works", (await moderate(admin, "USER", ben.id, "CLEAR_BIO")).success, true);
-  check("ben's bio is gone, his name stays", (await prisma.user.findUniqueOrThrow({ where: { id: ben.id } })).bio, null);
+  check("ben's bio is gone, his name stays", await prisma.sharedProfile.findUnique({ where: { supabaseId: ben.supabaseId }, select: { bio: true, name: true } }), { bio: null, name: "Ben" });
   check(
     "his reports are closed as actioned",
     (await prisma.report.findMany({ where: { userId: ben.id } })).map((report) => [report.status, report.resolution, report.resolvedById]),

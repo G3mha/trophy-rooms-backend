@@ -307,7 +307,7 @@ try {
     check("the description override is applied", starList.achievements.find((item) => item.title === "Hard Mode")?.description, HARD_MODE.to);
     check("a stale override is reported, not applied", [result.overrides, (await raList(woods.game.id))!.achievements[0]?.description], [["lost-woods: \"Into the Woods\" no longer reads as the override expects"], "Enter the woods."]);
     check("the Platinum comes from the data", shape(starList.achievements.slice(-1)), [{ ...PLATINUMS["star-quest"]!, tier: PLATINUM }]);
-    const run = await prisma.run.create({ data: { userId: (await prisma.user.create({ data: { supabaseId: "verify-ra" } })).id, releaseId: star.releases[0]!, status: RunStatus.PLAYING } });
+    const run = await prisma.run.create({ data: { userId: (await prisma.user.create({ data: { profile: { create: { supabaseId: "verify-ra" } } } })).id, releaseId: star.releases[0]!, status: RunStatus.PLAYING } });
     check("the Platinum is never ticked: the trophy asks for the other 8", await runProgress(prisma, run.id), { ticked: 0, total: 8 });
 
     const woodsList = (await raList(woods.game.id))!;
@@ -330,7 +330,7 @@ try {
     check("and checks no badge (R46)", checkedAgain, []);
     check("and reports every list unchanged", again.entries.slice(0, 4).map((entry) => entry.status), ["unchanged", "unchanged", "unchanged", "unchanged"]);
     // A user's published custom list gates the trophy too, but it isn't curated, so a rerun keeps the Platinum
-    const fan = await prisma.user.create({ data: { supabaseId: "verify-ra-custom" } });
+    const fan = await prisma.user.create({ data: { profile: { create: { supabaseId: "verify-ra-custom" } } } });
     await prisma.achievementSet.create({
       data: {
         gameId: star.game.id,
@@ -356,7 +356,7 @@ try {
   console.log("Settle release trophies");
   {
     // A run whose ticks cover the list but was never settled (a script wrote them through Prisma)
-    const user = await prisma.user.create({ data: { supabaseId: "verify-ra-settle" } });
+    const user = await prisma.user.create({ data: { profile: { create: { supabaseId: "verify-ra-settle" } } } });
     const woodsList = (await raList(woods.game.id))!;
     const run = await prisma.run.create({ data: { userId: user.id, releaseId: woods.releases[0]!, status: RunStatus.PLAYING } });
     for (const item of woodsList.achievements.filter((achievement) => achievement.tier !== PLATINUM)) {

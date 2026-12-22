@@ -47,10 +47,10 @@ const rOther = await prisma.release.create({ data: { editionId: otherEdition.id,
 const dlc = await prisma.dLC.create({ data: { gameId: game.id, name: "Bonus", slug: "bonus" } });
 const otherDlc = await prisma.dLC.create({ data: { gameId: other.id, name: "Other bonus", slug: "other-bonus" } });
 
-const creator = await prisma.user.create({ data: { supabaseId: "prod-creator" } });
-const stranger = await prisma.user.create({ data: { supabaseId: "prod-stranger" } });
-const trusted = await prisma.user.create({ data: { supabaseId: "prod-trusted", role: UserRole.TRUSTED } });
-const admin = await prisma.user.create({ data: { supabaseId: "prod-admin", role: UserRole.ADMIN } });
+const creator = await prisma.user.create({ data: { profile: { create: { supabaseId: "prod-creator" } } } });
+const stranger = await prisma.user.create({ data: { profile: { create: { supabaseId: "prod-stranger" } } } });
+const trusted = await prisma.user.create({ data: { profile: { create: { supabaseId: "prod-trusted" } }, role: UserRole.TRUSTED } });
+const admin = await prisma.user.create({ data: { profile: { create: { supabaseId: "prod-admin" } }, role: UserRole.ADMIN } });
 
 type Result = { success: boolean; id: string | null; error: { code: string; field: string | null } | null };
 const RESULT = "success id error { code field }";

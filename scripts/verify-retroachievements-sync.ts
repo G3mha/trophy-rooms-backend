@@ -32,10 +32,10 @@ const { normalizeForSearch } = await import("../src/lib/normalize-search.js");
 
 let counter = 0;
 const n = () => ++counter;
-const newUser = () => prisma.user.create({ data: { supabaseId: `ra-user-${n()}` } });
+const newUser = () => prisma.user.create({ data: { profile: { create: { supabaseId: `ra-user-${n()}` } } } });
 const KEY = "A".repeat(32);
 const linked = (ulid = `ULID${n()}`, username = "Syncer", key = KEY) =>
-  prisma.user.create({ data: { supabaseId: `ra-user-${n()}`, raUlid: ulid, raUsername: username, raApiKey: sealRaKey(key) } });
+  prisma.user.create({ data: { profile: { create: { supabaseId: `ra-user-${n()}` } }, raUlid: ulid, raUsername: username, raApiKey: sealRaKey(key) } });
 const message = (result: { error: { message: string } } | object) => ("error" in result ? result.error.message : null);
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
 
@@ -213,7 +213,7 @@ try {
       return (await previewRetroAchievements(prisma, raDeps()!, user ?? (await linked()))).status;
     };
     check("preview: not linked", await status([], await newUser()), "NOT_LINKED");
-    check("preview: linked without a key is not linked", await status([], await prisma.user.create({ data: { supabaseId: `ra-user-${n()}`, raUlid: "OLD", raUsername: "Old" } })), "NOT_LINKED");
+    check("preview: linked without a key is not linked", await status([], await prisma.user.create({ data: { profile: { create: { supabaseId: `ra-user-${n()}` } }, raUlid: "OLD", raUsername: "Old" } })), "NOT_LINKED");
     check("preview: a key RA refuses now", await status([], await linked(undefined, undefined, "C".repeat(32))), "KEY_REFUSED");
     check("preview: RA doesn't answer", await status(new RaUnavailableError("down")), "UNAVAILABLE");
     check("preview: RA is busy", await status(new RaBusyError("429")), "UNAVAILABLE");
@@ -344,7 +344,7 @@ try {
 
   console.log("RetroAchievements GraphQL");
   {
-    const u = await prisma.user.create({ data: { supabaseId: `ra-user-${n()}`, raUlid: "ULID-GRAPH", raUsername: "Grapher", raApiKey: sealRaKey(KEY), raSyncedAt: new Date("2026-12-10T00:00:00Z") } });
+    const u = await prisma.user.create({ data: { profile: { create: { supabaseId: `ra-user-${n()}` } }, raUlid: "ULID-GRAPH", raUsername: "Grapher", raApiKey: sealRaKey(KEY), raSyncedAt: new Date("2026-12-10T00:00:00Z") } });
     const release = await catalogGame("Graph Quest", ["nes"]);
     useDeps(fakeRa({ games: [userGame(50, "Graph Quest")] }));
     check("graphql: the preview needs a signed-in user", await gql(null, "{ retroAchievementsSyncPreview { status } }").then(() => null, (error: Error) => error.message), "Sign in to do that.");

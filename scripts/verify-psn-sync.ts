@@ -30,7 +30,7 @@ type PsnTrophy = import("../src/lib/psn/api.js").PsnTrophy;
 
 let counter = 0;
 const n = () => ++counter;
-const newUser = () => prisma.user.create({ data: { supabaseId: `psn-user-${n()}` } });
+const newUser = () => prisma.user.create({ data: { profile: { create: { supabaseId: `psn-user-${n()}` } } } });
 
 /** A fake Sony that knows these profiles, by Online ID; About Me can change between calls. */
 function fakeSony(profiles: Array<{ accountId: string; onlineId: string; aboutMe: string }>, extra: Partial<PsnApi> = {}): PsnApi {
@@ -310,7 +310,7 @@ try {
 
   console.log("Preview");
   {
-    const linked = async () => prisma.user.create({ data: { supabaseId: `psn-user-${n()}`, psnAccountId: `acct-${n()}`, psnOnlineId: "Syncer" } });
+    const linked = async () => prisma.user.create({ data: { profile: { create: { supabaseId: `psn-user-${n()}` } }, psnAccountId: `acct-${n()}`, psnOnlineId: "Syncer" } });
     const status = async (titles: PsnTitle[] | "PRIVATE" | Error, user?: User) => {
       useDeps(sonyWith({ titles }).psn);
       return (await previewPlayStation(prisma, psnDeps()!, user ?? (await linked()))).status;
@@ -340,7 +340,7 @@ try {
 
   console.log("Sync");
   {
-    const u = await prisma.user.create({ data: { supabaseId: `psn-user-${n()}`, psnAccountId: "acct-sync", psnOnlineId: "OldName" } });
+    const u = await prisma.user.create({ data: { profile: { create: { supabaseId: `psn-user-${n()}` } }, psnAccountId: "acct-sync", psnOnlineId: "OldName" } });
     const game = await catalogGame("Ratchet Rift", ["ps5"]);
     const t1 = new Date("2026-09-01T00:00:00Z");
     const t2 = new Date("2026-09-02T00:00:00Z");
@@ -440,7 +440,7 @@ try {
 
   console.log("PlayStation GraphQL");
   {
-    const u = await prisma.user.create({ data: { supabaseId: `psn-user-${n()}`, psnAccountId: "acct-graph", psnOnlineId: "Syncer", psnSyncedAt: new Date("2026-12-10T00:00:00Z") } });
+    const u = await prisma.user.create({ data: { profile: { create: { supabaseId: `psn-user-${n()}` } }, psnAccountId: "acct-graph", psnOnlineId: "Syncer", psnSyncedAt: new Date("2026-12-10T00:00:00Z") } });
     const other = await newUser();
     const release = await catalogGame("Graph Quest", ["ps5"]);
     useDeps(sonyWith({ titles: [psnTitle("NPWR50_00", "Graph Quest", ["PS5"])] }).psn);

@@ -211,7 +211,7 @@ export async function restoreFromAppCache(db: PrismaClient, options: RestoreOpti
     let owner = await tx.user.findUnique({ where: { supabaseId: options.owner } });
     if (!owner) {
       // As the sign-up path makes it, less the email and name the cache doesn't hold
-      owner = await tx.user.create({ data: { supabaseId: options.owner } });
+      owner = await tx.user.create({ data: { profile: { connectOrCreate: { where: { supabaseId: options.owner }, create: { supabaseId: options.owner } } } } });
       counts.users++;
     }
     const userId = owner.id;

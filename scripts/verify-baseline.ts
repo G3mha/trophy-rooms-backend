@@ -79,21 +79,18 @@ try {
 
   check(
     "two users can both have no email",
-    await outcome(() =>
-      prisma.user.createMany({
-        data: [
-          { supabaseId: "verify-steam-a", email: null },
-          { supabaseId: "verify-steam-b", email: null },
-        ],
-      })
-    ),
+    await outcome(async () => {
+      for (const supabaseId of ["verify-steam-a", "verify-steam-b"]) {
+        await prisma.user.create({ data: { profile: { create: { supabaseId } }, email: null } });
+      }
+    }),
     "ok"
   );
 
   check(
     "a second trophy for the same user and release is rejected",
     await outcome(async () => {
-      const user = await prisma.user.create({ data: { supabaseId: "verify-trophy" } });
+      const user = await prisma.user.create({ data: { profile: { create: { supabaseId: "verify-trophy" } } } });
       const { releaseId } = await release("trophy");
       for (let i = 0; i < 2; i++) {
         const { id: runId } = await prisma.run.create({
@@ -123,7 +120,7 @@ try {
     "ok"
   );
 
-  const buyer = await prisma.user.create({ data: { supabaseId: "verify-buyer" } });
+  const buyer = await prisma.user.create({ data: { profile: { create: { supabaseId: "verify-buyer" } } } });
   const { releaseId: huntedId } = await release("buylist");
   check(
     "a buylist item with neither a product nor a release is rejected",

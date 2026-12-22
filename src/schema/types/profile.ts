@@ -10,7 +10,9 @@ export const SocialNetworkEnum = builder.enumType(SocialNetwork, {
   name: "SocialNetwork",
 });
 
-builder.prismaObject("UserSocialLink", {
+// Shipped apps know it by its old name
+export const SocialLinkObject = builder.prismaObject("SharedProfileLink", {
+  name: "UserSocialLink",
   fields: (t) => ({
     id: t.exposeID("id"),
     network: t.expose("network", { type: SocialNetworkEnum }),

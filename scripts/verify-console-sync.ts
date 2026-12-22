@@ -352,7 +352,7 @@ try {
       RunStatus.PLAYING, RunStatus.PAUSED, RunStatus.PAUSED,
     ]);
 
-    const u = await prisma.user.create({ data: { supabaseId: `console-${n()}` } });
+    const u = await prisma.user.create({ data: { profile: { create: { supabaseId: `console-${n()}` } } } });
     const fresh = await gameOn("Fresh", ["xbox-series"]);
     const release = fresh.releases["xbox-series"]!;
     const made = await importConsoleTitle(prisma, u.id, { source: ExternalSource.XBOX, releaseId: release.id, lastPlayedAt: daysAgo(3), tag: { xboxTitleId: "700" }, unlocks: [] }, now);
@@ -409,7 +409,7 @@ try {
   console.log("Batch");
   {
     const store = memoryConsoleStore();
-    const u = await prisma.user.create({ data: { supabaseId: `console-${n()}` } });
+    const u = await prisma.user.create({ data: { profile: { create: { supabaseId: `console-${n()}` } } } });
     await store.savePreview("xbox", u.id, ["a", "b", "c"].map((id) => entry(id, `r-${id}`, null)));
     const imported: string[] = [];
     const batch = (ids: string[], failOn: string | null = null, stopsBatch = false) =>
@@ -454,7 +454,7 @@ try {
   console.log("Activity feed");
   {
     const fed = await gameOn("Fed", ["xbox-one"]);
-    const u = await prisma.user.create({ data: { supabaseId: `console-${n()}` } });
+    const u = await prisma.user.create({ data: { profile: { create: { supabaseId: `console-${n()}` } } } });
     const manual = await prisma.run.create({ data: { userId: u.id, releaseId: fed.releases["xbox-one"]!.id, status: RunStatus.PLAYING } });
     const synced = await prisma.run.create({ data: { userId: u.id, releaseId: fed.releases["xbox-one"]!.id, status: RunStatus.PLAYING, xboxTitleId: "800" } });
     const ids = (await gql<{ recentRunActivity: { id: string }[] }>(null, `{ recentRunActivity(limit: 50) { id } }`)).recentRunActivity.map((e) => e.id);

@@ -18,7 +18,7 @@ builder.queryField("users", (t) =>
       if (args.search) {
         where.OR = [
           { email: { contains: args.search, mode: "insensitive" } },
-          { name: { contains: args.search, mode: "insensitive" } },
+          { profile: { name: { contains: args.search, mode: "insensitive" } } },
         ];
       }
 
@@ -33,7 +33,7 @@ builder.queryField("users", (t) =>
       if (args.search) {
         where.OR = [
           { email: { contains: args.search, mode: "insensitive" } },
-          { name: { contains: args.search, mode: "insensitive" } },
+          { profile: { name: { contains: args.search, mode: "insensitive" } } },
         ];
       }
 

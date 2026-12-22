@@ -39,7 +39,7 @@ const platform = async () =>
 /** A game with a Standard edition and one release on a fresh platform. */
 async function fixture() {
   const id = n();
-  const user = await prisma.user.create({ data: { supabaseId: `verify-${id}` } });
+  const user = await prisma.user.create({ data: { profile: { create: { supabaseId: `verify-${id}` } } } });
   const game = await prisma.game.create({ data: { title: `Verify ${id}`, slug: `verify-${id}` } });
   const edition = await prisma.edition.create({
     data: { gameId: game.id, name: "Standard", slug: "standard", isDefault: true },
@@ -144,7 +144,7 @@ const setTick = (user: User | null, runId: string, achievementId: string, earned
 const myTrophies = async (user: User | null) =>
   (await gql<{ myTrophies: { edges: Array<{ node: TrophyNode }> } }>(user, `{ myTrophies { edges { node { ${TROPHY} } } } }`))
     .myTrophies.edges.map((edge) => edge.node);
-const stranger = () => prisma.user.create({ data: { supabaseId: `verify-stranger-${n()}` } });
+const stranger = () => prisma.user.create({ data: { profile: { create: { supabaseId: `verify-stranger-${n()}` } } } });
 
 /** A GraphQL request whose context client records every Prisma operation it makes, raw ones included, sorted. */
 async function counted<T>(user: User | null, source: string, variables?: Record<string, unknown>) {
@@ -348,7 +348,7 @@ try {
     // one user's runs don't affect another's trophy
     const f = await fixture();
     const base = await list(f);
-    const other = await prisma.user.create({ data: { supabaseId: `verify-other-${n()}` } });
+    const other = await prisma.user.create({ data: { profile: { create: { supabaseId: `verify-other-${n()}` } } } });
     const mine = await newRun(f);
     const theirs = await newRun({ user: other, release: f.release });
     await tick(mine.id, base.achievements);
@@ -1073,7 +1073,7 @@ try {
     const players = [h.user, await stranger(), await stranger()];
     const releases = [h.release, other, h.release];
     for (const [index, player] of players.entries()) {
-      await prisma.user.update({ where: { id: player.id }, data: { name: `Player ${index + 1}`, email: `player${index + 1}@example.com` } });
+      await prisma.user.update({ where: { id: player.id }, data: { profile: { update: { name: `Player ${index + 1}` } }, email: `player${index + 1}@example.com` } });
       const earning = await newRun({ user: player, release: releases[index] });
       await tick(earning.id, only.achievements);
       await settleRun(prisma, earning.id);

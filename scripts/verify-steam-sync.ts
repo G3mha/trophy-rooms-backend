@@ -151,7 +151,7 @@ async function pcRelease(igdbId: number, opts: { game?: { id: string }; defaultE
 }
 
 /** A User with a unique Supabase ID. */
-const user = () => prisma.user.create({ data: { supabaseId: `steam-user-${n()}` } });
+const user = () => prisma.user.create({ data: { profile: { create: { supabaseId: `steam-user-${n()}` } } } });
 
 try {
   await resetDatabase();

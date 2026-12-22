@@ -177,8 +177,8 @@ const tierShape = (achievements: Array<{ tier: AchievementTier }>) =>
 try {
   await resetDatabase();
   await seedPlatforms(prisma, true);
-  const user = await prisma.user.create({ data: { supabaseId: "verify-lists" } });
-  const other = await prisma.user.create({ data: { supabaseId: "verify-lists-other" } });
+  const user = await prisma.user.create({ data: { profile: { create: { supabaseId: "verify-lists" } } } });
+  const other = await prisma.user.create({ data: { profile: { create: { supabaseId: "verify-lists-other" } } } });
 
   // What the platform import, import-game-relations.ts and the curated data would have left
   const hero = await game("hero-quest", "Hero Quest", 9001, ["switch", "ps4"]);
