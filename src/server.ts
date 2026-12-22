@@ -5,6 +5,7 @@ import { createContext } from "./context.js";
 import { logger } from "./lib/logger.js";
 import { handleSteamBridge } from "./lib/steam-bridge.js";
 import { handleXboxBridge } from "./lib/xbox-bridge.js";
+import { handleSharedProfile } from "./lib/shared-profile-route.js";
 
 // Parse CORS origins from environment
 function getCorsOrigins(): string[] {
@@ -30,10 +31,14 @@ const disableIntrospection: Plugin = {
   },
 };
 
-// Sign in with Steam's and Xbox's OAuth routes for Supabase, outside GraphQL
-const steamBridge: Plugin = {
+// The routes outside GraphQL: Sign in with Steam's and Xbox's OAuth for
+// Supabase, and the profile shared with Shiny Radar
+const plainRoutes: Plugin = {
   async onRequest({ request, url, endResponse }) {
-    const response = (await handleSteamBridge(request, url)) ?? (await handleXboxBridge(request, url));
+    const response =
+      (await handleSteamBridge(request, url)) ??
+      (await handleXboxBridge(request, url)) ??
+      (await handleSharedProfile(request, url));
     if (response) endResponse(response);
   },
 };
@@ -63,6 +68,9 @@ function isAllowedOrigin(origin: string): boolean {
       return true;
     }
 
+    // Shiny Radar shares the profile
+    if (url.hostname === "shinyradar.org") return true;
+
     // Vercel preview deployments
     if (url.hostname.endsWith(".vercel.app")) return true;
 
@@ -83,7 +91,7 @@ export const yoga = createYoga({
       return {
         origin: "*",
         credentials: false,
-        methods: ["POST", "GET", "OPTIONS"],
+        methods: ["POST", "GET", "PATCH", "DELETE", "OPTIONS"],
         allowedHeaders: ["Content-Type", "Authorization"],
       };
     }
@@ -92,7 +100,7 @@ export const yoga = createYoga({
       return {
         origin,
         credentials: true,
-        methods: ["POST", "GET", "OPTIONS"],
+        methods: ["POST", "GET", "PATCH", "DELETE", "OPTIONS"],
         allowedHeaders: ["Content-Type", "Authorization"],
         maxAge: 86400,
       };
@@ -120,7 +128,7 @@ export const yoga = createYoga({
   maskedErrors: {
     isDev: isDevelopment,
   },
-  plugins: isDevelopment ? [steamBridge] : [steamBridge, disableIntrospection],
+  plugins: isDevelopment ? [plainRoutes] : [plainRoutes, disableIntrospection],
   graphiql: isDevelopment && {
     title: "Trophy Rooms GraphQL API",
     defaultQuery: `# Welcome to Trophy Rooms GraphQL API
