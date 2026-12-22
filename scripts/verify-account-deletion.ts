@@ -82,10 +82,13 @@ const { prisma } = await import("../src/lib/prisma.js");
 const { createContext } = await import("../src/context.js");
 const { storage } = await import("../src/lib/supabase.js");
 
-// The avatars bucket is empty, so pruning it has nothing to delete. The
-// user's product folder holds its saved box art and an upload never saved.
-storage.listFolder = async (_bucket, folder) =>
-  productFolder && folder === productFolder ? ["front.jpg", "back.jpg", "stray.jpg"].map((file) => `${folder}/${file}`) : [];
+// The avatars bucket holds the user's picture. Their product folder holds its
+// saved box art and an upload never saved.
+const PICTURE = `${SUPABASE_ID}/me.webp`;
+storage.listFolder = async (bucket, folder) => {
+  if (bucket === "avatars") return folder === SUPABASE_ID ? [PICTURE] : [];
+  return productFolder && folder === productFolder ? ["front.jpg", "back.jpg", "stray.jpg"].map((file) => `${folder}/${file}`) : [];
+};
 let productFolder = "";
 const deletedObjects: { bucket: string; paths: string[] }[] = [];
 storage.deleteObjects = async (bucket, paths) => {
@@ -108,12 +111,15 @@ const requestWith = (bearer: string) =>
   createContext(new Request("http://localhost/graphql", { headers: { authorization: `Bearer ${bearer}` } }));
 const authenticatedRequest = () => requestWith(token);
 const userRows = () => prisma.user.count({ where: { supabaseId: SUPABASE_ID } });
+const profile = () => prisma.sharedProfile.findUnique({ where: { supabaseId: SUPABASE_ID }, select: { name: true, bio: true } });
+const deletedPictures = () => deletedObjects.filter((call) => call.bucket === "avatars").flatMap((call) => call.paths);
 
 const SLUG = "verify-account-deletion";
 const OTHER_SUPABASE_ID = "00000000-0000-4000-8000-00000000d1e8";
 
 async function cleanUp() {
   await prisma.user.deleteMany({ where: { supabaseId: { in: [SUPABASE_ID, OTHER_SUPABASE_ID] } } });
+  await prisma.sharedProfile.deleteMany({ where: { supabaseId: { in: [SUPABASE_ID, OTHER_SUPABASE_ID] } } });
   await prisma.product.deleteMany({ where: { name: { startsWith: SLUG } } });
   await prisma.achievementSet.deleteMany({ where: { title: { startsWith: SLUG } } });
   await prisma.game.deleteMany({ where: { slug: SLUG } });
@@ -127,11 +133,17 @@ try {
   adminApiDown = true;
   assert.equal((await authenticatedRequest()).user, null, "an unconfirmed sign-in is signed out");
   assert.equal(await userRows(), 0, "an unconfirmed sign-in leaves no row behind");
+  assert.equal(await profile(), null, "nor a shared profile");
+  // Someone from Shiny Radar has a profile already, and an outage mustn't cost them it
+  await prisma.sharedProfile.create({ data: { supabaseId: SUPABASE_ID, name: "Ash", bio: "Hunting" } });
+  assert.equal((await authenticatedRequest()).user, null, "an unconfirmed sign-in with a profile is signed out too");
+  assert.deepEqual([await userRows(), await profile()], [0, { name: "Ash", bio: "Hunting" }], "and keeps the profile it came with");
   adminApiDown = false;
 
   // First sign-in creates the row.
   const ctx = await authenticatedRequest();
   assert.ok(ctx.user, "first sign-in creates the user");
+  assert.deepEqual(await profile(), { name: "Ash", bio: "Hunting" }, "on the profile they already have");
 
   // One of everything personal, on a shared catalog game
   const userId = ctx.user.id;
@@ -173,7 +185,7 @@ try {
 
   // Someone else's run that lacks only the user's public list, so it can't
   // complete until that list is gone
-  const other = await prisma.user.create({ data: { supabaseId: OTHER_SUPABASE_ID } });
+  const other = await prisma.user.create({ data: { profile: { create: { supabaseId: OTHER_SUPABASE_ID } } } });
   const otherRun = await prisma.run.create({
     data: {
       userId: other.id,
@@ -199,7 +211,7 @@ try {
   await prisma.trophy.create({ data: { userId, releaseId: release.id, runId: run.id } });
   await prisma.buylistItem.create({ data: { userId, releaseId: release.id } });
   await prisma.sellListItem.create({ data: { userId, copyId: copy.id } });
-  await prisma.userSocialLink.create({ data: { userId, network: "X", handle: "verify" } });
+  await prisma.sharedProfileLink.create({ data: { supabaseId: SUPABASE_ID, network: "X", handle: "verify" } });
   await prisma.profileShowcaseEntry.create({ data: { userId, list: ShowcaseList.ALL_TIME, gameId: game.id, position: 0 } });
 
   // A request lands after the first pass removed the row but before the
@@ -255,10 +267,12 @@ try {
     prisma.trophy.count({ where: { runId: run.id } }),
     prisma.buylistItem.count({ where: { releaseId: release.id } }),
     prisma.sellListItem.count({ where: { copyId: copy.id } }),
-    prisma.userSocialLink.count({ where: { userId } }),
+    prisma.sharedProfile.count({ where: { supabaseId: SUPABASE_ID } }),
+    prisma.sharedProfileLink.count({ where: { supabaseId: SUPABASE_ID } }),
     prisma.profileShowcaseEntry.count({ where: { userId } }),
   ]);
-  assert.deepEqual(personal, [0, 0, 0, 0, 0, 0, 0, 0, 0], "every personal row is gone");
+  assert.deepEqual(personal, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], "every personal row is gone");
+  assert.ok(deletedPictures().includes(PICTURE), "and so is their picture");
 
   // The token is still valid after the deletion.
   const afterwards = await authenticatedRequest();
@@ -280,7 +294,8 @@ try {
       .setExpirationTime("1h")
       .sign(privateKey);
     const { user } = await createContext(new Request("http://localhost/graphql", { headers: { authorization: `Bearer ${otherToken}` } }));
-    return [user?.id, user?.email, user?.name];
+    const shared = await prisma.sharedProfile.findUnique({ where: { supabaseId: OTHER_SUPABASE_ID } });
+    return [user?.id, user?.email, shared?.name];
   };
   const OTHER_EMAIL = "verify-account-deletion-other@example.invalid";
   assert.deepEqual(await signIn({ email: OTHER_EMAIL, user_metadata: { full_name: "Owner" } }), [other.id, OTHER_EMAIL, "Owner"], "a sign-in fills a restored row's email and name");
@@ -289,7 +304,7 @@ try {
     [other.id, OTHER_EMAIL, "Owner"],
     "a later sign-in never overwrites them"
   );
-  await prisma.user.update({ where: { id: other.id }, data: { name: null } });
+  await prisma.sharedProfile.update({ where: { supabaseId: OTHER_SUPABASE_ID }, data: { name: null } });
   assert.deepEqual(
     await signIn({ email: OTHER_EMAIL, user_metadata: { full_name: "Owner" } }),
     [other.id, OTHER_EMAIL, null],
@@ -317,6 +332,9 @@ try {
   identities.add(SUPABASE_ID);
   await prisma.$executeRawUnsafe(`insert into shiny_radar.accounts (user_id) values ('${SUPABASE_ID}')`);
   const tokenA = await tokenFor("a");
+  await requestWith(tokenA);
+  await prisma.sharedProfile.update({ where: { supabaseId: SUPABASE_ID }, data: { name: "Ash", bio: "Hunting" } });
+  deletedObjects.length = 0;
   assert.deepEqual(await deleteAs(tokenA), { success: true, error: null }, "a Shiny Radar user's deletion succeeds");
   assert.equal(identities.has(SUPABASE_ID), true, "their login stays");
   assert.equal(logoutCalls.length, 1, "other devices are signed out once");
@@ -326,6 +344,7 @@ try {
     "with a global scope and this request's own token"
   );
   assert.equal(await userRows(), 0, "no Trophy Rooms row is left");
+  assert.deepEqual([await profile(), deletedPictures()], [{ name: "Ash", bio: "Hunting" }, []], "the profile and picture stay for Shiny Radar");
 
   // (b) When the sign-out fails, the person is told, and the login still stays.
   logoutFails = true;
@@ -351,6 +370,7 @@ try {
   assert.equal(identities.has(SUPABASE_ID), false, "their login is deleted");
   assert.equal(logoutCalls.length, 2, "and nobody is signed out");
   assert.equal(await userRows(), 0, "no row is left");
+  assert.deepEqual([await profile(), deletedPictures()], [null, [PICTURE]], "and the profile and picture go with it");
 
   console.log("verify-account-deletion: all checks passed");
 } finally {
