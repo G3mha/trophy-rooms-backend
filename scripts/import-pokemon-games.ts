@@ -1,9 +1,9 @@
 /**
- * Add Pokémon Crystal, Ultra Sun, Ultra Moon and Let's Go, Pikachu! and Eevee!
- * from their entries in scripts/data/curated-catalog.ts, without applying the
- * rest of it. import-game-relations.ts had made the first three Editions of
- * Silver, Sun and Moon, so those Editions go first. One with anything attached
- * (runs, products, lists, ...) stops the run.
+ * Add the Pokémon games of SLUGS from their entries in
+ * scripts/data/curated-catalog.ts, without applying the rest of it.
+ * import-game-relations.ts had made all but Let's Go, Pikachu! and Eevee!
+ * Editions of the games they expand (Crystal of Silver), so those Editions go
+ * first. One with anything attached (runs, products, lists, ...) stops the run.
  *
  * One transaction, which a dry run rolls back. A second --apply changes nothing.
  *
@@ -16,7 +16,15 @@ import { PrismaClient } from "@prisma/client";
 import { applyCuratedCatalog } from "./apply-curated-catalog.js";
 import { games, relations } from "./data/curated-catalog.js";
 
-const SLUGS = ["pokemon-crystal-version", "pokemon-ultra-sun", "pokemon-ultra-moon", "pokemon-lets-go-pikachu", "pokemon-lets-go-eevee"];
+const SLUGS = [
+  "pokemon-crystal-version",
+  "pokemon-ultra-sun",
+  "pokemon-ultra-moon",
+  "pokemon-lets-go-pikachu",
+  "pokemon-lets-go-eevee",
+  "pokemon-yellow-version-special-pikachu-edition",
+  "pokemon-mystery-dungeon-explorers-of-sky",
+];
 const wanted = (entry: { game: string }) => SLUGS.includes(entry.game);
 const entries = games.filter(wanted);
 const igdbIds = entries.map((entry) => entry.igdbId!);
