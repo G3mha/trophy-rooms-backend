@@ -66,10 +66,10 @@ async function board(
 ) {
   const userIds = rows.map((row) => row.userId);
   const [users, extra] = await Promise.all([
-    prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }),
+    prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, profile: { select: { name: true } } } }),
     secondary(userIds),
   ]);
-  const names = new Map(users.map((user) => [user.id, user.name]));
+  const names = new Map(users.map((user) => [user.id, user.profile.name]));
   return rows.map((row, index) => ({
     rank: index + 1,
     userId: row.userId,
@@ -172,7 +172,7 @@ builder.queryField("fastestCompletions", (t) =>
         select: {
           id: true,
           earnedAt: true,
-          user: { select: { id: true, name: true } },
+          user: { select: { id: true, profile: { select: { name: true } } } },
           release: {
             select: {
               id: true,
@@ -189,7 +189,7 @@ builder.queryField("fastestCompletions", (t) =>
         return {
           rank: index + 1,
           userId: trophy.user.id,
-          userName: trophy.user.name,
+          userName: trophy.user.profile.name,
           gameId: trophy.release.edition.game.id,
           gameSlug: trophy.release.edition.game.slug,
           gameTitle: trophy.release.edition.game.title,

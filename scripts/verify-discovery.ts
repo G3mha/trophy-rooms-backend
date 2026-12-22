@@ -29,8 +29,8 @@ const product = await prisma.product.create({
   data: { name: "Zelda Wind Waker disc", platformId: gc.id, format: ProductFormat.DISC, region: Region.NORTH_AMERICA, serial: "DL-DOL-GZLE-USA", releases: { connect: { id: release.id } } },
 });
 
-const alice = await prisma.user.create({ data: { supabaseId: "d-alice", name: "Alice" } });
-const bob = await prisma.user.create({ data: { supabaseId: "d-bob", name: "Bob" } });
+const alice = await prisma.user.create({ data: { profile: { create: { supabaseId: "d-alice", name: "Alice" } } } });
+const bob = await prisma.user.create({ data: { profile: { create: { supabaseId: "d-bob", name: "Bob" } } } });
 
 const makeSet = (title: string, visibility: AchievementSetVisibility, createdByUserId: string | null, achievement: string, type = AchievementSetType.CUSTOM) =>
   prisma.achievementSet.create({

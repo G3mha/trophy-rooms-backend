@@ -208,9 +208,9 @@ const gql = async (user: Awaited<ReturnType<typeof prisma.user.create>> | null, 
   const data = await run<Record<string, Res>>(user, source, variables);
   return Object.values(data)[0];
 };
-const plain = await prisma.user.create({ data: { supabaseId: "cur-user" } });
-const trusted = await prisma.user.create({ data: { supabaseId: "cur-trusted", role: UserRole.TRUSTED } });
-const admin = await prisma.user.create({ data: { supabaseId: "cur-admin", role: UserRole.ADMIN } });
+const plain = await prisma.user.create({ data: { profile: { create: { supabaseId: "cur-user" } } } });
+const trusted = await prisma.user.create({ data: { profile: { create: { supabaseId: "cur-trusted" } }, role: UserRole.TRUSTED } });
+const admin = await prisma.user.create({ data: { profile: { create: { supabaseId: "cur-admin" } }, role: UserRole.ADMIN } });
 const code = (r: Res) => r.error?.code ?? null;
 
 const CREATE_GAME = `mutation($input: CreateGameInput!) { createGame(input: $input) { success id error { code field } } }`;
@@ -362,7 +362,7 @@ check(
 const CREATE_ACH = `mutation($input: CreateAchievementInput!) { createAchievement(input: $input) { success id error { code } } }`;
 check(
   "another user can't edit a CUSTOM list",
-  code(await gql(await prisma.user.create({ data: { supabaseId: "cur-other" } }), CREATE_ACH, { input: { achievementSetId: mine.id, title: "x" } })),
+  code(await gql(await prisma.user.create({ data: { profile: { create: { supabaseId: "cur-other" } } } }), CREATE_ACH, { input: { achievementSetId: mine.id, title: "x" } })),
   "NOT_FOUND"
 );
 check("the creator adds to their CUSTOM list", (await gql(plain, CREATE_ACH, { input: { achievementSetId: mine.id, title: "Catch 'em" } })).success, true);
@@ -379,7 +379,7 @@ const fixture = async (label: string) => {
   const g = await prisma.game.create({ data: { title: `Settle ${label}`, slug: `settle-${label}` } });
   const ed = await prisma.edition.create({ data: { gameId: g.id, name: "Standard", slug: "standard", isDefault: true } });
   const release = await prisma.release.create({ data: { editionId: ed.id, platformId: gba.id } });
-  const player = await prisma.user.create({ data: { supabaseId: `cur-player-${label}` } });
+  const player = await prisma.user.create({ data: { profile: { create: { supabaseId: `cur-player-${label}` } } } });
   const newRun = (userId = player.id) => prisma.run.create({ data: { userId, releaseId: release.id, status: "PLAYING" } });
   const list = (title: string, data: Record<string, unknown> = {}) =>
     prisma.achievementSet.create({ data: { title, gameId: g.id, releases: { connect: { id: release.id } }, ...data } });
@@ -445,7 +445,7 @@ const holder = await f4.newRun();
 await f4.tick(holder.id, b1.id);
 await settleReleaseTrophies(prisma, f4.release.id);
 const heldAt = (await prisma.run.findUniqueOrThrow({ where: { id: holder.id } })).completedAt;
-const fresh = await f4.newRun((await prisma.user.create({ data: { supabaseId: "cur-player-dlcbar-2" } })).id);
+const fresh = await f4.newRun((await prisma.user.create({ data: { profile: { create: { supabaseId: "cur-player-dlcbar-2" } } } })).id);
 check("the holder is complete before the DLC is included", heldAt !== null, true);
 const include = await gql(trusted, UPDATE_EDITION, { id: f4.ed.id, input: { includedDlcIds: [dlc4.id] } });
 check("updateEdition includedDlcIds", [include.success, await prisma.edition.count({ where: { id: f4.ed.id, includedDlcs: { some: { id: dlc4.id } } } })], [true, 1]);
@@ -619,8 +619,8 @@ await prisma.game.update({ where: { id: echo.id }, data: { type: "MOD" } });
 check("games(type:) keeps only that type", [await browseSlugs({ type: "MOD" }), await browseSlugs({ type: "ROM_HACK" })], [["echo"], []]);
 check("games(type: BASE_GAME) leaves the mod out", await browseSlugs({ type: "BASE_GAME" }), ["alpha", "bravo", "charlie", "delta-echo"]);
 
-const listOwner = await prisma.user.create({ data: { supabaseId: "browse-owner" } });
-const player = await prisma.user.create({ data: { supabaseId: "browse-player" } });
+const listOwner = await prisma.user.create({ data: { profile: { create: { supabaseId: "browse-owner" } } } });
+const player = await prisma.user.create({ data: { profile: { create: { supabaseId: "browse-player" } } } });
 let listNumber = 0;
 const browseList = async (g: { id: string; release: { id: string } }, achievements: number, data: Record<string, unknown> = {}, platinum = false) => {
   const set = await prisma.achievementSet.create({
@@ -798,9 +798,9 @@ check(
 
 console.log("admin: deletes refuse on user data");
 await resetDatabase();
-const adm = await prisma.user.create({ data: { supabaseId: "adm-admin", role: UserRole.ADMIN } });
-const curator = await prisma.user.create({ data: { supabaseId: "adm-trusted", role: UserRole.TRUSTED } });
-const fan = await prisma.user.create({ data: { supabaseId: "adm-fan" } });
+const adm = await prisma.user.create({ data: { profile: { create: { supabaseId: "adm-admin" } }, role: UserRole.ADMIN } });
+const curator = await prisma.user.create({ data: { profile: { create: { supabaseId: "adm-trusted" } }, role: UserRole.TRUSTED } });
+const fan = await prisma.user.create({ data: { profile: { create: { supabaseId: "adm-fan" } } } });
 const admConsole = await prisma.platform.create({ data: { name: "Admin Console", slug: "admin-console" } });
 
 // Every table a catalog delete could touch, so a check can say exactly what changed
@@ -1068,7 +1068,7 @@ const lookupList = (listTitle: string, data: Record<string, unknown> = {}) =>
 await lookupList("Official trophies", { achievements: { create: { title: "First steps" } } });
 await lookupList("Completionist", { type: AchievementSetType.COMPLETIONIST });
 await lookupList("Fan draft", { type: AchievementSetType.CUSTOM, visibility: AchievementSetVisibility.PRIVATE, createdByUserId: fan.id });
-const stranger = await prisma.user.create({ data: { supabaseId: "adm-stranger" } });
+const stranger = await prisma.user.create({ data: { profile: { create: { supabaseId: "adm-stranger" } } } });
 const SETS = `query($gameId: ID, $search: String, $first: Int, $after: ID) {
   achievementSets(gameId: $gameId, search: $search, first: $first, after: $after) { id title } }`;
 const lookupSets = (user: typeof fan | null, variables: Record<string, unknown>) =>

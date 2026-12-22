@@ -127,7 +127,7 @@ function useDeps(xbox: XboxApi, opts: { xuid?: string | null; tokens?: XboxToken
   return store;
 }
 
-const newUser = () => prisma.user.create({ data: { supabaseId: `xbox-user-${n()}` } });
+const newUser = () => prisma.user.create({ data: { profile: { create: { supabaseId: `xbox-user-${n()}` } } } });
 const deps = () => xboxSyncDeps()!;
 
 try {

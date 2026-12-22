@@ -57,13 +57,13 @@ async function trophyEntries(prisma: PrismaClient, limit: number, hidden: string
     where: notHidden(hidden),
     take: limit,
     orderBy: [{ earnedAt: "desc" }, { id: "asc" }],
-    select: { id: true, earnedAt: true, user: { select: { id: true, name: true } }, release: { select: releaseSelect } },
+    select: { id: true, earnedAt: true, user: { select: { id: true, profile: { select: { name: true } } } }, release: { select: releaseSelect } },
   });
   return rows.map((row) => ({
     id: `trophy-${row.id}`,
     type: "TROPHY",
     userId: row.user.id,
-    userName: row.user.name,
+    userName: row.user.profile.name,
     gameId: row.release.edition.game.id,
     gameSlug: row.release.edition.game.slug,
     gameTitle: row.release.edition.game.title,
@@ -86,7 +86,7 @@ async function runEntries(prisma: PrismaClient, limit: number, hidden: string[])
     createdAt: true,
     completedAt: true,
     finishedAt: true,
-    user: { select: { id: true, name: true } },
+    user: { select: { id: true, profile: { select: { name: true } } } },
     release: { select: releaseSelect },
   } satisfies Prisma.RunSelect;
   type Row = Prisma.RunGetPayload<{ select: typeof select }>;
@@ -104,7 +104,7 @@ async function runEntries(prisma: PrismaClient, limit: number, hidden: string[])
     id: `run-${row.id}-${suffix}`,
     type: "RUN",
     userId: row.user.id,
-    userName: row.user.name,
+    userName: row.user.profile.name,
     gameId: row.release.edition.game.id,
     gameSlug: row.release.edition.game.slug,
     gameTitle: row.release.edition.game.title,

@@ -71,7 +71,7 @@ async function seedCatalog() {
   await resetDatabase();
   await seedPlatforms(prisma, true);
   await importPlatformGames(prisma, { platforms: ["ps4", "switch", "pc", "ps5", "xbox-one"], apply: true });
-  const user = await prisma.user.create({ data: { supabaseId: "verify-relations" } });
+  const user = await prisma.user.create({ data: { profile: { create: { supabaseId: "verify-relations" } } } });
   const release = await prisma.release.findFirstOrThrow({ where: { igdbId: 5031 } });
   await prisma.run.create({ data: { userId: user.id, releaseId: release.id, status: RunStatus.PLAYING } });
 }

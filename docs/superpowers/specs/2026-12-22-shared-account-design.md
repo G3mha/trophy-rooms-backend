@@ -36,8 +36,8 @@ Plain JSON next to `/graphql`, because Shiny Radar has no GraphQL client and a G
 
 | Route | Who | What |
 |---|---|---|
-| `GET /shared-profile` | the login's token | `{ name, bio, avatarUrl, links: [{ network, handle }] }`. A login with no record yet gets its sign-in name and nothing else. |
-| `PATCH /shared-profile` | the login's token | Any of `name`, `bio`, `avatarPath`, `links`. Answers with the whole profile. |
+| `GET /shared-profile` | the login's token | `{ name, bio, avatarUrl, socialLinks: [{ network, handle }] }`. A login with no record yet gets its sign-in name and nothing else. |
+| `PATCH /shared-profile` | the login's token | Any of `name`, `bio`, `avatarPath`, `socialLinks`. Answers with the whole profile. |
 | `DELETE /shared-profile` | the login's token | Deletes the record and pictures unless Trophy Rooms still uses them. Answers `{ deleted }`. |
 | `GET /shared-profile/<login id>` | anyone | `{ bio, avatarUrl }`, only when that login has a public page: a Trophy Rooms account that isn't suspended, or a published Shiny Radar profile. 404 otherwise. |
 

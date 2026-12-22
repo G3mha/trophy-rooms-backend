@@ -40,24 +40,27 @@ export async function createContext(request: Request): Promise<Context> {
       // clears later is never refilled
       if (user && !user.email && identity.email) {
         const found = user;
+        const { name } = await prisma.sharedProfile.findUniqueOrThrow({ where: { supabaseId: identity.id } });
         user = await prisma.user
           .update({
             where: { id: found.id },
-            data: { email: identity.email, name: found.name ?? identity.name },
+            data: { email: identity.email, profile: { update: { name: name ?? identity.name } } },
           })
           // Another row holds the email (it's unique): keep this one as it is
           .catch(() => found);
       }
 
       if (!user) {
+        const supabaseId = identity.id;
+        // Someone who came from Shiny Radar may have a shared profile already
+        const hadProfile = Boolean(await prisma.sharedProfile.findUnique({ where: { supabaseId } }));
         // Create user on first authentication
         try {
           user = await prisma.user.create({
             data: {
-              supabaseId: identity.id,
+              profile: hadProfile ? { connect: { supabaseId } } : { create: { supabaseId, name: identity.name } },
               // Steam sign-ins have no email; "" would collide on the unique index
               email: identity.email || null,
-              name: identity.name,
             },
           });
           logger.info({ userId: user.id }, "Created new user");
@@ -82,6 +85,8 @@ export async function createContext(request: Request): Promise<Context> {
         // user's first request is then treated as signed out until it's back.
         if (user && !(await supabaseUserExists(identity.id))) {
           await prisma.user.deleteMany({ where: { id: user.id } });
+          // Only the one made above: an outage mustn't cost a Shiny Radar user theirs
+          if (!hadProfile) await prisma.sharedProfile.deleteMany({ where: { supabaseId, user: null } });
           user = null;
         }
       }

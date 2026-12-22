@@ -210,18 +210,18 @@ builder.mutationField("moderate", (t) =>
         if (error) return refuse(error.code, error.message, error.field ?? undefined);
       } else if (action === "REMOVE_AVATAR") {
         if (!(await pruneAvatars(supabaseId!, null))) return refuse(ErrorCode.INTERNAL_ERROR, "Couldn’t remove the avatar. Try again in a moment.");
-        await prisma.user.update({ where: { id: targetId }, data: { avatarPath: null } });
+        await prisma.sharedProfile.update({ where: { supabaseId: supabaseId! }, data: { avatarPath: null } });
       } else if (action === "REMOVE_PRODUCT_PHOTOS") {
         if (!(await pruneStorageFolder(PRODUCT_IMAGE_BUCKET, targetId, []))) {
           return refuse(ErrorCode.INTERNAL_ERROR, "Couldn’t remove the photos. Try again in a moment.");
         }
         await prisma.product.update({ where: { id: targetId }, data: { frontImagePath: null, backImagePath: null } });
       } else if (action === "CLEAR_NAME") {
-        await prisma.user.update({ where: { id: targetId }, data: { name: null } });
+        await prisma.sharedProfile.update({ where: { supabaseId: supabaseId! }, data: { name: null } });
       } else if (action === "CLEAR_BIO") {
-        await prisma.user.update({ where: { id: targetId }, data: { bio: null } });
+        await prisma.sharedProfile.update({ where: { supabaseId: supabaseId! }, data: { bio: null } });
       } else if (action === "REMOVE_SOCIAL_LINKS") {
-        await prisma.userSocialLink.deleteMany({ where: { userId: targetId } });
+        await prisma.sharedProfileLink.deleteMany({ where: { supabaseId: supabaseId! } });
       } else if (action === "MAKE_LIST_PRIVATE") {
         // Going private stops the list gating its releases, as updateAchievementSet settles it
         await prisma.$transaction(async (tx) => {

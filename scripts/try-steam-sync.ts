@@ -53,7 +53,7 @@ const deps = { ...real, steam };
 
 const ownerId = readFileSync(new URL("../../recovery-2026-12-09/owner-id.txt", import.meta.url), "utf8").trim();
 const owner =
-  (await prisma.user.findUnique({ where: { supabaseId: ownerId } })) ?? (await prisma.user.create({ data: { supabaseId: ownerId } }));
+  (await prisma.user.findUnique({ where: { supabaseId: ownerId } })) ?? (await prisma.user.create({ data: { profile: { connectOrCreate: { where: { supabaseId: ownerId }, create: { supabaseId: ownerId } } } } }));
 
 const started = Date.now();
 const preview = await previewSteamLibrary(prisma, deps, owner);

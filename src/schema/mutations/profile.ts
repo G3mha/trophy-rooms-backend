@@ -1,16 +1,7 @@
-import type { SocialNetwork } from "@prisma/client";
 import { builder, MutationErrorRef } from "../builder.js";
 import { ErrorCode } from "../../lib/errors.js";
-import { pruneAvatars } from "../../lib/supabase.js";
-import { OFFENSIVE_MESSAGE, offensiveField } from "../../lib/word-filter.js";
-import {
-  BIO_MAX_LENGTH,
-  NAME_MAX_LENGTH,
-  SHOWCASE_MAX_GAMES,
-  isOwnAvatarPath,
-  normalizeHandle,
-  showcaseEligibleWhere,
-} from "../../lib/profile.js";
+import { SHOWCASE_MAX_GAMES, showcaseEligibleWhere } from "../../lib/profile.js";
+import { saveSharedProfile } from "../../lib/shared-profile.js";
 import { ShowcaseListEnum, SocialNetworkEnum } from "../types/profile.js";
 
 type MutationError = { code: ErrorCode; message: string; field: string | null };
@@ -77,75 +68,13 @@ builder.mutationField("updateMyProfile", (t) =>
     args: { input: t.arg({ type: UpdateMyProfileInput, required: true }) },
     resolve: async (_root, { input }, ctx) => {
       if (!ctx.user) return unauthorized();
-      const { id: userId, supabaseId } = ctx.user;
+      const { id: userId, supabaseId, role } = ctx.user;
+      const { linkShinyRadar, ...changes } = input;
 
-      const links = await ctx.prisma.userSocialLink.findMany({ where: { userId }, select: { handle: true } });
-      const offensive = offensiveField(
-        ctx.user,
-        { name: input.name, bio: input.bio, socialLinks: input.socialLinks?.map((link) => link.handle) },
-        { name: ctx.user.name, bio: ctx.user.bio, socialLinks: links.map((link) => link.handle) }
-      );
-      if (offensive) return fail(ErrorCode.VALIDATION_ERROR, OFFENSIVE_MESSAGE, offensive);
-
-      const data: { name?: string | null; bio?: string | null; avatarPath?: string | null; linkShinyRadar?: boolean } = {};
-
-      if (input.linkShinyRadar != null) data.linkShinyRadar = input.linkShinyRadar;
-
-      if (input.name !== undefined) {
-        const name = input.name?.trim() || null;
-        if (name && name.length > NAME_MAX_LENGTH) {
-          return fail(ErrorCode.VALIDATION_ERROR, `Name can be at most ${NAME_MAX_LENGTH} characters.`, "name");
-        }
-        data.name = name;
-      }
-
-      if (input.bio !== undefined) {
-        const bio = input.bio?.trim() || null;
-        if (bio && bio.length > BIO_MAX_LENGTH) {
-          return fail(ErrorCode.VALIDATION_ERROR, `Bio can be at most ${BIO_MAX_LENGTH} characters.`, "bio");
-        }
-        data.bio = bio;
-      }
-
-      if (input.avatarPath !== undefined) {
-        if (input.avatarPath !== null && !isOwnAvatarPath(input.avatarPath, supabaseId)) {
-          return fail(ErrorCode.VALIDATION_ERROR, "That picture isn’t one you uploaded.", "avatarPath");
-        }
-        // Old files go before the reference changes, so a failed delete
-        // leaves the profile as it was instead of orphaning a file
-        if (!(await pruneAvatars(supabaseId, input.avatarPath))) {
-          return fail(ErrorCode.INTERNAL_ERROR, "Couldn’t update your picture. Try again in a moment.", "avatarPath");
-        }
-        data.avatarPath = input.avatarPath;
-      }
-
-      let newLinks: { network: SocialNetwork; handle: string }[] | null = null;
-      if (input.socialLinks) {
-        newLinks = [];
-        for (const link of input.socialLinks) {
-          if (!link.handle.trim()) continue;
-          const handle = normalizeHandle(link.handle);
-          if (!handle) {
-            return fail(ErrorCode.VALIDATION_ERROR, `That ${link.network} handle isn’t valid.`, "socialLinks");
-          }
-          if (newLinks.some((existing) => existing.network === link.network)) {
-            return fail(ErrorCode.VALIDATION_ERROR, `Add ${link.network} only once.`, "socialLinks");
-          }
-          newLinks.push({ network: link.network, handle });
-        }
-      }
-
-      await ctx.prisma.$transaction([
-        ctx.prisma.user.update({ where: { id: userId }, data }),
-        ...(newLinks
-          ? [
-              ctx.prisma.userSocialLink.deleteMany({ where: { userId } }),
-              ctx.prisma.userSocialLink.createMany({
-                data: newLinks.map((link) => ({ ...link, userId })),
-              }),
-            ]
-          : []),
-      ]);
+      // The profile exists already: a User can't be without one
+      const error = await saveSharedProfile(ctx.prisma, { supabaseId, role, signInName: null }, changes);
+      if (error) return { success: false, userId: null, error: { ...error, field: error.field ?? null } };
+      if (linkShinyRadar != null) await ctx.prisma.user.update({ where: { id: userId }, data: { linkShinyRadar } });
 
       return { success: true, userId, error: null };
     },

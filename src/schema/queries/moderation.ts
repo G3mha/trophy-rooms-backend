@@ -104,7 +104,7 @@ builder.queryField("reportQueue", (t) =>
       const newest = [...groups.values()].slice(0, QUEUE_MAX);
       const ids = (target: ReportTarget) => newest.filter((group) => group.target === target).map((group) => group.targetId);
       const [users, products, lists] = await Promise.all([
-        ctx.prisma.user.findMany({ where: { id: { in: ids("USER") } }, select: { id: true, name: true, avatarPath: true, suspendedAt: true } }),
+        ctx.prisma.user.findMany({ where: { id: { in: ids("USER") } }, select: { id: true, suspendedAt: true, profile: { select: { name: true, avatarPath: true } } } }),
         ctx.prisma.product.findMany({
           where: { id: { in: ids("PRODUCT") } },
           select: { id: true, name: true, frontImagePath: true, createdBy: { select: { id: true, suspendedAt: true } } },
@@ -125,8 +125,8 @@ builder.queryField("reportQueue", (t) =>
             if (!user) return null;
             return {
               ...base,
-              title: user.name ?? "Unnamed",
-              imageUrl: user.avatarPath ? await signAvatarUrl(user.avatarPath) : null,
+              title: user.profile.name ?? "Unnamed",
+              imageUrl: user.profile.avatarPath ? await signAvatarUrl(user.profile.avatarPath) : null,
               ownerId: user.id,
               ownerSuspended: !!user.suspendedAt,
               gameSlug: null,

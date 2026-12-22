@@ -242,8 +242,8 @@ const applied = await restoreFromAppCache(prisma, { owner: OWNER, recoveryDir, a
 check("cover-ids.json answers the second run", asked, []);
 check("--apply creates what the dry run said", applied.counts, expected);
 check("the tables hold it", await tables(), expected);
-const owner = await prisma.user.findUniqueOrThrow({ where: { supabaseId: OWNER } });
-check("the owner's User row is made with only the Supabase id", [owner.email, owner.name, owner.role], [null, null, "USER"]);
+const owner = await prisma.user.findUniqueOrThrow({ where: { supabaseId: OWNER }, include: { profile: true } });
+check("the owner's User row is made with only the Supabase id", [owner.email, owner.profile.name, owner.role], [null, null, "USER"]);
 check("the newest device's library wins", reasonFor("Old Only").length + (await prisma.run.count({ where: { createdAt: new Date("2025-12-01T10:00:00.000Z") } })), 0);
 
 console.log("\nA plain entry");

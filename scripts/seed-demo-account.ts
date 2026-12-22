@@ -144,7 +144,10 @@ async function physicalProduct(release: Awaited<ReturnType<typeof findRelease>>)
 async function main() {
   await prisma.user.deleteMany({ where: { supabaseId: DEMO_SUPABASE_ID } });
   const user = await prisma.user.create({
-    data: { supabaseId: DEMO_SUPABASE_ID, email: DEMO_EMAIL, name: "App Review" },
+    data: {
+      email: DEMO_EMAIL,
+      profile: { connectOrCreate: { where: { supabaseId: DEMO_SUPABASE_ID }, create: { supabaseId: DEMO_SUPABASE_ID, name: "App Review" } } },
+    },
   });
 
   const runIds = new Map<string, string>();

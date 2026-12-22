@@ -19,8 +19,8 @@ const SET = `mutation($on: Boolean) { updateMyProfile(input: { linkShinyRadar: $
 
 try {
   await resetDatabase();
-  const me = await prisma.user.create({ data: { supabaseId: SUPABASE_ID } });
-  const viewer = await prisma.user.create({ data: { supabaseId: "00000000-0000-4000-8000-0000000051a2" } });
+  const me = await prisma.user.create({ data: { profile: { create: { supabaseId: SUPABASE_ID } } } });
+  const viewer = await prisma.user.create({ data: { profile: { create: { supabaseId: "00000000-0000-4000-8000-0000000051a2" } } } });
   const urlSeenBy = async (who: typeof me | null) =>
     ((await run(who, PROFILE, { id: me.id })) as { user: { shinyRadarUrl: string | null } }).user.shinyRadarUrl;
 

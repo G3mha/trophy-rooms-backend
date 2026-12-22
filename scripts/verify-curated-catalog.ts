@@ -90,7 +90,7 @@ const game = (slug: string, title: string, igdbId: number, first?: string) =>
 async function seedCatalog() {
   await resetDatabase();
   await seedPlatforms(prisma, true);
-  const user = await prisma.user.create({ data: { supabaseId: "verify-curated" } });
+  const user = await prisma.user.create({ data: { profile: { create: { supabaseId: "verify-curated" } } } });
 
   const hero = await game("hero-quest", "Hero Quest", 9001);
   const standard = hero.editions[0]!.id;

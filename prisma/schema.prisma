@@ -496,16 +496,43 @@ model ExternalAchievement {
 // Personal: every row cascades with its user.
 // ---------------------------------------------------------------------------
 
+// What a person shows about themself, one row per login. Shiny Radar shares it,
+// so it can exist without a User here. lib/shared-profile.ts holds its rules.
+model SharedProfile {
+  supabaseId  String              @id
+  name        String?
+  bio         String?
+  // Object key in the private "avatars" Supabase Storage bucket, always
+  // "<supabaseId>/<file>"; served through short-lived signed URLs
+  avatarPath  String?
+  socialLinks SharedProfileLink[]
+  user        User?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+}
+
+// A handle on another network, one per network
+model SharedProfileLink {
+  id         String        @id @default(cuid())
+  profile    SharedProfile @relation(fields: [supabaseId], references: [supabaseId], onDelete: Cascade)
+  supabaseId String
+  network    SocialNetwork
+  handle     String
+
+  @@unique([supabaseId, network])
+}
+
 model User {
   id               String                 @id @default(cuid())
   supabaseId       String                 @unique
+  // Restrict: a shared profile can't go while its Trophy Rooms account is here
+  profile          SharedProfile          @relation(fields: [supabaseId], references: [supabaseId], onDelete: Restrict)
   // Steam never shares an email, so Steam-only accounts have none
   email            String?                @unique
-  name             String?
-  bio              String?
-  // Object key in the private "avatars" Supabase Storage bucket, always
-  // "<supabaseId>/<file>"; served through short-lived signed URLs
-  avatarPath       String?
+  // Moved to SharedProfile. Nothing reads these; the next migration drops them
+  legacyName       String?                @map("name")
+  legacyBio        String?                @map("bio")
+  legacyAvatarPath String?                @map("avatarPath")
   role             UserRole               @default(USER)
   // Set by an admin. Hides the person from everyone but admins and refuses
   // their writes, except deleting their account
@@ -534,7 +561,7 @@ model User {
   raApiKey         String?
   // The last RetroAchievements sync that imported a game
   raSyncedAt       DateTime?
-  socialLinks      UserSocialLink[]
+  legacyLinks      UserSocialLink[]
   showcaseEntries  ProfileShowcaseEntry[]
   copies           Copy[]
   runs             Run[]
@@ -717,6 +744,7 @@ model SellListItem {
   @@index([copyId])
 }
 
+// Moved to SharedProfileLink. Nothing reads it; the next migration drops it
 model UserSocialLink {
   id      String        @id @default(cuid())
   user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)

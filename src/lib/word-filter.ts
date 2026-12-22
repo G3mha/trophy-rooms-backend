@@ -13,7 +13,7 @@ type Text = string | string[] | null | undefined;
  * Comparing with `current` keeps an old row editable when its text is untouched.
  * shortcut: a word list, so it misses creative spellings; the reports queue is the backstop.
  */
-export function offensiveField(user: User, next: Record<string, Text>, current: Record<string, Text> = {}): string | null {
+export function offensiveField(user: Pick<User, "role">, next: Record<string, Text>, current: Record<string, Text> = {}): string | null {
   if (user.role !== UserRole.USER) return null;
   const same = (a: Text, b: Text) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   for (const [field, value] of Object.entries(next)) {
