@@ -1474,10 +1474,31 @@ export const games: CuratedGame[] = [
     firstReleaseDate: "2009-03-22",
     releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2009-03-22", EUROPE: "2009-05-22" } }],
   },
-  // Crystal, Ultra Sun and Ultra Moon are expanded games too (of Silver #1513, Sun #18100 and Moon #18099), so their own Games
-  // by R40. Let's Go, Pikachu! and Eevee! are remakes (game_type 8) of Yellow (#1512), an Edition of Red here, so
-  // import-game-relations.ts doesn't reach them (see `relations`). IGDB, fetched 2026-12-22. Crystal's 3DS listing is Virtual
-  // Console (R21), left out
+  // Yellow, Crystal, Ultra Sun, Ultra Moon and Explorers of Sky are expanded games too (of Red #1561, Silver #1513, Sun
+  // #18100, Moon #18099 and Explorers of Time #2321), so their own Games by R40. Let's Go, Pikachu! and Eevee! are remakes
+  // (game_type 8) of Yellow. IGDB, fetched 2026-12-22. The 3DS listings of Yellow and Crystal and the Wii U one of Explorers
+  // of Sky are Virtual Console (R21), left out, and so is Explorers of Sky's "worldwide" 2009-04-18, before its Western dates
+  {
+    game: "pokemon-yellow-version-special-pikachu-edition",
+    igdbId: 1512,
+    igdbSlug: "pokemon-yellow-version-special-pikachu-edition",
+    title: "Pokémon Yellow Version: Special Pikachu Edition",
+    firstReleaseDate: "1999-09-03",
+    releases: [
+      {
+        platform: "game-boy",
+        dates: { JAPAN: "1998-09-12", AUSTRALIA: "1999-09-03", NORTH_AMERICA: "1999-10-18", BRAZIL: "1999-12-31", EUROPE: "2000-06-16" },
+      },
+    ],
+  },
+  {
+    game: "pokemon-mystery-dungeon-explorers-of-sky",
+    igdbId: 2323,
+    igdbSlug: "pokemon-mystery-dungeon-explorers-of-sky",
+    title: "Pokémon Mystery Dungeon: Explorers of Sky",
+    firstReleaseDate: "2009-10-12",
+    releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2009-10-12", EUROPE: "2009-11-20" } }],
+  },
   {
     game: "pokemon-crystal-version",
     igdbId: 1514,
