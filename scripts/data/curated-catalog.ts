@@ -1544,6 +1544,26 @@ export const games: CuratedGame[] = [
     firstReleaseDate: "2018-11-16",
     releases: [{ platform: "switch", dates: { JAPAN: "2018-11-16", NORTH_AMERICA: "2018-11-16", EUROPE: "2018-11-16" } }],
   },
+  // Gran Turismo 4 and 5 are expanded games of their own Prologues (#1604 and #1599), which came out first as paid previews,
+  // so their own Games by R40. IGDB, fetched 2026-12-22
+  {
+    game: "gran-turismo-4",
+    igdbId: 1601,
+    igdbSlug: "gran-turismo-4",
+    title: "Gran Turismo 4",
+    firstReleaseDate: "2005-02-22",
+    releases: [{ platform: "ps2", dates: { JAPAN: "2004-12-28", NORTH_AMERICA: "2005-02-22", EUROPE: "2005-03-09" } }],
+  },
+  {
+    game: "gran-turismo-5",
+    igdbId: 1602,
+    igdbSlug: "gran-turismo-5",
+    title: "Gran Turismo 5",
+    firstReleaseDate: "2010-11-24",
+    releases: [
+      { platform: "ps3", dates: { NORTH_AMERICA: "2010-11-24", EUROPE: "2010-11-24", JAPAN: "2010-11-25", AUSTRALIA: "2010-11-25" } },
+    ],
+  },
   // Owned Japan-only GBA games: the platform import drops them for having no Western release (IGDB #6557 and #49418,
   // fetched 2026-12-09, list Japan only)
   {
