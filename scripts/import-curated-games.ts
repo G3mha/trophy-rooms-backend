@@ -1,14 +1,14 @@
 /**
- * Add the Pokémon games of SLUGS from their entries in
- * scripts/data/curated-catalog.ts, without applying the rest of it.
- * import-game-relations.ts had made all but Let's Go, Pikachu! and Eevee!
- * Editions of the games they expand (Crystal of Silver), so those Editions go
- * first. One with anything attached (runs, products, lists, ...) stops the run.
+ * Add the named games from their entries in scripts/data/curated-catalog.ts,
+ * without applying the rest of it. import-game-relations.ts may have made one
+ * an Edition of the game it expands (Crystal of Silver, Gran Turismo 5 of its
+ * Prologue), so that Edition goes first. One with anything attached (runs,
+ * products, lists, ...) stops the run.
  *
  * One transaction, which a dry run rolls back. A second --apply changes nothing.
  *
  * Usage:
- *   npx tsx scripts/import-pokemon-games.ts [--apply]
+ *   npx tsx scripts/import-curated-games.ts <game slug>... [--apply]
  * Then npx tsx scripts/import-release-search-names.ts [--apply]
  */
 
@@ -16,17 +16,14 @@ import { PrismaClient } from "@prisma/client";
 import { applyCuratedCatalog } from "./apply-curated-catalog.js";
 import { games, relations } from "./data/curated-catalog.js";
 
-const SLUGS = [
-  "pokemon-crystal-version",
-  "pokemon-ultra-sun",
-  "pokemon-ultra-moon",
-  "pokemon-lets-go-pikachu",
-  "pokemon-lets-go-eevee",
-  "pokemon-yellow-version-special-pikachu-edition",
-  "pokemon-mystery-dungeon-explorers-of-sky",
-];
-const wanted = (entry: { game: string }) => SLUGS.includes(entry.game);
+const slugs = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
+const wanted = (entry: { game: string }) => slugs.includes(entry.game);
 const entries = games.filter(wanted);
+const unknown = slugs.filter((slug) => !entries.some((entry) => entry.game === slug && entry.igdbId));
+if (slugs.length === 0 || unknown.length > 0) {
+  console.error(slugs.length === 0 ? "Name at least one game slug" : `No curated game with an IGDB id: ${unknown.join(", ")}`);
+  process.exit(1);
+}
 const igdbIds = entries.map((entry) => entry.igdbId!);
 
 const apply = process.argv.includes("--apply");
