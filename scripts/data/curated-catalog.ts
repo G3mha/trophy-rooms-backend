@@ -1564,6 +1564,32 @@ export const games: CuratedGame[] = [
       { platform: "ps3", dates: { NORTH_AMERICA: "2010-11-24", EUROPE: "2010-11-24", JAPAN: "2010-11-25", AUSTRALIA: "2010-11-25" } },
     ],
   },
+  // Unreal Tournament 2004 and Worms Reloaded are expanded games of Unreal Tournament 2003 (#926) and Worms 2: Armageddon
+  // (#20480), sold as games of their own, so their own Games by R40. IGDB, fetched 2026-12-22
+  {
+    game: "unreal-tournament-2004",
+    igdbId: 927,
+    igdbSlug: "unreal-tournament-2004",
+    title: "Unreal Tournament 2004",
+    firstReleaseDate: "2004-03-16",
+    releases: [
+      { platform: "pc", dates: { NORTH_AMERICA: "2004-03-16", EUROPE: "2004-03-19" } },
+      { platform: "macos", dates: { NORTH_AMERICA: "2004-03-16", EUROPE: "2004-03-19" } },
+      { platform: "linux", dates: { NORTH_AMERICA: "2004-03-16", EUROPE: "2004-03-19" } },
+    ],
+  },
+  {
+    game: "worms-reloaded",
+    igdbId: 1017,
+    igdbSlug: "worms-reloaded",
+    title: "Worms Reloaded",
+    firstReleaseDate: "2010-08-26",
+    releases: [
+      { platform: "pc", dates: { WORLDWIDE: "2010-08-26" } },
+      { platform: "macos", dates: { WORLDWIDE: "2011-05-17", EUROPE: "2011-06-29" } },
+      { platform: "linux", dates: { WORLDWIDE: "2013-10-15" } },
+    ],
+  },
   // Owned Japan-only GBA games: the platform import drops them for having no Western release (IGDB #6557 and #49418,
   // fetched 2026-12-09, list Japan only)
   {
