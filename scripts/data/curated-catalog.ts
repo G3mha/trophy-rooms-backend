@@ -1474,6 +1474,55 @@ export const games: CuratedGame[] = [
     firstReleaseDate: "2009-03-22",
     releases: [{ platform: "nds", dates: { NORTH_AMERICA: "2009-03-22", EUROPE: "2009-05-22" } }],
   },
+  // Crystal, Ultra Sun and Ultra Moon are expanded games too (of Silver #1513, Sun #18100 and Moon #18099), so their own Games
+  // by R40. Let's Go, Pikachu! and Eevee! are remakes (game_type 8) of Yellow (#1512), an Edition of Red here, so
+  // import-game-relations.ts doesn't reach them (see `relations`). IGDB, fetched 2026-12-22. Crystal's 3DS listing is Virtual
+  // Console (R21), left out
+  {
+    game: "pokemon-crystal-version",
+    igdbId: 1514,
+    igdbSlug: "pokemon-crystal-version",
+    title: "Pokémon Crystal Version",
+    firstReleaseDate: "2001-07-30",
+    releases: [
+      {
+        platform: "game-boy-color",
+        dates: { JAPAN: "2000-12-14", NORTH_AMERICA: "2001-07-30", AUSTRALIA: "2001-09-30", EUROPE: "2001-11-02", BRAZIL: "2001-12-31" },
+      },
+    ],
+  },
+  {
+    game: "pokemon-ultra-sun",
+    igdbId: 36792,
+    igdbSlug: "pokemon-ultra-sun",
+    title: "Pokémon Ultra Sun",
+    firstReleaseDate: "2017-11-17",
+    releases: [{ platform: "3ds", dates: { WORLDWIDE: "2017-11-17" } }],
+  },
+  {
+    game: "pokemon-ultra-moon",
+    igdbId: 36793,
+    igdbSlug: "pokemon-ultra-moon",
+    title: "Pokémon Ultra Moon",
+    firstReleaseDate: "2017-11-17",
+    releases: [{ platform: "3ds", dates: { WORLDWIDE: "2017-11-17" } }],
+  },
+  {
+    game: "pokemon-lets-go-pikachu",
+    igdbId: 25877,
+    igdbSlug: "pokemon-lets-go-pikachu",
+    title: "Pokémon: Let's Go, Pikachu!",
+    firstReleaseDate: "2018-11-16",
+    releases: [{ platform: "switch", dates: { JAPAN: "2018-11-16", NORTH_AMERICA: "2018-11-16", EUROPE: "2018-11-16" } }],
+  },
+  {
+    game: "pokemon-lets-go-eevee",
+    igdbId: 102873,
+    igdbSlug: "pokemon-lets-go-eevee",
+    title: "Pokémon: Let's Go, Eevee!",
+    firstReleaseDate: "2018-11-16",
+    releases: [{ platform: "switch", dates: { JAPAN: "2018-11-16", NORTH_AMERICA: "2018-11-16", EUROPE: "2018-11-16" } }],
+  },
   // Owned Japan-only GBA games: the platform import drops them for having no Western release (IGDB #6557 and #49418,
   // fetched 2026-12-09, list Japan only)
   {
@@ -1595,6 +1644,9 @@ export const relations: CuratedRelation[] = [
     of: { game: "mario-luigi-bowser-s-inside-story", igdbId: 3363 },
     note: "import-mario-luigi-pass.ts: the 3DS remake",
   },
+  // IGDB's original for both is Yellow (#1512), an Edition of Red here (fetched 2026-12-22)
+  { game: "pokemon-lets-go-pikachu", igdbId: 25877, kind: "REMAKE_OF", of: { game: "pokemon-red-version", igdbId: 1512 }, note: "the Switch remake of Yellow" },
+  { game: "pokemon-lets-go-eevee", igdbId: 102873, kind: "REMAKE_OF", of: { game: "pokemon-red-version", igdbId: 1512 }, note: "the Switch remake of Yellow" },
   // R19 (11b): the DS 3D remakes of Final Fantasy III and IV, whose originals IGDB lists them under (fetched 2026-12-09)
   { game: "final-fantasy-iii", igdbId: 393, kind: "REMAKE_OF", of: { game: "final-fantasy-iii-1", igdbId: 77234 }, note: "the DS 3D remake" },
   { game: "final-fantasy-iv", igdbId: 399, kind: "REMAKE_OF", of: { game: "final-fantasy-iv-1", igdbId: 16587 }, note: "the DS 3D remake" },
