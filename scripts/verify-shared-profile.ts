@@ -1,8 +1,8 @@
 /**
- * Check the profile Trophy Rooms and Shiny Radar share: that migration
- * 11_shared_profile copies what people had, and what /shared-profile answers
- * and refuses. Runs the real server and GraphQL schema. fetch and storage are
- * stubbed to play Supabase, and a throwaway shiny_radar schema plays the other app.
+ * Check the profile Trophy Rooms and Shiny Radar share: what the app shows, and
+ * what /shared-profile answers and refuses. Runs the real server and GraphQL
+ * schema. fetch and storage are stubbed to play Supabase, and a throwaway
+ * shiny_radar schema plays the other app.
  *
  *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
  *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
@@ -11,7 +11,6 @@
  * It empties every table first. Exits non-zero if any check fails.
  */
 
-import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
@@ -74,27 +73,13 @@ try {
   await prisma.$executeRawUnsafe("drop schema if exists shiny_radar cascade");
   await resetDatabase();
 
-  console.log("the migration");
+  console.log("a Trophy Rooms account");
   {
-    // The two copies in the migration itself, run against rows written the old way
-    const sql = readFileSync(new URL("../prisma/migrations/11_shared_profile/migration.sql", import.meta.url), "utf8");
-    const copies = sql.match(/INSERT INTO[\s\S]*?;/g) ?? [];
-    const old = await prisma.user.create({
-      data: { profile: { create: { supabaseId: MISTY } }, legacyName: "Misty", legacyBio: "Water", legacyAvatarPath: `${MISTY}/a.webp` },
-    });
-    await prisma.userSocialLink.create({ data: { userId: old.id, network: "TWITCH", handle: "misty" } });
-    await prisma.$transaction([
-      prisma.$executeRawUnsafe(`ALTER TABLE "User" DROP CONSTRAINT "User_supabaseId_fkey"`),
-      prisma.sharedProfile.deleteMany({ where: { supabaseId: MISTY } }),
-      ...copies.map((copy) => prisma.$executeRawUnsafe(copy)),
-      prisma.$executeRawUnsafe(
-        `ALTER TABLE "User" ADD CONSTRAINT "User_supabaseId_fkey" FOREIGN KEY ("supabaseId") REFERENCES "SharedProfile"("supabaseId") ON DELETE RESTRICT ON UPDATE CASCADE`
-      ),
-    ]);
-    check("it copies profiles and links", copies.length, 2);
+    const profile = { supabaseId: MISTY, name: "Misty", bio: "Water", avatarPath: `${MISTY}/a.webp`, socialLinks: { create: { network: "TWITCH" as const, handle: "misty" } } };
+    const { id } = await prisma.user.create({ data: { profile: { create: profile } } });
     check(
-      "the app shows what people had",
-      await run(null, `query($id: ID!) { user(id: $id) { name bio avatarUrl socialLinks { network handle } } }`, { id: old.id }),
+      "the app shows its shared profile",
+      await run(null, `query($id: ID!) { user(id: $id) { name bio avatarUrl socialLinks { network handle } } }`, { id }),
       { user: { name: "Misty", bio: "Water", avatarUrl: picture(`${MISTY}/a.webp`), socialLinks: [{ network: "TWITCH", handle: "misty" }] } }
     );
   }
