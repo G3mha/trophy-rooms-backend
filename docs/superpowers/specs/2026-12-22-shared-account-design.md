@@ -28,7 +28,7 @@ Not in this work: PlayStation and RetroAchievements linking stay in Trophy Rooms
 
 `SharedProfile`, keyed by the Supabase id: `name`, `bio`, `avatarPath`, and `SharedProfileLink` rows (one per network). `User` points at it with a required foreign key that refuses to delete a profile still in use here. The GraphQL API keeps its shape (`User.name`, `bio`, `avatarUrl`, `socialLinks`, `updateMyProfile`), so shipped iOS builds keep working.
 
-The old columns and `UserSocialLink` stay in the database until the new code has run in production, under `legacy` names in the Prisma schema so nothing reads them by accident. A second migration drops them.
+Migration 11 copied the old columns and `UserSocialLink` into the new tables and left them in place. Migration 12 drops them, after the backend that no longer selects them is live.
 
 ## The HTTP API
 
