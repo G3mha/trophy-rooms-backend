@@ -529,10 +529,6 @@ model User {
   profile          SharedProfile          @relation(fields: [supabaseId], references: [supabaseId], onDelete: Restrict)
   // Steam never shares an email, so Steam-only accounts have none
   email            String?                @unique
-  // Moved to SharedProfile. Nothing reads these; the next migration drops them
-  legacyName       String?                @map("name")
-  legacyBio        String?                @map("bio")
-  legacyAvatarPath String?                @map("avatarPath")
   role             UserRole               @default(USER)
   // Set by an admin. Hides the person from everyone but admins and refuses
   // their writes, except deleting their account
@@ -561,7 +557,6 @@ model User {
   raApiKey         String?
   // The last RetroAchievements sync that imported a game
   raSyncedAt       DateTime?
-  legacyLinks      UserSocialLink[]
   showcaseEntries  ProfileShowcaseEntry[]
   copies           Copy[]
   runs             Run[]
@@ -742,17 +737,6 @@ model SellListItem {
   @@unique([userId, copyId])
   @@index([userId, status])
   @@index([copyId])
-}
-
-// Moved to SharedProfileLink. Nothing reads it; the next migration drops it
-model UserSocialLink {
-  id      String        @id @default(cuid())
-  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId  String
-  network SocialNetwork
-  handle  String
-
-  @@unique([userId, network])
 }
 
 // One game pinned to a profile list. Platinum and collection entries are
