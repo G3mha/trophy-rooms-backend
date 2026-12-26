@@ -71,8 +71,8 @@ const layout = (rows: string[]) => `<!DOCTYPE html>
       <tr><td style="padding-top:36px;"></td></tr>
 ${rows.join("\n")}
       <tr><td style="padding-top:20px;border-top:1px solid ${LINE};font-size:12px;line-height:18px;color:${TEXT_3};">
-        Trophy Rooms &middot;
-        <a href="${SITE}" style="color:${TEXT_2};text-decoration:none;">trophyrooms.org</a> &middot;
+        Trophy Rooms &nbsp;&nbsp;
+        <a href="${SITE}" style="color:${TEXT_2};text-decoration:none;">trophyrooms.org</a> &nbsp;&nbsp;
         <a href="mailto:${SUPPORT}" style="color:${TEXT_2};text-decoration:none;">${SUPPORT}</a>
       </td></tr>
     </table>
