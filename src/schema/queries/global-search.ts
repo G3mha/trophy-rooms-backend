@@ -41,7 +41,7 @@ GlobalSearchResults.implement({
   }),
 });
 
-const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ") || null;
+const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(", ") || null;
 
 // findMany({ id: { in } }) returns rows in any order; restore the ranking
 function inOrder<T extends { id: string }>(rows: T[], ids: string[]): T[] {
