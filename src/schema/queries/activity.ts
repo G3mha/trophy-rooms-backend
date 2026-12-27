@@ -13,6 +13,7 @@ type Entry = {
   gameId: string;
   gameSlug: string;
   gameTitle: string;
+  coverUrl: string | null;
   releaseId: string;
   platformName: string;
   platformSlug: string;
@@ -32,6 +33,7 @@ ActivityEntry.implement({
     gameId: t.exposeString("gameId"),
     gameSlug: t.exposeString("gameSlug"),
     gameTitle: t.exposeString("gameTitle"),
+    coverUrl: t.exposeString("coverUrl", { nullable: true }),
     releaseId: t.exposeString("releaseId"),
     platformName: t.exposeString("platformName"),
     platformSlug: t.exposeString("platformSlug"),
@@ -42,8 +44,9 @@ ActivityEntry.implement({
 
 const releaseSelect = {
   id: true,
+  coverUrl: true,
   platform: { select: { name: true, slug: true } },
-  edition: { select: { game: { select: { id: true, slug: true, title: true } } } },
+  edition: { select: { game: { select: { id: true, slug: true, title: true, coverUrl: true } } } },
 } satisfies Prisma.ReleaseSelect;
 
 const cleanLimit = (limit: number | null | undefined, fallback: number, max: number) =>
@@ -67,6 +70,7 @@ async function trophyEntries(prisma: PrismaClient, limit: number, hidden: string
     gameId: row.release.edition.game.id,
     gameSlug: row.release.edition.game.slug,
     gameTitle: row.release.edition.game.title,
+    coverUrl: row.release.coverUrl ?? row.release.edition.game.coverUrl,
     releaseId: row.release.id,
     platformName: row.release.platform.name,
     platformSlug: row.release.platform.slug,
@@ -108,6 +112,7 @@ async function runEntries(prisma: PrismaClient, limit: number, hidden: string[])
     gameId: row.release.edition.game.id,
     gameSlug: row.release.edition.game.slug,
     gameTitle: row.release.edition.game.title,
+    coverUrl: row.release.coverUrl ?? row.release.edition.game.coverUrl,
     releaseId: row.release.id,
     platformName: row.release.platform.name,
     platformSlug: row.release.platform.slug,
