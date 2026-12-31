@@ -53,6 +53,7 @@ enum AchievementTier {
 }
 
 type ActivityEntry {
+  coverUrl: String
   gameId: String
   gameSlug: String
   gameTitle: String
