@@ -4,8 +4,8 @@
  * searchTitle, release(id).gatingAchievementSets against gatingSetsWhere,
  * platforms and platform(slug), and browsing: games' six orders (cursor paging
  * included) and hasAchievements, Game.achievementCount and trophyCount, and
- * popularGames. The admin section checks the catalog deletes, which refuse on
- * user data and otherwise remove exactly their rows.
+ * popularGames and randomGames. The admin section checks the catalog deletes,
+ * which refuse on user data and otherwise remove exactly their rows.
  *
  *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
  *   DIRECT_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
@@ -588,6 +588,27 @@ const popular = (limit?: number) =>
   );
 
 check("popularGames on an empty catalog is empty", await popular(3), []);
+
+// Three games in the well-known list, one of them without a cover, and one that isn't in the list
+const { WELL_KNOWN_IGDB_IDS } = await import("../src/lib/well-known-games.js");
+const coverUrl = "https://example.com/cover.jpg";
+await prisma.game.createMany({
+  data: [
+    { title: "Known One", slug: "known-one", igdbId: WELL_KNOWN_IGDB_IDS[0], coverUrl },
+    { title: "Known Two", slug: "known-two", igdbId: WELL_KNOWN_IGDB_IDS[1], coverUrl },
+    { title: "Known Without Cover", slug: "known-without-cover", igdbId: WELL_KNOWN_IGDB_IDS[2] },
+    { title: "Obscure", slug: "obscure", igdbId: -1, coverUrl },
+  ],
+});
+const random = (limit?: number) =>
+  run<{ randomGames: { slug: string }[] }>(null, `query($limit: Int) { randomGames(limit: $limit) { slug } }`, { limit }).then(
+    (data) => data.randomGames.map((game) => game.slug),
+    orError
+  );
+const sorted = (slugs: Awaited<ReturnType<typeof random>>) => (Array.isArray(slugs) ? slugs.sort() : slugs);
+check("randomGames picks well-known games with a cover", sorted(await random()), ["known-one", "known-two"]);
+check("randomGames keeps to its limit", [(await random(1)).length, await random(-1)], [1, []]);
+await prisma.game.deleteMany({ where: { slug: { in: ["known-one", "known-two", "known-without-cover", "obscure"] } } });
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
 const browseConsole = await prisma.platform.create({ data: { name: "Browse Console", slug: "browse" } });

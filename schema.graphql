@@ -832,6 +832,12 @@ type Query {
     releaseId: ID
     search: String
   ): [Product!]!
+
+  """Well-known games with a cover, picked at random on every call"""
+  randomGames(
+    """At most 50"""
+    limit: Int = 30
+  ): [Game!]!
   recentRunActivity(limit: Int = 20): [ActivityEntry!]
   recentTrophyActivity(limit: Int = 10): [ActivityEntry!]
   release(id: ID!): Release

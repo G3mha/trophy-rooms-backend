@@ -4,6 +4,7 @@ import { visibleSetWhere } from "../../lib/achievement-visibility.js";
 import { ValidationError } from "../../lib/errors.js";
 import { countGames, searchGames } from "../../lib/fulltext-search.js";
 import { trophyEligibleAchievementSql } from "../../lib/trophies.js";
+import { WELL_KNOWN_IGDB_IDS } from "../../lib/well-known-games.js";
 import { GameOrderBy, GameTypeEnum } from "../types/game.js";
 
 type Db = Pick<PrismaClient, "$queryRaw">;
@@ -196,6 +197,26 @@ builder.queryField("popularGames", (t) =>
         ORDER BY coalesce(p.recent, 0) DESC, coalesce(p.players, 0) DESC, games."trophyCount" DESC, games."achievementCount" DESC,
           games.title, games.id
         LIMIT ${Math.min(Math.max(args.limit ?? 6, 0), 50)}`;
+      const ids = rows.map((row) => row.id);
+      return inOrder(ids, await ctx.prisma.game.findMany({ ...query, where: { id: { in: ids } } }));
+    },
+  })
+);
+
+// The app's Search page before anything is typed. Well-known games only: most
+// of the catalog is titles nobody would recognize, and some of it is adult.
+builder.queryField("randomGames", (t) =>
+  t.prismaField({
+    type: ["Game"],
+    nullable: { list: false, items: false },
+    description: "Well-known games with a cover, picked at random on every call",
+    args: { limit: t.arg.int({ defaultValue: 30, description: "At most 50" }) },
+    resolve: async (query, _root, args, ctx) => {
+      const rows = await ctx.prisma.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Game"
+        WHERE "igdbId" = ANY(${WELL_KNOWN_IGDB_IDS}::int[]) AND "coverUrl" IS NOT NULL
+        ORDER BY random()
+        LIMIT ${Math.min(Math.max(args.limit ?? 30, 0), 50)}`;
       const ids = rows.map((row) => row.id);
       return inOrder(ids, await ctx.prisma.game.findMany({ ...query, where: { id: { in: ids } } }));
     },
