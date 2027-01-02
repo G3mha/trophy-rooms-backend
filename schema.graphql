@@ -422,6 +422,7 @@ enum GameOrderBy {
   ACHIEVEMENT_COUNT_DESC
   CREATED_AT_ASC
   CREATED_AT_DESC
+  RANDOM
   TITLE_ASC
   TITLE_DESC
   TROPHY_COUNT_DESC
@@ -793,6 +794,9 @@ type Query {
     orderBy: GameOrderBy
     platformSlug: String
     search: String
+
+    """Picks the RANDOM order; send the same one for every page of a list"""
+    seed: Int = 0
 
     """Only games of this type (base game, fan game, ROM hack, mod)"""
     type: GameType

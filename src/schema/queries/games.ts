@@ -63,7 +63,7 @@ builder.queryField("achievementSets", (t) =>
 // report. The count sorts need them in SQL, so a cursor's place is found in
 // the same order the page was sorted in.
 const GAME_ROWS = Prisma.sql`
-  SELECT g.id, g.title, g.type, g."createdAt",
+  SELECT g.id, g.title, g.type, g."createdAt", g."igdbId", g."coverUrl",
     coalesce(ac.n, 0) AS "achievementCount", coalesce(tc.n, 0) AS "trophyCount"
   FROM "Game" g
   LEFT JOIN (
@@ -82,7 +82,7 @@ const GAME_ROWS = Prisma.sql`
 // comparison finds a cursor's place. id comes last so no two games tie.
 type Order = { columns: Prisma.Sql[]; desc?: true };
 const sqlColumns = (...columns: string[]) => columns.map((column) => Prisma.raw(column));
-const ORDERS: Record<typeof GameOrderBy.$inferType, Order> = {
+const ORDERS: Record<Exclude<typeof GameOrderBy.$inferType, "RANDOM">, Order> = {
   TITLE_ASC: { columns: sqlColumns("title", "id") },
   TITLE_DESC: { columns: sqlColumns("title", "id"), desc: true },
   CREATED_AT_DESC: { columns: sqlColumns('"createdAt"', "id"), desc: true },
@@ -91,6 +91,16 @@ const ORDERS: Record<typeof GameOrderBy.$inferType, Order> = {
   ACHIEVEMENT_COUNT_DESC: { columns: sqlColumns('-"achievementCount"', "title", "id") },
   TROPHY_COUNT_DESC: { columns: sqlColumns('-"trophyCount"', "title", "id") },
 };
+
+// The well-known games with a cover, then the rest, each part shuffled by the
+// seed. Most of the catalog is titles nobody would recognize, and some is adult.
+const shuffled = (seed: number): Order => ({
+  columns: [
+    Prisma.sql`("igdbId" = ANY(${WELL_KNOWN_IGDB_IDS}::int[]) AND "coverUrl" IS NOT NULL) IS NOT TRUE`,
+    Prisma.sql`md5(id || ${String(seed)}::text)`,
+    ...sqlColumns("id"),
+  ],
+});
 
 type GamesArgs = { platformSlug?: string | null; hasAchievements?: boolean | null; type?: GameType | null };
 
@@ -146,6 +156,7 @@ builder.queryField("games", (t) =>
       platformSlug: t.arg.string(),
       // Omitted: a search ranks by relevance, browsing by title
       orderBy: t.arg({ type: GameOrderBy, description: "Omit with `search` to sort by relevance" }),
+      seed: t.arg.int({ defaultValue: 0, description: "Picks the RANDOM order; send the same one for every page of a list" }),
       // Whether the game has an achievement that counts toward a trophy (achievementCount > 0)
       hasAchievements: t.arg.boolean(),
       type: t.arg({ type: GameTypeEnum, description: "Only games of this type (base game, fan game, ROM hack, mod)" }),
@@ -160,11 +171,14 @@ builder.queryField("games", (t) =>
     },
     resolve: async (query, _root, args, ctx) => {
       const ranked = args.search ? await searchGames(ctx.prisma, args.search) : null;
-      const order = args.orderBy
-        ? ORDERS[args.orderBy]
-        : ranked
-          ? { columns: [Prisma.sql`array_position(${ranked}::text[], id)`] }
-          : ORDERS.TITLE_ASC;
+      const order =
+        args.orderBy === "RANDOM"
+          ? shuffled(args.seed ?? 0)
+          : args.orderBy
+            ? ORDERS[args.orderBy]
+            : ranked
+              ? { columns: [Prisma.sql`array_position(${ranked}::text[], id)`] }
+              : ORDERS.TITLE_ASC;
       const ids = await pageIds(ctx.prisma, gamesWhere(args, ranked), order, query.take, query.cursor?.id);
       const rows = await ctx.prisma.game.findMany({ ...query, take: undefined, skip: undefined, cursor: undefined, where: { id: { in: ids } } });
       return inOrder(ids, rows);

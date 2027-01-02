@@ -572,9 +572,9 @@ await resetDatabase();
 const orError = (error: Error) => error.message;
 type BrowseNode = { slug: string; achievementCount: number; trophyCount: number };
 type BrowsePage = { totalCount: number; pageInfo: { hasNextPage: boolean; endCursor: string }; edges: { cursor: string; node: BrowseNode }[] };
-const BROWSE = `query($orderBy: GameOrderBy, $hasAchievements: Boolean, $platformSlug: String, $search: String, $type: GameType,
+const BROWSE = `query($orderBy: GameOrderBy, $seed: Int, $hasAchievements: Boolean, $platformSlug: String, $search: String, $type: GameType,
   $first: Int, $after: String, $last: Int, $before: String) {
-  games(orderBy: $orderBy, hasAchievements: $hasAchievements, platformSlug: $platformSlug, search: $search, type: $type,
+  games(orderBy: $orderBy, seed: $seed, hasAchievements: $hasAchievements, platformSlug: $platformSlug, search: $search, type: $type,
     first: $first, after: $after, last: $last, before: $before) {
     totalCount pageInfo { hasNextPage endCursor } edges { cursor node { slug achievementCount trophyCount } } } }`;
 const browsePage = (variables: Record<string, unknown>) =>
@@ -608,6 +608,18 @@ const random = (limit?: number) =>
 const sorted = (slugs: Awaited<ReturnType<typeof random>>) => (Array.isArray(slugs) ? slugs.sort() : slugs);
 check("randomGames picks well-known games with a cover", sorted(await random()), ["known-one", "known-two"]);
 check("randomGames keeps to its limit", [(await random(1)).length, await random(-1)], [1, []]);
+const shuffle = (seed: number) => browseSlugs({ orderBy: "RANDOM", seed });
+const shuffles = await Promise.all(Array.from({ length: 20 }, (_, seed) => shuffle(seed)));
+check("orderBy RANDOM puts the well-known games with a cover first, on every seed", [...new Set(shuffles.map((slugs) => slugs.slice(0, 2).sort().join()))], ["known-one,known-two"]);
+check("orderBy RANDOM keeps the rest of the catalog after them", [...new Set(shuffles.map((slugs) => slugs.slice(2).sort().join()))], ["known-without-cover,obscure"]);
+check("another seed is another order, the same seed the same one", [new Set(shuffles.map(String)).size > 1, await shuffle(7)], [true, shuffles[7]]);
+const walked: string[] = [];
+for (let after: string | undefined, more = true; more && walked.length < 9; ) {
+  const page = await browsePage({ orderBy: "RANDOM", seed: 7, first: 1, after });
+  walked.push(...page.edges.map((edge) => edge.node.slug));
+  ({ endCursor: after, hasNextPage: more } = page.pageInfo);
+}
+check("orderBy RANDOM pages through every game once, in its own order", walked, shuffles[7]);
 await prisma.game.deleteMany({ where: { slug: { in: ["known-one", "known-two", "known-without-cover", "obscure"] } } });
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);

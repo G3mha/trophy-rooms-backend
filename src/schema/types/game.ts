@@ -106,5 +106,6 @@ export const GameOrderBy = builder.enumType("GameOrderBy", {
     "CREATED_AT_ASC",
     "ACHIEVEMENT_COUNT_DESC",
     "TROPHY_COUNT_DESC",
+    "RANDOM",
   ] as const,
 });
