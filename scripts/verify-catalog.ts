@@ -4,7 +4,7 @@
  * searchTitle, release(id).gatingAchievementSets against gatingSetsWhere,
  * platforms and platform(slug), and browsing: games' six orders (cursor paging
  * included) and hasAchievements, Game.achievementCount and trophyCount, and
- * popularGames and randomGames. The admin section checks the catalog deletes,
+ * popularGames and the RANDOM order. The admin section checks the catalog deletes,
  * which refuse on user data and otherwise remove exactly their rows.
  *
  *   DATABASE_URL=postgresql://postgres@127.0.0.1:5499/trophy_test \
@@ -600,14 +600,6 @@ await prisma.game.createMany({
     { title: "Obscure", slug: "obscure", igdbId: -1, coverUrl },
   ],
 });
-const random = (limit?: number) =>
-  run<{ randomGames: { slug: string }[] }>(null, `query($limit: Int) { randomGames(limit: $limit) { slug } }`, { limit }).then(
-    (data) => data.randomGames.map((game) => game.slug),
-    orError
-  );
-const sorted = (slugs: Awaited<ReturnType<typeof random>>) => (Array.isArray(slugs) ? slugs.sort() : slugs);
-check("randomGames picks well-known games with a cover", sorted(await random()), ["known-one", "known-two"]);
-check("randomGames keeps to its limit", [(await random(1)).length, await random(-1)], [1, []]);
 const shuffle = (seed: number) => browseSlugs({ orderBy: "RANDOM", seed });
 const shuffles = await Promise.all(Array.from({ length: 20 }, (_, seed) => shuffle(seed)));
 check("orderBy RANDOM puts the well-known games with a cover first, on every seed", [...new Set(shuffles.map((slugs) => slugs.slice(0, 2).sort().join()))], ["known-one,known-two"]);

@@ -1,5 +1,5 @@
 /**
- * Rewrites src/lib/well-known-games.ts, the games `randomGames` picks from:
+ * Rewrites src/lib/well-known-games.ts, the games the RANDOM order puts first:
  * everything on IGDB with enough ratings to clear the catalog's bar for crowded
  * platforms, less what IGDB files under the Erotic theme, since the app shows
  * the picks unasked. Reads IGDB only, never the database.

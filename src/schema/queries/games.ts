@@ -216,23 +216,3 @@ builder.queryField("popularGames", (t) =>
     },
   })
 );
-
-// The app's Search page before anything is typed. Well-known games only: most
-// of the catalog is titles nobody would recognize, and some of it is adult.
-builder.queryField("randomGames", (t) =>
-  t.prismaField({
-    type: ["Game"],
-    nullable: { list: false, items: false },
-    description: "Well-known games with a cover, picked at random on every call",
-    args: { limit: t.arg.int({ defaultValue: 30, description: "At most 50" }) },
-    resolve: async (query, _root, args, ctx) => {
-      const rows = await ctx.prisma.$queryRaw<{ id: string }[]>`
-        SELECT id FROM "Game"
-        WHERE "igdbId" = ANY(${WELL_KNOWN_IGDB_IDS}::int[]) AND "coverUrl" IS NOT NULL
-        ORDER BY random()
-        LIMIT ${Math.min(Math.max(args.limit ?? 30, 0), 50)}`;
-      const ids = rows.map((row) => row.id);
-      return inOrder(ids, await ctx.prisma.game.findMany({ ...query, where: { id: { in: ids } } }));
-    },
-  })
-);
